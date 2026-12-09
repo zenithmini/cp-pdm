@@ -1,8 +1,10 @@
 # PDM CAD Worker 設定。複製成 worker.toml 後修改。
 
 [server]
-url = "http://pdm.example.local:3000"     # PDM 網址（經前端轉發 /api 即可）
+url = "https://pdm.example.local"         # PDM 網址
 api_key = "pdm_xxxxxxxx_..."              # 管理員在「API 金鑰」建立，用途勾選「CAD Worker」
+# PDM 使用 Caddy 內部憑證（PDM_TLS=internal）時，指定匯出的根憑證；公司正式憑證或已匯入 Windows 憑證存放區時留空
+ca_file = ""                              # 例如 "C:/PDM-CAD-Worker/pdm-root.crt"
 
 [worker]
 name = ""                                 # 顯示在管理頁的名稱；留空用電腦名稱

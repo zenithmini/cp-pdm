@@ -17,8 +17,10 @@ class ApiError(Exception):
 
 
 class Client:
-    def __init__(self, base_url: str, api_key: str, http: httpx.Client | None = None, retries: int = 4):
-        self.http = http or httpx.Client(base_url=base_url, timeout=httpx.Timeout(60, read=600))
+    def __init__(self, base_url: str, api_key: str, http: httpx.Client | None = None, retries: int = 4, ca_file: str = ""):
+        # ca_file：PDM 使用內部憑證時的根憑證；沒有指定就用系統信任的憑證
+        verify = ca_file or True
+        self.http = http or httpx.Client(base_url=base_url, timeout=httpx.Timeout(60, read=600), verify=verify)
         self.headers = {"X-API-Key": api_key}
         self.retries = retries
 

@@ -31,6 +31,51 @@ jobs:
       - run: pip install -r ../backend/requirements-dev.txt -e ".[test]"
       - run: python -m pytest -q tests
 
+  deploy:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pdm
+          POSTGRES_PASSWORD: pdm
+          POSTGRES_DB: pdm
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U pdm" --health-interval 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: pdm
+      PGPASSWORD: pdm
+    steps:
+      - uses: actions/checkout@v4
+      - name: 檢查腳本
+        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh
+      - name: 檢查 docker compose 設定
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          sed -i "s#^PDM_BACKUP_DIR=.*#PDM_BACKUP_DIR=$RUNNER_TEMP/nas#" .env
+          docker compose config --quiet
+      - name: 備份與還原演練（資料庫＋本機檔案）
+        working-directory: deploy/backup
+        env:
+          PGDATABASE: pdm
+          BACKUP_ROOT: ${{ runner.temp }}/nas
+          PDM_STORAGE_BACKEND: local
+          PDM_LOCAL_STORAGE_DIR: ${{ runner.temp }}/files
+          PDM_BACKEND_URL: http://127.0.0.1:9
+        run: |
+          mkdir -p "$BACKUP_ROOT" "$PDM_LOCAL_STORAGE_DIR/ab"
+          ! ./backup.sh                                  # 沒有標記檔要失敗
+          touch "$BACKUP_ROOT/.pdm-backup-target"
+          psql -c "create table documents (id int primary key, title text)" -c "insert into documents values (1, '主殼'), (2, '底座')"
+          echo data > "$PDM_LOCAL_STORAGE_DIR/ab/abcdef"
+          ./backup.sh
+          psql -c "create database pdm_restore"
+          CONFIRM=YES PGDATABASE=pdm_restore PDM_LOCAL_STORAGE_DIR=$RUNNER_TEMP/restored ./restore-inner.sh latest
+          test "$(psql -d pdm_restore -tAc 'select count(*) from documents')" = 2
+          diff -r "$PDM_LOCAL_STORAGE_DIR" "$RUNNER_TEMP/restored"
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

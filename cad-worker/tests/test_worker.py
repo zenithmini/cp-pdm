@@ -181,7 +181,7 @@ def test_config_and_safe_name(tmp_path):
     p = tmp_path / "worker.toml"
     p.write_text('[server]\nurl = "http://pdm/"\napi_key = "k"\n[worker]\nname = "cad1"\n[adapters]\ndwg = ""\n', encoding="utf-8")
     c = load(p)
-    assert c.server_url == "http://pdm" and c.worker_name == "cad1" and c.adapters["dwg"] == "" and c.adapters["sw_part"] == "solidworks"
+    assert c.server_url == "http://pdm" and c.ca_file == "" and c.worker_name == "cad1" and c.adapters["dwg"] == "" and c.adapters["sw_part"] == "solidworks"
     assert safe_name("..\\..\\evil:name?.SLDPRT") == "evil_name_.SLDPRT"
     assert safe_name("a/b/主殼.sldprt") == "主殼.sldprt"
 

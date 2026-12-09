@@ -12,6 +12,7 @@ DEFAULT_ADAPTERS = {"sw_part": "solidworks", "sw_assembly": "solidworks", "sw_dr
 class Config:
     server_url: str
     api_key: str
+    ca_file: str = ""  # PDM 用 Caddy 內部憑證時，指定匯出的根憑證（root.crt）
     worker_name: str = field(default_factory=platform.node)
     workdir: Path = Path("work")
     poll_seconds: float = 5
@@ -30,6 +31,7 @@ def load(path: str | Path) -> Config:
     return Config(
         server_url=server["url"].rstrip("/"),
         api_key=server["api_key"],
+        ca_file=server.get("ca_file", ""),
         worker_name=worker.get("name") or platform.node(),
         workdir=Path(worker.get("workdir", "work")),
         poll_seconds=float(worker.get("poll_seconds", 5)),

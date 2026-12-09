@@ -1,7 +1,10 @@
 # PDM 部署：docker compose --env-file .env up -d --build
-# 服務：PostgreSQL（含 pgvector，供日後 AI 搜尋）、MinIO、Redis、後端 API、背景 Worker、前端
+# 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、MinIO、Redis、後端 API、背景 Worker、前端、每日備份
+# 上線前請依 上線檢查清單.md 逐項確認
 
 x-backend-env: &backend-env
+  # production：啟動時拒絕弱密碼與預設金鑰
+  PDM_ENV: ${PDM_ENV:-production}
   PDM_DATABASE_URL: postgresql+psycopg://pdm:${POSTGRES_PASSWORD}@postgres:5432/pdm
   PDM_SECRET_KEY: ${PDM_SECRET_KEY}
   PDM_ADMIN_USERNAME: ${PDM_ADMIN_USERNAME:-admin}
@@ -25,7 +28,9 @@ x-backend-env: &backend-env
   PDM_SMTP_PASSWORD: ${PDM_SMTP_PASSWORD:-}
   PDM_SMTP_FROM: ${PDM_SMTP_FROM:-}
   PDM_SMTP_STARTTLS: ${PDM_SMTP_STARTTLS:-true}
-  PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-http://localhost:3000}
+  PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-https://${PDM_SITE_ADDRESS:-localhost}}
+  # 下載用登入 Cookie 是否只走 HTTPS（auto：依 Caddy 轉來的 X-Forwarded-Proto 判斷）
+  PDM_COOKIE_SECURE: ${PDM_COOKIE_SECURE:-auto}
   # ERP webhook（選用）
   PDM_WEBHOOK_URL: ${PDM_WEBHOOK_URL:-}
   PDM_WEBHOOK_SECRET: ${PDM_WEBHOOK_SECRET:-}
@@ -37,6 +42,26 @@ x-backend-env: &backend-env
   PDM_OLLAMA_URL: ${PDM_OLLAMA_URL:-http://ollama:11434}
 
 services:
+  # HTTPS 反向代理：/api 直接轉後端（大檔不經過前端），其他轉前端
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PDM_SITE_ADDRESS: ${PDM_SITE_ADDRESS:-localhost}
+      PDM_TLS: ${PDM_TLS:-internal}
+    ports:
+      - "${PDM_HTTP_PORT:-80}:80"
+      - "${PDM_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./${PDM_CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ./caddy-common.conf:/etc/caddy/caddy-common.conf:ro
+      - ./certs:/certs:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      backend: { condition: service_healthy }
+      frontend: { condition: service_healthy }
+
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
@@ -61,7 +86,8 @@ services:
     volumes:
       - miniodata:/data
     ports:
-      - "9001:9001" # MinIO 管理介面（只在內網開放）
+      # MinIO 管理介面只開在主機本機；要用時在自己電腦執行 ssh -L 9001:127.0.0.1:9001 主機，再開 http://localhost:9001
+      - "127.0.0.1:9001:9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
@@ -77,6 +103,12 @@ services:
     build: ../backend
     restart: unless-stopped
     environment: *backend-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+      start_period: 20s
     depends_on:
       postgres: { condition: service_healthy }
       minio: { condition: service_healthy }
@@ -95,10 +127,42 @@ services:
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000
-    ports:
-      - "${PDM_HTTP_PORT:-3000}:3000"
+    # 不直接對外開放，一律經過 Caddy
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
     depends_on:
       - backend
+
+  # 每日備份：資料庫＋檔案寫到 NAS（PDM_BACKUP_DIR），結果顯示在「系統狀態」頁
+  # 手動備份：docker compose run --rm backup backup.sh；還原：./restore.sh
+  backup:
+    build: ./backup
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Taipei}
+      PGHOST: postgres
+      PGUSER: pdm
+      PGDATABASE: pdm
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PDM_S3_ENDPOINT_URL: http://minio:9000
+      PDM_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      PDM_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      PDM_S3_BUCKET: pdm-files
+      PDM_SECRET_KEY: ${PDM_SECRET_KEY}
+      PDM_BACKEND_URL: http://backend:8000
+      PDM_BACKUP_CRON: ${PDM_BACKUP_CRON:-30 2 * * *}
+      PDM_BACKUP_KEEP_DAYS: ${PDM_BACKUP_KEEP_DAYS:-30}
+      PDM_BACKUP_REQUIRE_MARKER: ${PDM_BACKUP_REQUIRE_MARKER:-true}
+    volumes:
+      - ${PDM_BACKUP_DIR:?請在 .env 設定 PDM_BACKUP_DIR（NAS 掛載的備份資料夾）}:/backup
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
 
   # 公司內部本機模型（選用）：docker compose --profile ai-local up -d
   # 第一次使用先下載模型：docker compose exec ollama ollama pull qwen3 ; docker compose exec ollama ollama pull bge-m3
@@ -115,6 +179,8 @@ services:
     #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
 
 volumes:
+  caddydata:
+  caddyconfig:
   ollamadata:
   pgdata:
   miniodata:

@@ -11,3 +11,8 @@ frontend/public/occt-import-js.wasm
 cad-worker/*.egg-info/
 cad-worker/worker.toml
 cad-worker/work/
+
+# 部署：憑證與私鑰不提交
+deploy/certs/*
+!deploy/certs/README.md
+deploy/backups/

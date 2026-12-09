@@ -1,0 +1,8 @@
+# HTTPS（預設）。站點位址與憑證由 .env 設定：
+#   PDM_SITE_ADDRESS=pdm.company.local
+#   PDM_TLS=internal                              → Caddy 自建內部憑證（同仁電腦匯入一次根憑證）
+#   PDM_TLS=/certs/pdm.crt /certs/pdm.key          → 公司憑證，檔案放在 deploy/certs/
+{$PDM_SITE_ADDRESS} {
+	tls {$PDM_TLS:internal}
+	import /etc/caddy/caddy-common.conf
+}

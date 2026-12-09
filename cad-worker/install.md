@@ -35,7 +35,9 @@ notepad worker.toml
 
 ## 3. 建立金鑰
 
-PDM 管理員到「系統管理 → API 金鑰」建立金鑰，用途勾選 **CAD Worker**，把金鑰填到 `worker.toml` 的 `[server] api_key`，網址填 PDM 網址。
+PDM 管理員到「系統管理 → API 金鑰」建立金鑰，用途勾選 **CAD Worker**，把金鑰填到 `worker.toml` 的 `[server] api_key`，網址填 PDM 網址（例如 `https://pdm.company.local`）。
+
+PDM 使用 Caddy 內部憑證（`.env` 的 `PDM_TLS=internal`）時，Python 不認得這個憑證：把伺服器上匯出的根憑證（見 `deploy/上線檢查清單.md`）複製到 Worker 主機，例如 `C:\PDM-CAD-Worker\pdm-root.crt`，並在 `worker.toml` 設定 `ca_file = "C:/PDM-CAD-Worker/pdm-root.crt"`。
 
 CAD Worker 金鑰只能領工作、下載工作中的檔案、回報結果，不能查詢 ERP 介面；ERP 金鑰也不能當 Worker 用。
 

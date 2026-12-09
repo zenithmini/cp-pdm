@@ -1,0 +1,5 @@
+# 純 HTTP（只適合試用）：.env 設 PDM_CADDYFILE=Caddyfile.http
+# 密碼與檔案會以明文在網路上傳輸，正式上線請改用 HTTPS（Caddyfile）
+:80 {
+	import /etc/caddy/caddy-common.conf
+}

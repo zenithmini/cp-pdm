@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load(args.config)
     setup_logging(config.workdir, args.verbose)
-    client = Client(config.server_url, config.api_key)
+    client = Client(config.server_url, config.api_key, ca_file=config.ca_file)
     runner = Runner(config, client)
     if args.command == "check":
         return check(runner, client)
