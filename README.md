@@ -1,21 +1,24 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
 | P1 基礎文件庫 | 帳號權限、專案分類、上傳下載、簽入簽出、版本歷史與還原、縮圖、STEP/STL/glTF/PDF 線上檢視、搜尋、NAS 批次匯入 | ✅ 完成 |
 | P2 外購件庫＋規範表單 | 供應商、外購件分類與自訂規格欄位、規格範圍搜尋、規格書／3D 模型掛載、文件發行與開新版次、設計規範與表單範本頁 | ✅ 完成 |
 | P3 發行流程 | 群組與審核流程範本（可依專案指定）、審核單與我的待辦、數字版次與圖號綁定、ECR/ECN、系統內通知與 Email、稽核紀錄查詢 | ✅ 完成 |
-| P4 BOM 與 ERP 介面 | BOM（手動編輯、Excel 匯入、組立 STEP 解析）、多階展開、Where-used、BOM 匯出 Excel、打包下載、ERP API 金鑰與 webhook、CAD Worker 介面 | ✅ 完成（CAD Worker 程式待接） |
+| P4 BOM 與 ERP 介面 | BOM（手動編輯、Excel 匯入、組立 STEP 解析）、多階展開、Where-used、BOM 匯出 Excel、打包下載、ERP API 金鑰與 webhook、CAD Worker 介面 | ✅ 完成 |
 | P5 AI 輔助 | 規範／型錄問答（附出處）、圖面與規格書資料擷取（人工確認才寫入）、版本比較與 ECN 變更摘要、送審前檢查、相似件搜尋；支援 Claude、GPT、Gemini、Grok、公司內部本機模型與手動模式 | ✅ 完成 |
+| P6 CAD Worker | Windows 主機用 SolidWorks／AutoCAD 自動轉檔：工程圖與 DWG 轉 PDF、零件與組立轉 STEP／STL 與縮圖、組立 BOM 回寫、自訂屬性回寫；管理頁監看佇列與 Worker | ✅ 完成（需在 Windows 主機實機驗證） |
 
 ## 架構
 
 ```
 瀏覽器 ── Next.js 前端（/api/* 轉發）── FastAPI 後端 ──┬─ PostgreSQL（pgvector）
                                                      ├─ MinIO（實體檔案，S3 相容）
-                                                     └─ Redis ── Celery Worker（縮圖、轉檔）
+                                                     └─ Redis ── Celery Worker（縮圖、索引）
+                                        ▲
+              Windows CAD Worker ───────┘（主動向 PDM 領工作，PDM 不需連進 Windows 主機）
 ```
 
 ```
@@ -25,12 +28,14 @@ backend/
     services/versioning.py 版次規則：建立、簽出、簽入、還原、發行、開新版次、作廢（所有版次邏輯都在這裡）
     services/parts.py      外購件規格驗證與規格搜尋
     services/previews.py   縮圖產生
+    services/cad.py        CAD Worker 工作佇列、參考檔、衍生檔與 BOM／屬性回寫
     services/ai/           AI 輔助：供應者（providers）、設定、全文索引與搜尋、問答、擷取、差異與摘要、送審前檢查、相似件
     api/                   REST API（auth、users、projects、documents、vendors、parts）
     import_nas.py          NAS 批次匯入工具
     storage.py             檔案儲存（MinIO / 本機）
   alembic/                 資料表 migration（後端啟動時自動套用）
   tests/                   pytest
+cad-worker/                Windows CAD Worker（Python，SolidWorks／AutoCAD 轉接器；安裝見 cad-worker/install.md）
 frontend/
   src/app/                 頁面（文件庫、文件明細、專案、使用者）
   src/components/          上傳、簽入、3D 檢視器
@@ -164,7 +169,7 @@ docker compose exec backend python -m app.import_nas /import --user admin --fold
 
 ### ERP 串接
 
-預設用「BOM 匯出 Excel」交換資料。需要系統直接串接時，管理員在「API 金鑰（ERP）」建立金鑰（完整金鑰只顯示一次，資料庫只存 SHA-256），呼叫時 Header 帶 `X-API-Key`：
+預設用「BOM 匯出 Excel」交換資料。需要系統直接串接時，管理員在「API 金鑰」建立用途為「ERP 查詢」的金鑰（完整金鑰只顯示一次，資料庫只存 SHA-256），呼叫時 Header 帶 `X-API-Key`：
 
 | 介面 | 說明 |
 | --- | --- |
@@ -185,18 +190,41 @@ curl -H "X-API-Key: pdm_xxxxxxxx_..." http://pdm.example.local:3000/api/erp/bom/
 
 Header `X-PDM-Signature: sha256=<HMAC-SHA256(PDM_WEBHOOK_SECRET, 原始 body)>`，接收端請用同一把密鑰驗證。通知在資料庫寫入後由背景 Worker 送出，失敗只記錄在日誌，不影響發行。
 
-### CAD Worker 介面（待接）
+### CAD Worker
 
-SolidWorks／Inventor 原檔的組立結構，日後由 Windows 主機上的 CAD Worker（SolidWorks Document Manager API 等）讀取後回寫：
+SolidWorks 與 AutoCAD 原檔由一台 Windows 主機上的 CAD Worker 處理（安裝、常駐方式與手動驗證清單見 [cad-worker/install.md](cad-worker/install.md)）：
 
 ```
-POST /api/documents/{文件ID}/bom/cad?commit=true
-X-API-Key: pdm_xxxxxxxx_...
-{"filename": "RSH320AA0000 主機組立.SLDASM",
- "lines": [{"find_no": "1", "number": "RSH320AB0003", "name": "主殼", "quantity": 1, "unit": "PCS", "note": ""}]}
+上傳／簽入 .sldprt .sldasm .slddrw .dwg ─▶ PDM 建立轉檔工作（相同內容不重複轉）
+Windows Worker：領工作 ─▶ 下載原檔＋參考檔（原始檔名、同一資料夾）─▶ SolidWorks／accoreconsole ─▶ 回傳結果
+PDM：存衍生檔（PDF／STEP／STL）、縮圖、外形特徵 ─▶ 寫 BOM ─▶ 屬性變成「待確認的資料建議」
 ```
 
-每行也可以直接給 `child_document_id` 或 `child_part_id`。回傳格式與 Excel 預覽相同；`commit=false` 只預覽。寫入者記為建立金鑰的管理員，BOM 來源標示為 CAD Worker。
+| 原檔 | 預覽 | 回寫 |
+| --- | --- | --- |
+| 零件 .sldprt | STEP 3D、縮圖 | 自訂屬性 |
+| 組立 .sldasm | STEP 3D、縮圖 | 第一階 BOM（依檔案＋組態彙總，排除抑制與「排除於 BOM」的元件）、自訂屬性 |
+| 工程圖 .slddrw | PDF（所有圖頁）、縮圖 | 工程圖與參考模型的自訂屬性 |
+| AutoCAD .dwg | PDF（所有配置頁）、縮圖 | — |
+
+- **金鑰**：管理員在「API 金鑰」建立用途為「CAD Worker」的金鑰。CAD Worker 金鑰與 ERP 金鑰互相不能使用對方的介面。
+- **參考檔**：SolidWorks 依檔名找參考件。組立會一起下載 BOM 子件（遞迴），工程圖會一起下載同圖號的 3D 文件。第一次匯入組立時還沒有 BOM，建議零件與組立一起匯入；缺參考件時 BOM 料號改用檔名，結果會附註。
+- **屬性對照**：在「CAD Worker」管理頁設定 SolidWorks 屬性對應的 PDM 欄位（名稱、說明、自訂屬性），預設：描述／Description／名稱 → 名稱、材質／Material → 材質、表面處理／Finish → 表面處理、設計者／DrawnBy → 設計者。可選擇空白欄位自動套用；已有值且不同的列為建議，由使用者套用或忽略。
+- **BOM 政策**：預設「以 CAD 為準」，每次簽入組立檔都覆寫 BOM；可改成「只在 BOM 空白時寫入」。已發行且有 BOM 的版本一律不覆寫。
+- **重試**：工作有 10 分鐘租約，Worker 每分鐘回報心跳；Worker 當掉或逾時會自動交給下一次領取，最多 3 次。檔案損毀等永久錯誤不重試。
+- **管理頁「CAD Worker」**：佇列統計、各 Worker 最後心跳（超過 5 分鐘標示離線）、失敗工作與重試、「回補既有圖檔」（把所有還沒轉過的 SolidWorks／DWG 最新版本排入佇列，導入時或 NAS 匯入後使用）。文件頁也有「重新轉檔」。
+
+Worker 介面（`X-API-Key`，用途 CAD Worker）：
+
+| 介面 | 說明 |
+| --- | --- |
+| `POST /api/cad/jobs/claim` | 領一件工作（`kinds` 限定這台能處理的種類）；沒有工作回 204 |
+| `GET /api/cad/files/{file_id}` | 下載處理中工作的原檔或參考檔 |
+| `POST /api/cad/jobs/{id}/heartbeat` | 延長租約 |
+| `POST /api/cad/jobs/{id}/complete` | multipart：`attempt`、`result`（JSON：bom、properties、notes）、檔案 pdf／step／stl／png |
+| `POST /api/cad/jobs/{id}/fail` | 回報失敗，`permanent=true` 不重試 |
+
+P4 的 `POST /api/documents/{文件ID}/bom/cad` 仍可用（CAD Worker 金鑰），給自行開發的工具直接回寫組立結構。
 
 ### AI 輔助
 
@@ -277,11 +305,14 @@ cd frontend && npm install && BACKEND_URL=http://localhost:8000 npm run dev
 
 ```bash
 cd backend && .venv/bin/python -m pytest -q
+cd cad-worker && python -m pytest -q tests   # CAD Worker（fake 轉接器＋真的後端）
 ```
 
 ## 已知限制
 
-- SolidWorks、Inventor、DWG 原檔目前只能下載，不能線上檢視，也不能直接解析組立結構（等 Windows CAD Worker）；可以另外上傳 STEP / PDF 版本，BOM 用 Excel 或 STEP 建立
+- CAD Worker 的 SolidWorks／AutoCAD 轉接器是依官方 API 撰寫，開發環境沒有 Windows 與 CAD 授權，未經實機測試；請先依 `cad-worker/install.md` 的手動驗證清單確認
+- Inventor、DXF 原檔仍只能下載，不能線上檢視或解析組立結構；DWG 只轉 PDF，不讀屬性（accoreconsole 沒有 COM 介面）
+- CAD 組立 BOM 只回寫第一階；子組立由各自的組立檔回寫
 - BOM Excel 只匯入第一階；子組立要各自匯入
 - 打包下載在伺服器先產生 zip 再下載，BOM 樹很大時需要等待
 - 下載與預覽連結用網址帶登入憑證，只適合在內網使用；對外開放前要改成短效簽章網址
@@ -289,4 +320,4 @@ cd backend && .venv/bin/python -m pytest -q
 - 審核流程是依序關卡；平行會簽、條件分支、代理簽核尚未支援
 - 通知鈴鐺每 60 秒更新一次，不是即時推播
 - AI 問答每次獨立，不保留對話上下文；只用有文字層的檔案（掃描 PDF 尚未做 OCR 索引）
-- 相似件的 3D 外形只支援 STL（伺服器計算）與在瀏覽器開過預覽的 STEP／glTF；SolidWorks／Inventor 原檔要等 CAD Worker
+- 相似件的 3D 外形支援 STL、CAD Worker 轉過的 SolidWorks 原檔（伺服器計算）與在瀏覽器開過預覽的 STEP／glTF；Inventor 原檔不支援
