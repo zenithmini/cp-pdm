@@ -28,6 +28,22 @@ x-backend-env: &backend-env
   PDM_SMTP_PASSWORD: ${PDM_SMTP_PASSWORD:-}
   PDM_SMTP_FROM: ${PDM_SMTP_FROM:-}
   PDM_SMTP_STARTTLS: ${PDM_SMTP_STARTTLS:-true}
+  PDM_ALLOW_SIGNUP: ${PDM_ALLOW_SIGNUP:-true}
+  # AD／LDAP 登入（P9）
+  PDM_LDAP_ENABLED: ${PDM_LDAP_ENABLED:-false}
+  PDM_LDAP_URL: ${PDM_LDAP_URL:-}
+  PDM_LDAP_START_TLS: ${PDM_LDAP_START_TLS:-false}
+  PDM_LDAP_CA_FILE: ${PDM_LDAP_CA_FILE:-}
+  PDM_LDAP_BIND_DN: ${PDM_LDAP_BIND_DN:-}
+  PDM_LDAP_BIND_PASSWORD: ${PDM_LDAP_BIND_PASSWORD:-}
+  PDM_LDAP_BASE_DN: ${PDM_LDAP_BASE_DN:-}
+  PDM_LDAP_USER_FILTER: ${PDM_LDAP_USER_FILTER:-(&(objectClass=user)(sAMAccountName={username}))}
+  PDM_LDAP_ADMIN_GROUP: ${PDM_LDAP_ADMIN_GROUP:-}
+  PDM_LDAP_ENGINEER_GROUP: ${PDM_LDAP_ENGINEER_GROUP:-}
+  PDM_LDAP_VIEWER_GROUP: ${PDM_LDAP_VIEWER_GROUP:-}
+  PDM_LDAP_NESTED_GROUPS: ${PDM_LDAP_NESTED_GROUPS:-true}
+  PDM_LDAP_SYNC_HOUR: ${PDM_LDAP_SYNC_HOUR:-3}
+  PDM_LDAP_DOMAIN_HINT: ${PDM_LDAP_DOMAIN_HINT:-}
   PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-https://${PDM_SITE_ADDRESS:-localhost}}
   # 下載用登入 Cookie 是否只走 HTTPS（auto：依 Caddy 轉來的 X-Forwarded-Proto 判斷）
   PDM_COOKIE_SECURE: ${PDM_COOKIE_SECURE:-auto}
@@ -103,6 +119,8 @@ services:
     build: ../backend
     restart: unless-stopped
     environment: *backend-env
+    volumes:
+      - ./certs:/certs:ro  # AD 的根憑證（PDM_LDAP_CA_FILE=/certs/ad-root.crt）
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
       interval: 10s
@@ -117,8 +135,11 @@ services:
   worker:
     build: ../backend
     restart: unless-stopped
-    command: celery -A app.tasks worker -l info --concurrency 2
+    # -B：同一個容器內附帶排程（每日 AD 同步）；只有一個 worker，不會重複執行
+    command: celery -A app.tasks worker -B -l info --concurrency 2 --schedule /tmp/celerybeat-schedule
     environment: *backend-env
+    volumes:
+      - ./certs:/certs:ro
     depends_on:
       - backend
 

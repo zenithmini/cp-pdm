@@ -92,3 +92,18 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(COOKIE_NAME, path=COOKIE_PATH)
 
 
+
+
+def rate_limited(db: Session, kind: str, ip: str, limit: int = 5, minutes: int = 60) -> bool:
+    """申請帳號、忘記密碼等公開表單的次數限制（以來源 IP 計）；未超過時記一次。"""
+    key = f"{kind}:"[:64]
+    since = utcnow() - timedelta(minutes=minutes)
+    count = db.scalar(
+        select(func.count()).select_from(LoginAttempt).where(
+            LoginAttempt.username == key, LoginAttempt.ip == ip, LoginAttempt.created_at >= since
+        )
+    )
+    if count >= limit:
+        return True
+    db.add(LoginAttempt(username=key, ip=ip))
+    return False

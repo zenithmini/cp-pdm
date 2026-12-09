@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.sql import false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -69,6 +70,16 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(200), default="")  # 審核通知用
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # P9：local＝PDM 本機密碼；ldap＝用 AD 帳密登入，姓名、Email、角色由 AD 同步
+    auth_source: Mapped[str] = mapped_column(String(16), default="local", server_default="local")
+    ldap_dn: Mapped[str | None] = mapped_column(String(500))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    admin_disabled: Mapped[bool] = mapped_column(default=False, server_default=false())  # 管理員手動停用，AD 同步不會恢復
+    # 帳號自助（P9）
+    department: Mapped[str] = mapped_column(String(100), default="", server_default="")  # 單位
+    pending_approval: Mapped[bool] = mapped_column(default=False, server_default=false())  # 自行申請、等管理員核准
+    must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())  # 下次登入必須先改密碼
+    reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 申請重設密碼的時間
 
 
 class Project(Base):
@@ -353,6 +364,8 @@ class Group(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
+    # P9：對應的 AD 群組 DN；有設定時成員由 AD 同步，不能手動修改
+    ldap_group: Mapped[str | None] = mapped_column(String(500))
 
     members: Mapped[list[User]] = relationship(secondary=group_members, order_by=User.id)
 

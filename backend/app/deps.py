@@ -13,6 +13,8 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=Fals
 
 DB = Annotated[Session, Depends(get_db)]
 
+PASSWORD_CHANGE_ALLOWED = {"/api/auth/me", "/api/auth/change-password", "/api/auth/session", "/api/auth/logout"}
+
 
 def get_current_user(
     db: DB,
@@ -27,6 +29,9 @@ def get_current_user(
     user = db.get(User, user_id) if user_id else None
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未登入或登入已過期", headers={"WWW-Authenticate": "Bearer"})
+    if user.must_change_password and request.url.path not in PASSWORD_CHANGE_ALLOWED:
+        # 管理員建立帳號或重設密碼後，本人要先改成自己的密碼才能使用其他功能
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "請先修改密碼", headers={"X-PDM-Must-Change-Password": "1"})
     return user
 
 

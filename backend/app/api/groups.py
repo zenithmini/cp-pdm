@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.deps import DB, Admin, CurrentUser
 from app.models import Group, User, WorkflowStepGroup
 from app.schemas import GroupIn, GroupOut
-from app.services import audit
+from app.services import audit, ldap_auth
 
 router = APIRouter(prefix="/api/groups", tags=["workflow"])
 
@@ -17,6 +17,29 @@ def _members(db, ids: list[int]) -> list[User]:
     return list(users)
 
 
+def _ldap_group(body: GroupIn) -> str | None:
+    value = (body.ldap_group or "").strip()
+    if value and not ldap_auth.enabled():
+        raise HTTPException(409, "尚未啟用 AD 登入，不能設定對應的 AD 群組")
+    return value or None
+
+
+def _resync_members(db, g: Group) -> None:
+    """剛設定對應時，立刻從 AD 帶入成員（只含已在 PDM 的 AD 帳號，其餘人第一次登入或每日同步時加入）。"""
+    try:
+        conn = ldap_auth.service_connection()
+        try:
+            people = ldap_auth.group_member_users(conn, g.ldap_group)
+        finally:
+            conn.unbind()
+    except (ldap_auth.LdapUnavailable, ldap_auth.LdapError) as e:
+        raise HTTPException(409, f"無法讀取 AD 群組：{e}") from e
+    names = {p.username for p in people}
+    g.members = list(
+        db.scalars(select(User).where(User.username.in_(names), User.auth_source == "ldap", User.is_active.is_(True))).all()
+    ) if names else []
+
+
 @router.get("", response_model=list[GroupOut])
 def list_groups(db: DB, _: CurrentUser):
     return db.scalars(select(Group).order_by(Group.name)).all()
@@ -26,7 +49,14 @@ def list_groups(db: DB, _: CurrentUser):
 def create_group(db: DB, admin: Admin, body: GroupIn):
     if db.scalar(select(Group).where(Group.name == body.name)):
         raise HTTPException(409, "群組名稱已存在")
-    g = Group(name=body.name, description=body.description, members=_members(db, body.member_ids))
+    g = Group(
+        name=body.name,
+        description=body.description,
+        ldap_group=_ldap_group(body),
+        members=[] if _ldap_group(body) else _members(db, body.member_ids),
+    )
+    if g.ldap_group:
+        _resync_members(db, g)
     db.add(g)
     db.flush()
     audit.log(db, admin, "create", "group", g.id, name=g.name, members=[u.username for u in g.members])
@@ -42,7 +72,14 @@ def update_group(db: DB, admin: Admin, group_id: int, body: GroupIn):
     if body.name != g.name and db.scalar(select(Group).where(Group.name == body.name)):
         raise HTTPException(409, "群組名稱已存在")
     g.name, g.description = body.name, body.description
-    g.members = _members(db, body.member_ids)
+    mapped = _ldap_group(body)
+    if mapped:
+        if mapped != g.ldap_group:
+            g.ldap_group = mapped
+            _resync_members(db, g)
+    else:
+        g.ldap_group = None
+        g.members = _members(db, body.member_ids)
     audit.log(db, admin, "update", "group", g.id, name=g.name, members=[u.username for u in g.members])
     db.commit()
     return g

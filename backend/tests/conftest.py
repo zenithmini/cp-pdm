@@ -57,9 +57,15 @@ def make_user(client, admin):
         r = client.post(
             "/api/users",
             headers=admin,
-            json={"username": username, "display_name": username.title(), "password": "password123", "role": role},
+            json={"username": username, "display_name": username.title(), "password": "temp-pass-1", "role": role},
         )
         assert r.status_code == 201, r.text
-        return login(client, username, "password123")
+        # 管理員建立的帳號第一次登入要先改密碼
+        headers = login(client, username, "temp-pass-1")
+        r = client.post(
+            "/api/auth/change-password", headers=headers, json={"old_password": "temp-pass-1", "new_password": "password123"}
+        )
+        assert r.status_code == 200, r.text
+        return headers
 
     return _make

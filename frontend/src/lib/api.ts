@@ -13,6 +13,14 @@ export interface User extends UserBrief {
   email: string;
   role: Role;
   is_active: boolean;
+  /** local＝PDM 本機密碼；ldap＝AD 帳號 */
+  auth_source: "local" | "ldap";
+  synced_at: string | null;
+  department: string;
+  pending_approval: boolean;
+  must_change_password: boolean;
+  reset_requested_at: string | null;
+  created_at: string | null;
 }
 export interface Project {
   id: number;
@@ -166,6 +174,15 @@ export const ROLES: Record<Role, string> = { admin: "管理員", engineer: "工�
 export const ACTIONS: Record<string, string> = {
   login: "登入",
   login_failed: "登入失敗",
+  login_denied: "登入被拒（AD 無 PDM 權限）",
+  ldap_sync: "AD 同步",
+  use_ldap: "改用 AD 登入",
+  signup: "申請帳號",
+  approve_signup: "核准帳號申請",
+  reject_signup: "拒絕帳號申請",
+  password_reset_request: "申請重設密碼",
+  reset_password: "重設密碼（臨時密碼）",
+  change_password: "修改密碼",
   backup: "備份",
   test_email: "寄測試信",
   create: "建立",
@@ -390,6 +407,8 @@ export interface Group {
   name: string;
   description: string;
   members: UserBrief[];
+  /** 對應的 AD 群組 DN；有設定時成員由 AD 同步 */
+  ldap_group: string | null;
 }
 export interface WorkflowTemplate {
   id: number;
