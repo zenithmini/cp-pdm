@@ -62,7 +62,7 @@ cp .env.example .env && chmod 600 .env   # 修改所有密碼、PDM_SITE_ADDRESS
 docker compose up -d --build
 ```
 
-開啟 `https://<PDM_SITE_ADDRESS>`，用 `.env` 裡的 `PDM_ADMIN_USERNAME` / `PDM_ADMIN_PASSWORD` 登入，**登入後先到「使用者管理」改密碼並建立同仁帳號**，再到「系統狀態」確認各項正常。
+開啟 `https://<PDM_SITE_ADDRESS>`，用 `.env` 裡的 `PDM_ADMIN_USERNAME` / `PDM_ADMIN_PASSWORD` 登入，**登入後先點右上角名字到「我的帳號」改密碼**，再建立同仁帳號（或讓同仁自行申請，見「帳號申請與密碼」），再到「系統狀態」確認各項正常。
 
 - **HTTPS**：前面由 Caddy 處理。預設 `PDM_TLS=internal` 自建內部憑證，同仁電腦要匯入一次根憑證；有公司憑證就放進 `deploy/certs/` 並設定 `PDM_TLS=/certs/pdm.crt /certs/pdm.key`。`/api` 直接轉給後端，大檔下載不經過前端。只想試用時可設 `PDM_CADDYFILE=Caddyfile.http` 走純 HTTP。
 - **登入安全**：檔案連結、縮圖、預覽用 HttpOnly Cookie 驗證（只在讀取時有效），網址不帶登入憑證；同一帳號或 IP 15 分鐘內登入失敗 10 次會暫停 15 分鐘，失敗紀錄在稽核紀錄。`PDM_ENV=production` 時，密碼仍是範例值或太弱，後端會拒絕啟動。
@@ -162,6 +162,16 @@ docker compose exec backend python -m app.import_nas /import --user admin --fold
 - 密碼一律經加密連線送到 AD：正式環境要求 `ldaps://` 或 StartTLS，並驗證 DC 憑證（`PDM_LDAP_CA_FILE`）
 - 「系統狀態」的 AD 登入項目檢查服務帳號與最近同步；「測試 AD 帳號」可以查任何人會拿到的角色與群組，設定時用來排查
 - 登入失敗次數限制同樣適用 AD 帳號，也避免 AD 帳號因 PDM 被猜密碼而遭 AD 鎖定
+
+### 帳號申請與密碼（不使用 AD 時）
+
+沒有啟用 AD 登入時，同仁可以自己申請帳號，密碼由本人設定與保管；不需要每個人都有 Email。
+
+- **申請帳號**：登入頁「申請帳號」填帳號、姓名、單位、密碼（Email 選填）。送出後通知所有管理員，管理員在「使用者管理」最上方「待核准的申請」選角色（預設唯讀）後核准，或拒絕（帳號直接刪除）。核准前用正確密碼登入也會被擋下
+- **改密碼**：右上角點自己的名字進「我的帳號」，可以改密碼與姓名、單位、Email
+- **忘記密碼**：登入頁「忘記密碼」填帳號送出，管理員收到通知，在「使用者管理」看到「申請重設密碼」標記；確認是本人後按「產生臨時密碼」，**當面或口頭告知**（不要寄到單位共用信箱）。不論帳號存不存在，送出後的回應都一樣，避免被拿來試帳號
+- **強制改密碼**：管理員建立的帳號、管理員改過或重設的密碼，本人下次登入只能先到「我的帳號」改成自己的密碼，改完才能使用其他功能
+- 申請帳號與忘記密碼同一個 IP 每小時各最多 5 次；`PDM_ALLOW_SIGNUP=false` 可以關閉申請帳號，改由管理員建立。啟用 AD 登入後自動關閉申請帳號，忘記密碼改為提示洽 IT
 
 ### Email 通知
 

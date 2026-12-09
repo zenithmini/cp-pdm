@@ -22,6 +22,7 @@ import {
   ShopOutlined,
   TagsOutlined,
   TeamOutlined,
+  UserOutlined,
   UserSwitchOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
@@ -39,7 +40,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   const search = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [inbox, setInbox] = useState(0);
-  const aiStatus = useAiStatus(!!user);
+  const [accountTodo, setAccountTodo] = useState(0); // 管理員：待核准的申請＋申請重設密碼
+  const mustChange = !!user?.must_change_password;
+  const aiStatus = useAiStatus(!!user && !mustChange);
 
   useEffect(() => {
     if (!auth.token) {
@@ -51,17 +54,33 @@ function Shell({ children }: { children: React.ReactNode }) {
       .then(() => api<User>("/api/auth/me"))
       .then(setUser)
       .catch(() => router.replace("/login"));
+    // 「我的帳號」改完密碼或資料後重新載入
+    const reload = () =>
+      api<User>("/api/auth/me")
+        .then(setUser)
+        .catch(() => {});
+    window.addEventListener("pdm:user-changed", reload);
+    return () => window.removeEventListener("pdm:user-changed", reload);
   }, [router]);
+
+  // 管理員建立或重設密碼後，必須先改密碼
+  useEffect(() => {
+    if (mustChange && pathname !== "/account") router.replace("/account");
+  }, [mustChange, pathname, router]);
 
   const refreshInbox = useCallback(() => {
     api<{ count: number }>("/api/reviews/inbox/count")
       .then((r) => setInbox(r.count))
       .catch(() => {});
-  }, []);
+    if (user?.role === "admin")
+      api<User[]>("/api/users")
+        .then((us) => setAccountTodo(us.filter((u) => u.pending_approval || u.reset_requested_at).length))
+        .catch(() => {});
+  }, [user?.role]);
 
   // 換頁或每 60 秒更新待辦數
   useEffect(() => {
-    if (!user) return;
+    if (!user || mustChange) return;
     refreshInbox();
     const t = setInterval(refreshInbox, 60_000);
     window.addEventListener("pdm:inbox-changed", refreshInbox);
@@ -69,7 +88,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       clearInterval(t);
       window.removeEventListener("pdm:inbox-changed", refreshInbox);
     };
-  }, [user, pathname, refreshInbox]);
+  }, [user, mustChange, pathname, refreshInbox]);
 
   if (!user) {
     return (
@@ -98,6 +117,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "api-keys",
     "cad-worker",
     "system",
+    "account",
   ];
   const selected =
     pathname === "/documents" && search.get("mine") === "1"
@@ -111,12 +131,34 @@ function Shell({ children }: { children: React.ReactNode }) {
       type: "group" as const,
       label: "文件",
       children: [
-        { key: "documents", icon: <FileSearchOutlined />, label: <Link href="/documents">文件庫</Link> },
-        { key: "mine", icon: <LockOutlined />, label: <Link href="/documents?mine=1">我簽出的文件</Link> },
-        { key: "standards", icon: <BookOutlined />, label: <Link href="/standards">設計規範</Link> },
-        { key: "forms", icon: <FormOutlined />, label: <Link href="/forms">表單範本</Link> },
+        {
+          key: "documents",
+          icon: <FileSearchOutlined />,
+          label: <Link href="/documents">文件庫</Link>,
+        },
+        {
+          key: "mine",
+          icon: <LockOutlined />,
+          label: <Link href="/documents?mine=1">我簽出的文件</Link>,
+        },
+        {
+          key: "standards",
+          icon: <BookOutlined />,
+          label: <Link href="/standards">設計規範</Link>,
+        },
+        {
+          key: "forms",
+          icon: <FormOutlined />,
+          label: <Link href="/forms">表單範本</Link>,
+        },
         ...(aiStatus && aiStatus.features.ask.mode !== "off"
-          ? [{ key: "ai", icon: <RobotOutlined />, label: <Link href="/ai">AI 助理</Link> }]
+          ? [
+              {
+                key: "ai",
+                icon: <RobotOutlined />,
+                label: <Link href="/ai">AI 助理</Link>,
+              },
+            ]
           : []),
       ],
     },
@@ -136,19 +178,45 @@ function Shell({ children }: { children: React.ReactNode }) {
             </Link>
           ),
         },
-        { key: "reviews", icon: <CheckSquareOutlined />, label: <Link href="/reviews">審核單</Link> },
-        { key: "changes", icon: <DiffOutlined />, label: <Link href="/changes">變更管理 ECR/ECN</Link> },
-        { key: "delegations", icon: <UserSwitchOutlined />, label: <Link href="/delegations">代理人設定</Link> },
+        {
+          key: "reviews",
+          icon: <CheckSquareOutlined />,
+          label: <Link href="/reviews">審核單</Link>,
+        },
+        {
+          key: "changes",
+          icon: <DiffOutlined />,
+          label: <Link href="/changes">變更管理 ECR/ECN</Link>,
+        },
+        {
+          key: "delegations",
+          icon: <UserSwitchOutlined />,
+          label: <Link href="/delegations">代理人設定</Link>,
+        },
       ],
     },
     {
       type: "group" as const,
       label: "外購件",
       children: [
-        { key: "parts", icon: <AppstoreOutlined />, label: <Link href="/parts">外購件庫</Link> },
-        { key: "vendors", icon: <ShopOutlined />, label: <Link href="/vendors">供應商</Link> },
+        {
+          key: "parts",
+          icon: <AppstoreOutlined />,
+          label: <Link href="/parts">外購件庫</Link>,
+        },
+        {
+          key: "vendors",
+          icon: <ShopOutlined />,
+          label: <Link href="/vendors">供應商</Link>,
+        },
         ...(user.role === "admin"
-          ? [{ key: "part-classes", icon: <TagsOutlined />, label: <Link href="/part-classes">外購件分類</Link> }]
+          ? [
+              {
+                key: "part-classes",
+                icon: <TagsOutlined />,
+                label: <Link href="/part-classes">外購件分類</Link>,
+              },
+            ]
           : []),
       ],
     },
@@ -156,17 +224,60 @@ function Shell({ children }: { children: React.ReactNode }) {
       type: "group" as const,
       label: "設定",
       children: [
-        { key: "projects", icon: <FolderOutlined />, label: <Link href="/projects">專案與分類</Link> },
+        {
+          key: "projects",
+          icon: <FolderOutlined />,
+          label: <Link href="/projects">專案與分類</Link>,
+        },
         ...(user.role === "admin"
           ? [
-              { key: "users", icon: <TeamOutlined />, label: <Link href="/users">使用者管理</Link> },
-              { key: "groups", icon: <ClusterOutlined />, label: <Link href="/groups">群組／職務</Link> },
-              { key: "workflows", icon: <PartitionOutlined />, label: <Link href="/workflows">審核流程</Link> },
-              { key: "audit", icon: <AuditOutlined />, label: <Link href="/audit">稽核紀錄</Link> },
-              { key: "api-keys", icon: <ApiOutlined />, label: <Link href="/api-keys">API 金鑰</Link> },
-              { key: "cad-worker", icon: <CloudServerOutlined />, label: <Link href="/cad-worker">CAD Worker</Link> },
-              { key: "system", icon: <DashboardOutlined />, label: <Link href="/system">系統狀態</Link> },
-              { key: "ai-settings", icon: <SettingOutlined />, label: <Link href="/ai-settings">AI 設定</Link> },
+              {
+                key: "users",
+                icon: <TeamOutlined />,
+                label: (
+                  <Link href="/users">
+                    <Space>
+                      使用者管理
+                      {accountTodo > 0 && <Badge count={accountTodo} size="small" />}
+                    </Space>
+                  </Link>
+                ),
+              },
+              {
+                key: "groups",
+                icon: <ClusterOutlined />,
+                label: <Link href="/groups">群組／職務</Link>,
+              },
+              {
+                key: "workflows",
+                icon: <PartitionOutlined />,
+                label: <Link href="/workflows">審核流程</Link>,
+              },
+              {
+                key: "audit",
+                icon: <AuditOutlined />,
+                label: <Link href="/audit">稽核紀錄</Link>,
+              },
+              {
+                key: "api-keys",
+                icon: <ApiOutlined />,
+                label: <Link href="/api-keys">API 金鑰</Link>,
+              },
+              {
+                key: "cad-worker",
+                icon: <CloudServerOutlined />,
+                label: <Link href="/cad-worker">CAD Worker</Link>,
+              },
+              {
+                key: "system",
+                icon: <DashboardOutlined />,
+                label: <Link href="/system">系統狀態</Link>,
+              },
+              {
+                key: "ai-settings",
+                icon: <SettingOutlined />,
+                label: <Link href="/ai-settings">AI 設定</Link>,
+              },
             ]
           : []),
       ],
@@ -180,17 +291,23 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Typography.Title level={4} style={{ padding: "16px 20px", margin: 0 }}>
             PDM
           </Typography.Title>
-          <Menu mode="inline" selectedKeys={[selected]} items={items} style={{ borderInlineEnd: 0 }} />
+          {!mustChange && <Menu mode="inline" selectedKeys={[selected]} items={items} style={{ borderInlineEnd: 0 }} />}
         </Layout.Sider>
         <Layout>
           <Layout.Header
-            style={{ background: "#fff", padding: "0 24px", display: "flex", justifyContent: "flex-end", borderBottom: "1px solid #f0f0f0" }}
+            style={{
+              background: "#fff",
+              padding: "0 24px",
+              display: "flex",
+              justifyContent: "flex-end",
+              borderBottom: "1px solid #f0f0f0",
+            }}
           >
             <Space>
-              <NotificationBell onChange={refreshInbox} />
-              <span>
-                {user.display_name}（{ROLES[user.role]}）
-              </span>
+              {!mustChange && <NotificationBell onChange={refreshInbox} />}
+              <Link href="/account" title="我的帳號：改密碼、Email">
+                <UserOutlined /> {user.display_name}（{ROLES[user.role]}）
+              </Link>
               <Button
                 icon={<LogoutOutlined />}
                 type="text"
@@ -204,7 +321,9 @@ function Shell({ children }: { children: React.ReactNode }) {
               </Button>
             </Space>
           </Layout.Header>
-          <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
+          <Layout.Content style={{ padding: 24 }}>
+            {mustChange && pathname !== "/account" ? <Spin /> : children}
+          </Layout.Content>
         </Layout>
       </Layout>
     </SessionContext.Provider>
