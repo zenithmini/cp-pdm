@@ -6,12 +6,13 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 
 from app.deps import DB, CurrentUser
-from app.models import User
-from app.schemas import Token, UserOut
+from app.models import Role, User, utcnow
+from app.schemas import ForgotIn, MeUpdate, PasswordChangeIn, SignupIn, Token, UserOut
 from app.deps import oauth2_scheme
-from app.security import create_access_token, verify_password
+from app.security import create_access_token, hash_password, verify_password
 from app.config import get_settings
 from app.services import audit, ldap_auth, login_guard
+from app.services.notify import notify
 
 log = logging.getLogger("pdm.auth")
 
@@ -37,7 +38,11 @@ def login(db: DB, request: Request, response: Response, form: Annotated[OAuth2Pa
 
     if user and user.auth_source != "ldap":
         # 本機帳號（初始管理員、外部人員）：AD 故障時仍可登入
-        if not user.is_active or not verify_password(form.password, user.password_hash):
+        if not verify_password(form.password, user.password_hash):
+            fail(user)
+        if user.pending_approval:  # 密碼正確才透露申請狀態
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "帳號申請審核中，請等管理員核准")
+        if not user.is_active:
             fail(user)
     elif ldap_auth.enabled():
         try:
@@ -67,11 +72,111 @@ def login(db: DB, request: Request, response: Response, form: Annotated[OAuth2Pa
     return Token(access_token=token)
 
 
+def signup_enabled() -> bool:
+    s = get_settings()
+    return s.allow_signup and not s.ldap_enabled
+
+
 @router.get("/config")
 def auth_config():
-    """登入頁用：是否啟用 AD 登入。"""
+    """登入頁用：是否啟用 AD 登入、能不能申請帳號。"""
     s = get_settings()
-    return {"ldap_enabled": s.ldap_enabled, "domain_hint": s.ldap_domain_hint}
+    return {"ldap_enabled": s.ldap_enabled, "domain_hint": s.ldap_domain_hint, "allow_signup": signup_enabled()}
+
+
+def _admins(db) -> list[User]:
+    return list(db.scalars(select(User).where(User.role == Role.admin, User.is_active.is_(True))).all())
+
+
+@router.post("/signup", status_code=201)
+def signup(db: DB, request: Request, body: SignupIn):
+    """同仁自行申請帳號；管理員核准後才能登入（預設唯讀）。"""
+    if not signup_enabled():
+        raise HTTPException(403, "目前不開放申請帳號，請洽管理員")
+    ip = login_guard.client_ip(request)
+    if login_guard.rate_limited(db, "signup", ip):
+        db.commit()
+        raise HTTPException(429, "申請次數過多，請稍後再試")
+    username = body.username.strip().lower()
+    if db.scalar(select(User).where(User.username == username)):
+        db.commit()
+        raise HTTPException(409, "帳號已被使用，請換一個")
+    user = User(
+        username=username,
+        display_name=body.display_name.strip(),
+        department=body.department.strip(),
+        email=body.email.strip(),
+        password_hash=hash_password(body.password),
+        role=Role.viewer,
+        is_active=False,
+        pending_approval=True,
+    )
+    db.add(user)
+    db.flush()
+    audit.log(db, None, "signup", "user", user.id, username=username, department=user.department, ip=ip)
+    notify(
+        db,
+        _admins(db),
+        f"帳號申請：{user.display_name}（{username}）",
+        f"單位：{user.department or '未填'}。請到「使用者管理」核准並指定角色，或拒絕。",
+        "/users",
+    )
+    db.commit()
+    return {"message": "已送出申請，請等管理員核准；核准後用剛設定的密碼登入"}
+
+
+FORGOT_MESSAGE = "已通知管理員；管理員會給你臨時密碼，用臨時密碼登入後請馬上設定新密碼"
+
+
+@router.post("/forgot")
+def forgot_password(db: DB, request: Request, body: ForgotIn):
+    """忘記密碼：通知管理員重設。帳號存不存在都回同樣訊息，避免被試出帳號。"""
+    ip = login_guard.client_ip(request)
+    if login_guard.rate_limited(db, "forgot", ip):
+        db.commit()
+        raise HTTPException(429, "申請次數過多，請稍後再試")
+    user = db.scalar(select(User).where(User.username == body.username.strip().lower()))
+    if user and user.auth_source == "local" and user.is_active and not user.reset_requested_at:
+        user.reset_requested_at = utcnow()
+        audit.log(db, None, "password_reset_request", "user", user.id, username=user.username, note=body.note or None, ip=ip)
+        notify(
+            db,
+            _admins(db),
+            f"重設密碼申請：{user.display_name}（{user.username}）",
+            "請先確認是本人，再到「使用者管理」按「產生臨時密碼」，當面或口頭告知。" + (f"說明：{body.note}" if body.note else ""),
+            "/users",
+        )
+    db.commit()
+    return {"message": FORGOT_MESSAGE}
+
+
+@router.post("/change-password")
+def change_password(db: DB, user: CurrentUser, body: PasswordChangeIn):
+    if user.auth_source == "ldap":
+        raise HTTPException(409, "AD 帳號請用 Windows 修改密碼（Ctrl+Alt+Del → 變更密碼）")
+    if not verify_password(body.old_password, user.password_hash):
+        raise HTTPException(400, "目前的密碼不正確")
+    if body.old_password == body.new_password:
+        raise HTTPException(422, "新密碼不能跟目前的密碼一樣")
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    user.reset_requested_at = None
+    audit.log(db, user, "change_password", "user", user.id)
+    db.commit()
+    return {"ok": True}
+
+
+@router.patch("/me", response_model=UserOut)
+def update_me(db: DB, user: CurrentUser, body: MeUpdate):
+    if user.auth_source == "ldap":
+        raise HTTPException(409, "AD 帳號的資料由 AD 管理")
+    data = body.model_dump(exclude_unset=True, exclude_none=True)
+    for k, v in data.items():
+        setattr(user, k, v.strip())
+    if data:
+        audit.log(db, user, "update", "user", user.id, fields=sorted(data), source="本人")
+    db.commit()
+    return user
 
 
 @router.post("/session")

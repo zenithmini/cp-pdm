@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     app_base_url: str = "http://localhost:3000"  # 信件裡的連結
 
+    # 同仁可以在登入頁申請帳號（管理員核准後開通）；啟用 AD 登入時自動關閉
+    allow_signup: bool = True
+
     # AD／LDAP 登入（P9）：同仁用公司網域帳號登入；本機帳號（初始管理員等）照常可用
     ldap_enabled: bool = False
     ldap_url: str = ""  # ldaps://dc01.company.local；多台 DC 用逗號分隔，依序嘗試

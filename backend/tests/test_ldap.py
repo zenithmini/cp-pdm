@@ -102,7 +102,7 @@ def users_by_name(client, admin):
 def test_first_ad_login_creates_account(client, admin, ad):
     ad.user("amy", "王小美", [G_ENG])
     ad.publish()
-    assert client.get("/api/auth/config").json() == {"ldap_enabled": True, "domain_hint": "CO"}
+    assert client.get("/api/auth/config").json() == {"ldap_enabled": True, "domain_hint": "CO", "allow_signup": False}
 
     r = ad_login(client, "CO\\Amy")
     assert r.status_code == 200, r.text

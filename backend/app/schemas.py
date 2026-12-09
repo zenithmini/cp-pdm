@@ -36,6 +36,11 @@ class UserOut(ORM):
     is_active: bool
     auth_source: str = "local"  # local／ldap
     synced_at: datetime | None = None
+    department: str = ""
+    pending_approval: bool = False
+    must_change_password: bool = False
+    reset_requested_at: datetime | None = None
+    created_at: datetime | None = None
 
 
 class UserBrief(ORM):
@@ -49,13 +54,46 @@ class UserCreate(BaseModel):
     display_name: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=8)
     email: str = Field(default="", max_length=200)
+    department: str = Field(default="", max_length=100)
     role: Role = Role.engineer
+
+
+USERNAME_PATTERN = r"^[A-Za-z0-9_.-]{2,64}$"
+
+
+class SignupIn(BaseModel):
+    username: str = Field(pattern=USERNAME_PATTERN)
+    display_name: str = Field(min_length=1, max_length=128)
+    department: str = Field(default="", max_length=100)
+    email: str = Field(default="", max_length=200)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ForgotIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=300)
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class MeUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=128)
+    email: str | None = Field(default=None, max_length=200)
+    department: str | None = Field(default=None, max_length=100)
+
+
+class ApproveIn(BaseModel):
+    role: Role = Role.viewer
 
 
 class UserUpdate(BaseModel):
     display_name: str | None = None
     password: str | None = Field(default=None, min_length=8)
     email: str | None = Field(default=None, max_length=200)
+    department: str | None = Field(default=None, max_length=100)
     role: Role | None = None
     is_active: bool | None = None
 
