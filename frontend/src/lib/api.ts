@@ -165,6 +165,9 @@ export const ROLES: Record<Role, string> = { admin: "管理員", engineer: "工�
 
 export const ACTIONS: Record<string, string> = {
   login: "登入",
+  login_failed: "登入失敗",
+  backup: "備份",
+  test_email: "寄測試信",
   create: "建立",
   update: "修改資料",
   checkout: "簽出",
@@ -225,6 +228,7 @@ export const ENTITY_TYPES: Record<string, string> = {
   vendor: "供應商",
   api_key: "API 金鑰",
   cad: "CAD Worker",
+  system: "系統",
 };
 
 /** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */

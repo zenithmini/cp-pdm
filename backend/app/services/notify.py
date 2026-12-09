@@ -31,7 +31,7 @@ def notify(db: Session, users, title: str, body: str = "", link: str = "", exclu
             db.info.setdefault(_PENDING, []).append((u.email, title, body, link))
 
 
-def send_email(to: str, subject: str, body: str, link: str = "") -> None:
+def send_email(to: str, subject: str, body: str, link: str = "", raise_errors: bool = False) -> None:
     s = get_settings()
     msg = EmailMessage()
     msg["Subject"] = f"[PDM] {subject}"
@@ -50,6 +50,8 @@ def send_email(to: str, subject: str, body: str, link: str = "") -> None:
             smtp.send_message(msg)
     except Exception:  # noqa: BLE001
         log.exception("寄信給 %s 失敗：%s", to, subject)
+        if raise_errors:
+            raise
 
 
 @event.listens_for(Session, "after_commit")
