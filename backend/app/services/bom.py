@@ -152,6 +152,7 @@ def preview_rows(db: Session, rows: list[dict]) -> list[dict]:
                 "note": r.get("note") or "",
                 "document": doc_brief(res.document),
                 "part": part_brief(res.part),
+                "is_assembly": bool(r.get("is_assembly")),
             }
         )
     return out
@@ -187,20 +188,32 @@ def _would_cycle(db: Session, root: Document, child: Document) -> bool:
     return False
 
 
-def set_lines(db: Session, doc: Document, lines: list[dict], user: User, source: str = "manual") -> DocumentVersion:
+def set_lines(
+    db: Session, doc: Document, lines: list[dict], user: User, source: str = "manual", via: str = ""
+) -> DocumentVersion:
     """整份取代最新版本的 BOM。只有「工作中」的文件可以修改。
 
     每行：find_no, quantity, unit, note, 以及 child_document_id / child_part_id 擇一；
     兩者都沒給時用 number（與 name）自動對應，找不到就是未對應行。
     """
+    reason = locked_reason(doc, user)
+    if reason:
+        raise VersioningError(409, f"{reason}，不能修改 BOM" + ("（已發行請先開新版次）" if doc.state != DocState.in_work else ""))
+    return replace_lines(db, doc, doc.latest_version, lines, user, source, via=via)
+
+
+def locked_reason(doc: Document, user: User) -> str | None:
+    """這份文件的 BOM 不能由 user 修改的原因；可以修改時回傳 None。"""
     if doc.state != DocState.in_work:
-        raise VersioningError(409, "文件不是「工作中」狀態，不能修改 BOM（已發行請先開新版次）")
+        return "文件不是「工作中」狀態"
     if doc.checkout and doc.checkout.user_id != user.id:
-        raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，不能修改 BOM")
-    return replace_lines(db, doc, doc.latest_version, lines, user, source)
+        return f"文件被 {doc.checkout.user.display_name} 簽出中"
+    return None
 
 
-def replace_lines(db: Session, doc: Document, v: DocumentVersion, lines: list[dict], user: User, source: str) -> DocumentVersion:
+def replace_lines(
+    db: Session, doc: Document, v: DocumentVersion, lines: list[dict], user: User, source: str, via: str = ""
+) -> DocumentVersion:
     """整份取代指定版本的 BOM（不檢查文件狀態；CAD Worker 依原檔內容回寫時使用）。"""
     new_lines: list[BomLine] = []
     for i, ln in enumerate(lines):
@@ -248,8 +261,18 @@ def replace_lines(db: Session, doc: Document, v: DocumentVersion, lines: list[di
     v.bom_updated_at = utcnow()
     db.flush()
     unresolved = sum(1 for x in new_lines if not x.child_document_id and not x.child_part_id)
+    extra = {"via": via} if via else {}
     audit.log(
-        db, user, "bom_update", "document", doc.id, version=v.label, source=source, lines=len(new_lines), unresolved=unresolved
+        db,
+        user,
+        "bom_update",
+        "document",
+        doc.id,
+        version=v.label,
+        source=source,
+        lines=len(new_lines),
+        unresolved=unresolved,
+        **extra,
     )
     return v
 
@@ -418,6 +441,132 @@ def where_used(
     return []
 
 
+# ---------------------------------------------------------------- 多階匯入：子組立
+
+
+def lines_from_preview(preview: list[dict]) -> list[dict]:
+    """preview_rows 的結果轉成 set_lines 的輸入。"""
+    return [
+        {
+            "find_no": r["find_no"],
+            "quantity": r["quantity"],
+            "unit": r["unit"],
+            "note": r["note"],
+            "child_document_id": r["document"]["id"] if r["document"] else None,
+            "child_part_id": r["part"]["id"] if r["part"] else None,
+            "number": r["number"],
+            "name": r["name"],
+        }
+        for r in preview
+    ]
+
+
+def _line_key(doc_id, part_id, number: str) -> tuple:
+    if doc_id:
+        return ("d", doc_id)
+    if part_id:
+        return ("p", part_id)
+    return ("n", (number or "").upper())
+
+
+def _bom_totals(items) -> dict[tuple, tuple[float, str]]:
+    out: dict[tuple, tuple[float, str]] = {}
+    for key, qty, unit in items:
+        q, _ = out.get(key, (0.0, unit))
+        out[key] = (q + float(qty), unit)
+    return out
+
+
+def bom_diff(current: list[BomLine], preview: list[dict]) -> dict:
+    """目前的 BOM 與匯入內容的差異：新增、移除、數量或單位改變的項目數。"""
+    old = _bom_totals((_line_key(ln.child_document_id, ln.child_part_id, ln.raw_number), ln.quantity, ln.unit) for ln in current)
+    new = _bom_totals(
+        (
+            _line_key(r["document"]["id"] if r["document"] else None, r["part"]["id"] if r["part"] else None, r["number"]),
+            r["quantity"],
+            r["unit"],
+        )
+        for r in preview
+    )
+    changed = sum(1 for k in old.keys() & new.keys() if abs(old[k][0] - new[k][0]) > 1e-9 or old[k][1] != new[k][1])
+    return {"added": len(new.keys() - old.keys()), "removed": len(old.keys() - new.keys()), "changed": changed}
+
+
+SUB_STATUS_LABEL = {
+    "missing": "找不到文件",
+    "self": "就是這份文件",
+    "locked": "不能修改",
+    "new": "新增",
+    "same": "相同",
+    "diff": "有差異",
+}
+
+
+def _cycles(db: Session, parent: Document, child_id: int) -> bool:
+    return child_id == parent.id or _would_cycle(db, parent, db.get(Document, child_id))
+
+
+def plan_subassemblies(db: Session, top: Document, subs: list[dict], user: User) -> list[dict]:
+    """多階匯入時每個子組立的處理方式。
+
+    status：missing 找不到文件（或是外購件）、self 就是頂層文件、locked 已發行／被別人簽出／會循環、
+    new 目前沒有 BOM（預設寫入）、same 與目前相同、diff 有差異（預設不寫入）。
+    """
+    out: list[dict] = []
+    seen_docs: dict[int, str] = {}
+    for sub in subs:
+        res = resolve_number(db, str(sub.get("number") or ""), str(sub.get("name") or ""))
+        preview = preview_rows(db, sub["rows"])
+        entry = {
+            "number": res.number or sub.get("number") or "",
+            "name": sub.get("name") or res.name,
+            "path": sub.get("path", ""),
+            "document": doc_brief(res.document),
+            "rows": preview,
+            "unresolved": sum(1 for r in preview if not r["document"] and not r["part"]),
+            "diff": None,
+            "reason": "",
+        }
+        doc = res.document
+        if not doc:
+            entry["status"] = "missing"
+            entry["reason"] = "是外購件，不是組立文件" if res.part else "PDM 裡沒有這個圖號的文件"
+        elif doc.id == top.id:
+            entry["status"], entry["reason"] = "self", "子組立就是匯入的這份文件"
+        elif doc.id in seen_docs:
+            entry["status"], entry["reason"] = "self", f"與 {seen_docs[doc.id]} 對應到同一份文件，只處理第一個"
+        else:
+            seen_docs[doc.id] = entry["number"]
+            v = doc.latest_version
+            current = list(v.bom_lines) if v else []
+            diff = bom_diff(current, preview)
+            entry["diff"] = diff
+            reason = locked_reason(doc, user)
+            if not reason:
+                # 匯入後頂層會包含這個子組立，所以子件的 BOM 含頂層也算循環
+                cyc = next(
+                    (
+                        r["document"]["number"]
+                        for r in preview
+                        if r["document"] and (_cycles(db, doc, r["document"]["id"]) or _cycles(db, top, r["document"]["id"]))
+                    ),
+                    None,
+                )
+                if cyc:
+                    reason = f"{cyc} 會造成循環參照"
+            if reason:
+                entry["status"], entry["reason"] = "locked", reason
+            elif not current:
+                entry["status"] = "new"
+            elif not any(diff.values()):
+                entry["status"] = "same"
+            else:
+                entry["status"] = "diff"
+        entry["default_selected"] = entry["status"] == "new"
+        out.append(entry)
+    return out
+
+
 # ---------------------------------------------------------------- Excel 匯入
 
 
@@ -428,6 +577,7 @@ HEADER_ALIASES = {
     "quantity": ["QTY", "QUANTITY", "數量", "用量"],
     "unit": ["單位", "UNIT", "UOM"],
     "note": ["備註", "REMARK", "REMARKS", "NOTE", "NOTES", "COMMENT"],
+    "level": ["階層", "階次", "階", "LEVEL", "LVL", "BOMLEVEL"],
 }
 
 
@@ -465,7 +615,11 @@ def _cell_text(v) -> str:
 
 
 def parse_excel(fp: BinaryIO | Path | str) -> ParseResult:
-    """讀 SolidWorks／Inventor 匯出的 BOM Excel（第一個工作表）。只取第一階，子階行（項次含「.」）略過。"""
+    """讀 SolidWorks／Inventor 匯出的 BOM Excel（第一個工作表），支援多階。
+
+    階層依「階層／LEVEL」欄；沒有這欄時依項次的點數（1.2.3 是第 3 階）。
+    第一階放 rows；有子行的行是子組立，它的直接子件放進 subassemblies。
+    """
     from openpyxl import load_workbook
 
     try:
@@ -494,15 +648,25 @@ def parse_excel(fp: BinaryIO | Path | str) -> ParseResult:
         ci = cols.get(key)
         return _cell_text(row[ci]) if ci is not None and ci < len(row) else ""
 
-    skipped_sub = 0
+    top: list[dict] = []
+    stack: list[dict] = []  # stack[i]：最近一行第 i+1 階
     for row in all_rows[header_row + 1 :]:
         if not row or all(c is None or str(c).strip() == "" for c in row):
             continue
-        find_no, number, name = get(row, "find_no"), get(row, "number"), get(row, "name")
+        find_no, number, name = get(row, "find_no").strip().rstrip("."), get(row, "number"), get(row, "name")
         if not number and not name:
             continue
-        if "." in find_no:
-            skipped_sub += 1
+        level_text = get(row, "level")
+        if "level" in cols and level_text:
+            try:
+                level = int(float(level_text))
+            except ValueError:
+                result.notes.append(f"項次 {find_no or '?'} 的階層「{level_text}」不是數字，略過")
+                continue
+        else:
+            level = find_no.count(".") + 1 if find_no else 1
+        if level < 1 or level > len(stack) + 1:
+            result.notes.append(f"項次 {find_no or '?'}（{number or name}）找不到上一階，略過")
             continue
         qty_text = get(row, "quantity")
         try:
@@ -512,21 +676,58 @@ def parse_excel(fp: BinaryIO | Path | str) -> ParseResult:
             qty = 1.0
         if qty.is_integer():
             qty = int(qty)
-        result.rows.append(
-            {
-                "find_no": find_no,
+        node = {
+            "path": find_no,
+            "row": {
+                "find_no": find_no.rsplit(".", 1)[-1] if find_no else "",
                 "number": number,
                 "name": name,
                 "quantity": qty,
                 "unit": get(row, "unit") or "PCS",
                 "note": get(row, "note"),
-            }
-        )
-    if skipped_sub:
-        result.notes.append(f"略過 {skipped_sub} 行子階（項次含「.」）；子組立請在各自的文件匯入 BOM")
+            },
+            "children": [],
+        }
+        if level == 1:
+            top.append(node)
+        else:
+            stack[level - 2]["children"].append(node)
+        del stack[level - 1 :]
+        stack.append(node)
+
+    result.rows = _rows_marking_assemblies(top)
+    seen: dict[str, dict] = {}
+
+    def walk(nodes: list[dict]) -> None:
+        for n in nodes:
+            if not n["children"]:
+                continue
+            r = n["row"]
+            number = r["number"] or split_number_name(r["name"])[0]
+            entry = {"number": number, "name": r["name"], "path": n["path"], "rows": _rows_marking_assemblies(n["children"])}
+            key = (number or f"#{n['path']}").upper()
+            if key in seen:
+                if _row_signature(seen[key]["rows"]) != _row_signature(entry["rows"]):
+                    result.notes.append(
+                        f"子組立 {number} 在 BOM 中出現多次且內容不同，採用項次 {seen[key]['path'] or '?'} 的內容"
+                    )
+            else:
+                seen[key] = entry
+                result.subassemblies.append(entry)
+            walk(n["children"])
+
+    walk(top)
     if "quantity" not in cols:
         result.notes.append("沒有數量欄，數量一律以 1 計")
     return result
+
+
+def _rows_marking_assemblies(nodes: list[dict]) -> list[dict]:
+    return [{**n["row"], "is_assembly": bool(n["children"])} for n in nodes]
+
+
+def _row_signature(rows: list[dict]) -> list[tuple]:
+    return [(str(r["number"]).upper(), str(r["name"]), float(r["quantity"]), r["unit"]) for r in rows]
 
 
 # ---------------------------------------------------------------- STEP 解析
@@ -697,8 +898,6 @@ def parse_step(data: bytes) -> ParseResult:
         number, name = split_number_name(name_of(sub))
         result.subassemblies.append({"number": number, "name": name or name_of(sub), "rows": rows_for(sub)})
         queue.extend(c for c in children_of[sub] if c in children_of)
-    if result.subassemblies:
-        result.notes.append(f"含 {len(result.subassemblies)} 個子組立，子組立的 BOM 請在各自的文件產生")
     return result
 
 

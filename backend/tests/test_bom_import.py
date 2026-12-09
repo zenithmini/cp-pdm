@@ -1,6 +1,7 @@
 """BOM 匯入（Excel、STEP、CAD Worker）、匯出 Excel 與打包下載。"""
 
 import io
+import json
 import zipfile
 
 from openpyxl import Workbook, load_workbook
@@ -47,7 +48,7 @@ def test_import_solidworks_excel_preview_then_commit(client, admin):
             ["ITEM NO.", "PART NUMBER", "DESCRIPTION", "QTY."],
             [1, "RSH320AB0003", "主殼", 1],
             [2, "RSH320AB0100", "蓋板", 2],
-            ["2.1", "RSH320AB0200", "蓋板子件", 1],  # 子階行略過
+            ["2.1", "RSH320AB0200", "蓋板子件", 1],  # 子階：蓋板變成子組立
             [3, "BRG-6204ZZ", "軸承", 4],
             [4, "ZZZ-0001", "未建檔零件", "兩"],
         ]
@@ -59,7 +60,11 @@ def test_import_solidworks_excel_preview_then_commit(client, admin):
     assert p["rows"][0]["document"]["id"] == shell["id"]
     assert p["rows"][1]["document"]["id"] == cover["id"] and p["rows"][1]["quantity"] == 2
     assert p["rows"][2]["part"]["id"] == bearing["id"]
-    assert any("子階" in n for n in p["notes"]) and any("不是數字" in n for n in p["notes"])
+    assert any("不是數字" in n for n in p["notes"])
+    assert p["rows"][1]["is_assembly"] and not p["rows"][0]["is_assembly"]
+    [sub] = p["subassemblies"]
+    assert sub["number"] == "RSH320AB0100" and sub["status"] == "new" and sub["default_selected"]
+    assert sub["unresolved"] == 1 and sub["rows"][0]["find_no"] == "1"
     assert get_bom(client, admin, asm["id"])["lines"] == []  # 預覽不寫入
 
     r = import_excel(client, admin, asm["id"], data, commit=True)
@@ -240,3 +245,208 @@ def test_cad_worker_endpoint(client, admin):
     assert r.status_code == 200, r.text
     tree = get_bom(client, admin, asm["id"])
     assert tree["bom_source"] == "cad" and len(tree["lines"]) == 2
+
+
+# ---------------------------------------------------------------- 多階匯入
+
+
+def multi_setup(client, admin):
+    top = part(client, admin, "MCA00", "機台")
+    frame = part(client, admin, "MCB00", "機架組立")
+    motor = part(client, admin, "MCC00", "馬達組立")
+    plate = part(client, admin, "MCD00", "馬達座")
+    leg = part(client, admin, "MCE00", "腳座")
+    bearing = purchased(client, admin)
+    return top, frame, motor, plate, leg, bearing
+
+
+MULTI = [
+    ["ITEM NO.", "PART NUMBER", "DESCRIPTION", "QTY."],
+    ["1", "MCB00", "機架組立", 1],
+    ["1.1", "MCE00", "腳座", 4],
+    ["1.2", "MCC00", "馬達組立", 2],
+    ["1.2.1", "MCD00", "馬達座", 1],
+    ["1.2.2", "BRG-6204ZZ", "軸承", 2],
+    ["2", "MCZ00", "未建檔子組立", 1],
+    ["2.1", "MCY00", "未建檔零件", 3],
+    ["3", "BRG-6204ZZ", "軸承", 8],
+]
+
+
+def import_multi(client, headers, doc_id, data, commit=False, subs=None):
+    form = {"commit": "true" if commit else "false"}
+    if subs is not None:
+        form["subassemblies"] = json.dumps(subs)
+    return client.post(
+        f"/api/documents/{doc_id}/bom/import-excel",
+        headers=headers,
+        files={"file": ("bom.xlsx", data, XLSX)},
+        data=form,
+    )
+
+
+def test_multilevel_excel_preview_and_commit(client, admin):
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    data = xlsx(MULTI)
+    p = import_multi(client, admin, top["id"], data).json()
+    assert [r["number"] for r in p["rows"]] == ["MCB00", "MCZ00", "BRG-6204ZZ"]
+    subs = {s["number"]: s for s in p["subassemblies"]}
+    assert set(subs) == {"MCB00", "MCC00", "MCZ00"}
+    assert subs["MCB00"]["status"] == "new" and [r["find_no"] for r in subs["MCB00"]["rows"]] == ["1", "2"]
+    assert subs["MCC00"]["status"] == "new" and subs["MCC00"]["document"]["id"] == motor["id"]
+    assert subs["MCZ00"]["status"] == "missing" and not subs["MCZ00"]["default_selected"]
+    assert p["missing"] == 1
+
+    # 只勾機架：馬達組立不寫；送了找不到文件的 ID 也不會怎樣
+    r = import_multi(client, admin, top["id"], data, commit=True, subs=[frame["id"], 999999])
+    assert r.status_code == 200, r.text
+    assert r.json()["written"] == ["MCB00"]
+    assert len(get_bom(client, admin, frame["id"])["lines"]) == 2
+    assert get_bom(client, admin, motor["id"])["lines"] == []
+
+    # 再匯入一次：機架相同、馬達新增
+    p = import_multi(client, admin, top["id"], data).json()
+    subs = {s["number"]: s for s in p["subassemblies"]}
+    assert subs["MCB00"]["status"] == "same" and subs["MCC00"]["status"] == "new"
+    r = import_multi(client, admin, top["id"], data, commit=True, subs=[frame["id"], motor["id"]])
+    assert r.json()["written"] == ["MCC00"]
+
+    tree = get_bom(client, admin, top["id"], levels=10)
+    nodes = {}
+
+    def walk(lines):
+        for n in lines:
+            nodes[n["path"]] = n
+            walk(n.get("children") or [])
+
+    walk(tree["lines"])
+    assert nodes["1.2.2"]["number"] == "BRG-6204ZZ" and nodes["1.2.2"]["total_quantity"] == 4
+
+    audit_rows = client.get("/api/audit", headers=admin, params={"action": "bom_update"}).json()
+    top_number = get_bom(client, admin, top["id"])["number"]
+    assert any(a["detail"].get("via") == top_number for a in audit_rows["items"])
+
+
+def test_multilevel_level_column(client, admin):
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    data = xlsx(
+        [
+            ["階層", "項次", "料號", "名稱", "數量"],
+            [1, 1, "MCB00", "機架組立", 1],
+            [2, 1, "MCE00", "腳座", 4],
+            [2, 2, "MCC00", "馬達組立", 1],
+            [3, 1, "MCD00", "馬達座", 1],
+            [5, 1, "X", "跳階", 1],
+            [1, 2, "BRG-6204ZZ", "軸承", 2],
+        ]
+    )
+    p = import_multi(client, admin, top["id"], data).json()
+    assert [r["number"] for r in p["rows"]] == ["MCB00", "BRG-6204ZZ"]
+    subs = {s["number"]: s for s in p["subassemblies"]}
+    assert [r["number"] for r in subs["MCC00"]["rows"]] == ["MCD00"]
+    assert any("找不到上一階" in n for n in p["notes"])
+
+    jump = xlsx([["項次", "料號", "數量"], ["1", "MCB00", 1], ["1.1.1", "MCD00", 1]])
+    p = import_multi(client, admin, top["id"], jump).json()
+    assert any("找不到上一階" in n for n in p["notes"]) and p["subassemblies"] == []
+
+
+def test_multilevel_existing_released_and_checked_out(client, admin, make_user):
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    put_bom(client, admin, frame["id"], [{"child_document_id": leg["id"], "quantity": 2}])
+    put_bom(client, admin, motor["id"], [{"child_document_id": plate["id"], "quantity": 1}])
+    release(client, admin, motor["id"])
+    data = xlsx(MULTI)
+    p = import_multi(client, admin, top["id"], data).json()
+    subs = {s["number"]: s for s in p["subassemblies"]}
+    f = subs["MCB00"]
+    assert f["status"] == "diff" and not f["default_selected"]
+    assert f["diff"] == {"added": 1, "removed": 0, "changed": 1}
+    m = subs["MCC00"]
+    assert m["status"] == "locked" and "工作中" in m["reason"] and m["diff"]["added"] == 1
+
+    r = import_multi(client, admin, top["id"], data, commit=True, subs=[frame["id"], motor["id"]])
+    assert r.json()["written"] == ["MCB00"]
+    assert len(get_bom(client, admin, motor["id"])["lines"]) == 1  # 已發行不動
+
+    # 被別人簽出
+    eng = make_user("eng1", "engineer")
+    assert client.post(f"/api/documents/{frame['id']}/checkout", headers=eng).status_code == 200
+    p = import_multi(client, admin, top["id"], data).json()
+    f = next(s for s in p["subassemblies"] if s["number"] == "MCB00")
+    assert f["status"] == "locked" and "簽出" in f["reason"]
+
+
+def test_multilevel_self_cycle_and_duplicates(client, admin):
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    # 機架的 BOM 已包含機台 → 匯入「機台」底下的機架子件時會循環
+    put_bom(client, admin, motor["id"], [{"child_document_id": top["id"], "quantity": 1}])
+    data = xlsx(
+        [
+            ["項次", "料號", "名稱", "數量"],
+            ["1", "MCA00", "自己", 1],
+            ["1.1", "MCE00", "腳座", 1],
+            ["2", "MCB00", "機架組立", 1],
+            ["2.1", "MCC00", "馬達組立", 1],
+            ["3", "MCB00", "機架組立", 1],
+            ["3.1", "MCE00", "腳座", 9],
+        ]
+    )
+    p = import_multi(client, admin, top["id"], data).json()
+    subs = {s["number"]: s for s in p["subassemblies"]}
+    assert subs["MCA00"]["status"] == "self"
+    assert subs["MCB00"]["status"] == "locked" and "循環" in subs["MCB00"]["reason"]
+    assert any("出現多次且內容不同" in n for n in p["notes"])
+
+
+def test_multilevel_failure_rolls_back_everything(client, admin, monkeypatch):
+    from app.services import bom as bom_service
+
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    real = bom_service.set_lines
+
+    def flaky(db, doc, lines, user, source="manual", via=""):
+        if doc.id == motor["id"]:
+            raise bom_service.VersioningError(409, "模擬失敗")
+        return real(db, doc, lines, user, source, via=via)
+
+    monkeypatch.setattr(bom_service, "set_lines", flaky)
+    r = import_multi(client, admin, top["id"], xlsx(MULTI), commit=True, subs=[frame["id"], motor["id"]])
+    assert r.status_code == 409 and "MCC00" in r.json()["detail"]
+    assert get_bom(client, admin, top["id"])["lines"] == []
+    assert get_bom(client, admin, frame["id"])["lines"] == []
+
+
+def test_multilevel_export_roundtrip(client, admin):
+    top, frame, motor, plate, leg, bearing = multi_setup(client, admin)
+    data = xlsx(MULTI)
+    import_multi(client, admin, top["id"], data, commit=True, subs=[frame["id"], motor["id"]])
+    r = client.get(f"/api/documents/{top['id']}/bom/export", headers=admin, params={"mode": "multi"})
+    assert r.status_code == 200
+    p = import_multi(client, admin, top["id"], r.content).json()
+    assert [x["number"] for x in p["rows"]] == ["MCB00", "MCZ00", "BRG-6204ZZ"]
+    assert [x["quantity"] for x in p["rows"]] == [1, 1, 8]
+    statuses = {s["number"]: s["status"] for s in p["subassemblies"]}
+    assert statuses["MCB00"] == "same" and statuses["MCC00"] == "same"
+
+
+def test_multilevel_step(client, admin):
+    shell, cover, bearing, asm = setup_parts(client, admin)
+    sub = part(client, admin, "RSH320AA0100", "子組立")
+    r = client.post(
+        f"/api/documents/{asm['id']}/bom/from-step",
+        headers=admin,
+        files={"file": ("asm.step", STEP.encode(), "application/step")},
+        data={"commit": "false"},
+    )
+    p = r.json()
+    [s] = p["subassemblies"]
+    assert s["status"] == "new" and s["document"]["id"] == sub["id"]
+    r = client.post(
+        f"/api/documents/{asm['id']}/bom/from-step",
+        headers=admin,
+        files={"file": ("asm.step", STEP.encode(), "application/step")},
+        data={"commit": "true", "subassemblies": json.dumps([sub["id"]])},
+    )
+    assert r.json()["written"] == ["RSH320AA0100"]
+    assert get_bom(client, admin, sub["id"])["lines"][0]["document"]["id"] == cover["id"]

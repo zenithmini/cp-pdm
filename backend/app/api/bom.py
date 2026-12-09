@@ -1,5 +1,6 @@
 """BOM：查詢、手動編輯、Excel／STEP 匯入、匯出、打包下載、Where-used，以及給 CAD Worker 的介面。"""
 
+import json
 import os
 from typing import Annotated
 from urllib.parse import quote
@@ -76,24 +77,37 @@ def put_bom(db: DB, user: Editor, doc_id: int, body: BomIn):
     return bom.expand(db, _load(db, doc_id))
 
 
-def _import(db, user: User, doc_id: int, result: bom.ParseResult, source: str, commit: bool):
+def _selected_ids(raw: str) -> set[int]:
+    if not raw:
+        return set()
+    try:
+        ids = json.loads(raw)
+        return {int(x) for x in ids}
+    except (ValueError, TypeError):
+        raise HTTPException(422, "subassemblies 必須是文件 ID 的 JSON 陣列")
+
+
+def _import(db, user: User, doc_id: int, result: bom.ParseResult, source: str, commit: bool, selected: set[int]):
+    """預覽或寫入匯入結果。commit 時頂層與勾選的子組立在同一個交易寫入，任何一份失敗就全部不寫。"""
     doc = _load(db, doc_id)
     preview = bom.preview_rows(db, result.rows)
+    subs = bom.plan_subassemblies(db, doc, result.subassemblies, user)
+    written: list[str] = []
     if commit:
-        lines = [
-            {
-                "find_no": r["find_no"],
-                "quantity": r["quantity"],
-                "unit": r["unit"],
-                "note": r["note"],
-                "child_document_id": r["document"]["id"] if r["document"] else None,
-                "child_part_id": r["part"]["id"] if r["part"] else None,
-                "number": r["number"],
-                "name": r["name"],
-            }
-            for r in preview
-        ]
-        bom.set_lines(db, doc, lines, user, source)
+        bom.set_lines(db, doc, bom.lines_from_preview(preview), user, source)
+        db.flush()
+        # 寫入頂層後重新檢查一次（狀態可能在預覽後改變），只寫仍可寫的
+        for sub in bom.plan_subassemblies(db, doc, result.subassemblies, user):
+            if sub["status"] not in ("new", "diff") or sub["document"]["id"] not in selected:
+                continue
+            sub_doc = _load(db, sub["document"]["id"])
+            try:
+                bom.set_lines(db, sub_doc, bom.lines_from_preview(sub["rows"]), user, source, via=doc.full_number)
+            except bom.VersioningError as e:
+                db.rollback()
+                raise HTTPException(e.status_code, f"子組立 {sub['number']}：{e.message}；整批都沒有寫入")
+            db.flush()
+            written.append(sub["number"])
         db.commit()
         db.expire_all()
     return {
@@ -102,25 +116,37 @@ def _import(db, user: User, doc_id: int, result: bom.ParseResult, source: str, c
         "notes": result.notes,
         "rows": preview,
         "unresolved": sum(1 for r in preview if not r["document"] and not r["part"]),
-        "subassemblies": [
-            {"number": s["number"], "name": s["name"], "rows": len(s["rows"])} for s in result.subassemblies
-        ],
+        "subassemblies": subs,
+        "missing": sum(1 for s in subs if s["status"] == "missing"),
+        "written": written,
     }
 
 
 @router.post("/api/documents/{doc_id}/bom/import-excel")
-def import_excel(db: DB, user: Editor, doc_id: int, file: UploadFile = File(...), commit: bool = Form(False)):
-    """上傳 BOM Excel：預設只回傳預覽，commit=true 才寫入。"""
+def import_excel(
+    db: DB,
+    user: Editor,
+    doc_id: int,
+    file: UploadFile = File(...),
+    commit: bool = Form(False),
+    subassemblies: str = Form(""),
+):
+    """上傳 BOM Excel（可多階）：預設只回傳預覽，commit=true 才寫入；subassemblies 是要一起寫入的子組立文件 ID。"""
     import io
 
     _load(db, doc_id)
     result = bom.parse_excel(io.BytesIO(_read_upload(file)))
-    return _import(db, user, doc_id, result, "excel", commit)
+    return _import(db, user, doc_id, result, "excel", commit, _selected_ids(subassemblies))
 
 
 @router.post("/api/documents/{doc_id}/bom/from-step")
 def from_step(
-    db: DB, user: Editor, doc_id: int, file: UploadFile | None = File(None), commit: bool = Form(False)
+    db: DB,
+    user: Editor,
+    doc_id: int,
+    file: UploadFile | None = File(None),
+    commit: bool = Form(False),
+    subassemblies: str = Form(""),
 ):
     """從組立 STEP 產生 BOM：沒上傳檔案時用這份文件最新版本的檔案（必須是 STEP）。"""
     doc = _load(db, doc_id)
@@ -131,7 +157,7 @@ def from_step(
         if not v.filename.lower().endswith((".step", ".stp")):
             raise HTTPException(422, "這份文件的檔案不是 STEP，請另外上傳組立的 STEP 檔")
         data = get_storage().read_bytes(v.file.storage_key)
-    return _import(db, user, doc_id, bom.parse_step(data), "step", commit)
+    return _import(db, user, doc_id, bom.parse_step(data), "step", commit, _selected_ids(subassemblies))
 
 
 @router.get("/api/documents/{doc_id}/bom/export")
@@ -227,5 +253,5 @@ def cad_bom(db: DB, key: CadWorkerKey, doc_id: int, body: CadBomIn, commit: bool
     """
     result = bom.ParseResult(rows=[ln.model_dump() for ln in body.lines])
     user = key.created_by
-    return _import(db, user, doc_id, result, "cad", commit)
+    return _import(db, user, doc_id, result, "cad", commit, set())
 
