@@ -186,6 +186,9 @@ def claim(db: Session, worker: str, info: dict | None = None) -> CadJob | None:
             .order_by(CadJob.id)
             .limit(1)
         )
+        kinds = [k for k in (info or {}).get("kinds") or [] if k in KIND_LABELS]
+        if kinds:  # Worker 只領自己有轉接器的種類
+            q = q.where(CadJob.kind.in_(kinds))
         if db.bind.dialect.name == "postgresql":
             q = q.with_for_update(skip_locked=True)
         job = db.scalars(q).first()

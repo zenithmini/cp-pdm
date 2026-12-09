@@ -6,3 +6,8 @@ backend/data/
 node_modules/
 .next/
 frontend/public/occt-import-js.wasm
+
+# CAD Worker
+cad-worker/*.egg-info/
+cad-worker/worker.toml
+cad-worker/work/

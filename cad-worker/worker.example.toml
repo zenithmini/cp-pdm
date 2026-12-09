@@ -1,0 +1,41 @@
+# PDM CAD Worker 設定。複製成 worker.toml 後修改。
+
+[server]
+url = "http://pdm.example.local:3000"     # PDM 網址（經前端轉發 /api 即可）
+api_key = "pdm_xxxxxxxx_..."              # 管理員在「API 金鑰」建立，用途勾選「CAD Worker」
+
+[worker]
+name = ""                                 # 顯示在管理頁的名稱；留空用電腦名稱
+workdir = "C:/PDM-CAD-Worker/work"        # 暫存資料夾（每件工作處理完會清掉）
+poll_seconds = 5                          # 沒有工作時多久問一次
+job_timeout_seconds = 600                 # 單一工作上限；超過就關閉 CAD 並回報失敗
+heartbeat_seconds = 60
+
+# 各種檔案交給哪個轉接器：solidworks、autocad、fake（測試用）；設成 "" 表示這台不處理
+[adapters]
+sw_part = "solidworks"
+sw_assembly = "solidworks"
+sw_drawing = "solidworks"
+dwg = "autocad"
+
+[solidworks]
+restart_every = 50                        # 每處理幾件重開 SolidWorks，避免記憶體累積
+thumbnail_size = 640
+# 料號、品名從元件的哪個自訂屬性讀（依序嘗試）；都沒有就用檔名
+number_properties = ["料號", "PartNo", "Part Number"]
+name_properties = ["描述", "Description", "名稱"]
+
+[autocad]
+accoreconsole = "C:/Program Files/Autodesk/AutoCAD 2025/accoreconsole.exe"
+pc3 = "DWG To PDF.pc3"
+include_model = false                     # true：模型空間也印一頁（沒有配置頁時一定會印）
+# 每個配置頁的 -PLOT 指令序列；{layout}、{pc3}、{output} 會被取代。AutoCAD 版本不同時提示順序可能不同，請依實機調整
+plot_script = """-PLOT
+N
+{layout}
+
+{pc3}
+{output}
+N
+Y
+"""

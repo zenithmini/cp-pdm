@@ -30,13 +30,13 @@ def _job(db, job_id: int) -> CadJob:
 class ClaimIn(BaseModel):
     worker_name: str = Field(min_length=1, max_length=100)
     version: str = ""
-    adapters: list[str] = Field(default_factory=list)
+    kinds: list[str] = Field(default_factory=list)  # Worker 能處理的種類；空白＝全部
 
 
 @router.post("/api/cad/jobs/claim")
 def claim(db: DB, _: CadWorkerKey, body: ClaimIn):
     """領一件工作；沒有工作時回 204。"""
-    job = cad.claim(db, body.worker_name, {"version": body.version, "adapters": body.adapters})
+    job = cad.claim(db, body.worker_name, {"version": body.version, "kinds": body.kinds})
     if not job:
         return Response(status_code=204)
     return cad.job_payload(db, job)

@@ -28,7 +28,7 @@ def worker(client, admin):
 
 
 def claim(client, worker, name="cad-pc"):
-    r = client.post("/api/cad/jobs/claim", headers=worker, json={"worker_name": name, "adapters": ["fake"]})
+    r = client.post("/api/cad/jobs/claim", headers=worker, json={"worker_name": name, "kinds": []})
     assert r.status_code in (200, 204), r.text
     return r.json() if r.status_code == 200 else None
 
