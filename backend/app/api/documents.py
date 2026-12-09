@@ -9,8 +9,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
-from app.deps import DB, CurrentUser, Editor
-from app.models import AuditLog, Category, CheckOut, Document, DocType, DocumentVersion, Project
+from app.deps import DB, Admin, CurrentUser, Editor
+from app.models import AuditLog, Category, CheckOut, Document, DocState, DocType, DocumentVersion, PartDocument, Project
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
 from app.services import audit, versioning
 from app.services.versioning import Upload, VersioningError
@@ -46,6 +46,7 @@ def _load(db, doc_id: int) -> Document:
             selectinload(Document.versions).selectinload(DocumentVersion.file),
             selectinload(Document.versions).selectinload(DocumentVersion.created_by),
             selectinload(Document.checkout).selectinload(CheckOut.user),
+            selectinload(Document.part_links).selectinload(PartDocument.part),
         )
     )
     if not doc:
@@ -93,6 +94,8 @@ def search_documents(
     project_id: int | None = None,
     category_id: int | None = None,
     checked_out_by_me: bool = False,
+    released_only: bool = False,
+    include_obsolete: bool = True,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -116,6 +119,13 @@ def search_documents(
         stmt = stmt.where(Document.project_id == project_id)
     if category_id:
         stmt = stmt.where(Document.category_id == category_id)
+    if released_only:
+        released = select(DocumentVersion.id).where(
+            DocumentVersion.document_id == Document.id, DocumentVersion.released_at.is_not(None)
+        )
+        stmt = stmt.where(released.exists())
+    if not include_obsolete:
+        stmt = stmt.where(Document.state != DocState.obsolete)
     if checked_out_by_me:
         stmt = stmt.join(CheckOut).where(CheckOut.user_id == user.id)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
@@ -181,7 +191,7 @@ def create_document(
 
 @router.get("/{doc_id}", response_model=DocumentOut)
 def get_document(db: DB, _: CurrentUser, doc_id: int):
-    return DocumentOut.build(_load(db, doc_id))
+    return DocumentOut.build(_load(db, doc_id), with_parts=True)
 
 
 @router.patch("/{doc_id}", response_model=DocumentOut)
@@ -251,6 +261,31 @@ def restore(db: DB, user: Editor, doc_id: int, version_id: int, body: RestoreIn 
     v = versioning.restore(db, doc, _version(doc, version_id), user, body.comment if body else "")
     db.commit()
     return VersionOut.build(v)
+
+
+@router.post("/{doc_id}/release", response_model=DocumentOut)
+def release(db: DB, user: Admin, doc_id: int):
+    """發行（P2 由管理員直接發行；P3 改為走審核流程）。"""
+    versioning.release(db, _load(db, doc_id), user)
+    db.commit()
+    db.expire_all()
+    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+
+
+@router.post("/{doc_id}/revise", response_model=DocumentOut)
+def revise(db: DB, user: Editor, doc_id: int, body: RestoreIn | None = None):
+    versioning.revise(db, _load(db, doc_id), user, body.comment if body else "")
+    db.commit()
+    db.expire_all()
+    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+
+
+@router.post("/{doc_id}/obsolete", response_model=DocumentOut)
+def obsolete(db: DB, user: Admin, doc_id: int):
+    versioning.obsolete(db, _load(db, doc_id), user)
+    db.commit()
+    db.expire_all()
+    return DocumentOut.build(_load(db, doc_id), with_parts=True)
 
 
 def _stream(key: str, filename: str, content_type: str, inline: bool) -> StreamingResponse:

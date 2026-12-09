@@ -10,3 +10,4 @@ boto3==1.35.90
 celery[redis]==5.4.0
 pillow==11.1.0
 pypdfium2==4.30.0
+alembic==1.14.0

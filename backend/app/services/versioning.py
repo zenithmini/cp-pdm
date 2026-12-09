@@ -193,3 +193,72 @@ def restore(db: Session, doc: Document, version: DocumentVersion, user: User, co
     )
     audit.log(db, user, "restore", "document", doc.id, version=v.label, restored_from=version.label)
     return v
+
+
+# ---------------------------------------------------------------- 發行（P2 簡化版；P3 在前面加上審核流程）
+
+# ASME Y14.35：版次字母不使用 I、O、Q、S、X、Z，避免和數字混淆
+REVISION_LETTERS = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c not in "IOQSXZ"]
+
+
+def next_revision(rev: str) -> str:
+    """A → B … H → J … Y → AA → AB …"""
+    digits = [REVISION_LETTERS.index(c) for c in rev]
+    i = len(digits) - 1
+    while i >= 0:
+        if digits[i] < len(REVISION_LETTERS) - 1:
+            digits[i] += 1
+            return "".join(REVISION_LETTERS[d] for d in digits)
+        digits[i] = 0
+        i -= 1
+    return REVISION_LETTERS[0] + "".join(REVISION_LETTERS[d] for d in digits)
+
+
+def release(db: Session, doc: Document, user: User) -> DocumentVersion:
+    """把最新版本發行成正式版次。發行後唯讀，要修改必須開新版次。"""
+    from app.models import utcnow
+
+    if doc.state != DocState.in_work:
+        raise VersioningError(409, "只有「工作中」的文件可以發行")
+    if doc.checkout:
+        raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，請先簽入")
+    v = doc.latest_version
+    v.released_at = utcnow()
+    v.released_by = user
+    doc.state = DocState.released
+    db.flush()
+    audit.log(db, user, "release", "document", doc.id, version=v.label, revision=v.revision)
+    return v
+
+
+def revise(db: Session, doc: Document, user: User, comment: str = "") -> DocumentVersion:
+    """已發行的文件開新版次：內容沿用最新發行版，A → B.1，狀態回到工作中。"""
+    if doc.state != DocState.released:
+        raise VersioningError(409, "只有「已發行」的文件可以開新版次")
+    base = doc.latest_released_version
+    v = DocumentVersion(
+        document=doc,
+        revision=next_revision(base.revision),
+        iteration=1,
+        file=base.file,
+        filename=base.filename,
+        content_type=base.content_type,
+        comment=comment or f"由 {base.revision} 版開新版次",
+        created_by=user,
+    )
+    db.add(v)
+    doc.state = DocState.in_work
+    db.flush()
+    audit.log(db, user, "revise", "document", doc.id, version=v.label, from_revision=base.revision)
+    return v
+
+
+def obsolete(db: Session, doc: Document, user: User) -> None:
+    """作廢：保留所有歷史，但不能再簽出或開新版次。"""
+    if doc.state == DocState.obsolete:
+        raise VersioningError(409, "文件已經作廢")
+    if doc.checkout:
+        raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，請先簽入或取消簽出")
+    doc.state = DocState.obsolete
+    db.flush()
+    audit.log(db, user, "obsolete", "document", doc.id)

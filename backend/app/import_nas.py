@@ -4,12 +4,13 @@
 
     python -m app.import_nas /mnt/nas/圖面 --user admin --dry-run
     python -m app.import_nas /mnt/nas/圖面 --user admin --project PRJ-01 \
-        --number-regex '^([A-Z]{2}-\\d{4}-\\d{3})' --report import-report.csv
+        --number-regex '^([A-Z0-9]+)\\s' --report import-report.csv
 
 規則：
 - 一個檔案建立一份文件，版本 A.1；原始相對路徑存在自訂屬性「來源路徑」
 - 依副檔名判斷類型（3D / 2D / PDF…），名稱用檔名（不含副檔名）
-- --number-regex：從檔名擷取公司現有編號當作文件編號；擷取不到或編號重複時改用自動編號
+- --number-regex：從檔名擷取公司現有編號當作文件編號，名稱去掉編號部分；擷取不到或編號重複時改用自動編號
+  例：「RSH320AB0003 主殼.SLDPRT」用 '^([A-Z0-9]+)\\s' → 編號 RSH320AB0003、名稱「主殼」
 - --folder-as-project：第一層資料夾名稱當作專案代號（沒有的專案會自動建立）
 - 可以重複執行：同一個檔名且內容相同（SHA-256）的檔案會跳過
 - 每個檔案各自提交，一個失敗不影響其他檔案；結果寫入 CSV 報表
@@ -112,7 +113,10 @@ def run(args: argparse.Namespace) -> int:
                         continue
 
                     number = None
+                    title = path.stem
                     if number_re and (m := number_re.search(path.stem)):
+                        # 「RSH320AB0003 主殼」→ 名稱只留「主殼」
+                        title = (path.stem[: m.start()] + path.stem[m.end() :]).strip(" -_") or path.stem
                         candidate = m.group(1) if m.groups() else m.group(0)
                         exists = db.scalar(select(Document.id).where(Document.doc_number == candidate))
                         number = None if exists else candidate
@@ -139,7 +143,7 @@ def run(args: argparse.Namespace) -> int:
                     doc = versioning.create_document(
                         db,
                         user,
-                        title=path.stem,
+                        title=title,
                         doc_type=guess_type(path),
                         upload=upload,
                         project_id=project.id if project else None,

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # 文件編號規則（沿用公司現有編碼）：填正規表示式時，手動輸入的編號必須符合；留空則不檢查。
     # 例：^[A-Z]{2}-\d{4}-\d{3}$
     doc_number_pattern: str = ""
+    # 外購件料號規則，用法同上
+    part_number_pattern: str = ""
 
 
 @lru_cache

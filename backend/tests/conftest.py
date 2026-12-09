@@ -23,6 +23,8 @@ from app.storage import LocalStorage, set_storage  # noqa: E402
 @pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
     Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
     init_db()
     set_storage(LocalStorage(str(tmp_path / "files")))
     yield

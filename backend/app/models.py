@@ -7,7 +7,7 @@ P1 範圍：使用者、專案、分類、文件、版本、實體檔案、簽�
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, BigInteger, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -112,9 +112,16 @@ class Document(Base):
     )
     checkout: Mapped["CheckOut | None"] = relationship(back_populates="document", cascade="all, delete-orphan")
 
+    part_links: Mapped[list["PartDocument"]] = relationship(back_populates="document", cascade="all, delete-orphan")
+
     @property
     def latest_version(self) -> "DocumentVersion | None":
         return self.versions[-1] if self.versions else None
+
+    @property
+    def latest_released_version(self) -> "DocumentVersion | None":
+        released = [v for v in self.versions if v.released_at]
+        return released[-1] if released else None
 
 
 class DocumentVersion(Base):
@@ -132,12 +139,15 @@ class DocumentVersion(Base):
     content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
     comment: Mapped[str] = mapped_column(Text, default="")
     restored_from_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id"))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     document: Mapped[Document] = relationship(back_populates="versions")
     file: Mapped[FileObject] = relationship()
-    created_by: Mapped[User] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
 
     @property
     def label(self) -> str:
@@ -170,3 +180,90 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     user: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P2：外購件庫
+
+
+class PartStatus(str, enum.Enum):
+    active = "active"  # 使用中
+    discontinued = "discontinued"  # 停產 / 停用
+
+
+class PartDocRole(str, enum.Enum):
+    datasheet = "datasheet"  # 規格書 / 型錄
+    model = "model"  # 3D 模型
+    drawing = "drawing"  # 2D 圖面
+    other = "other"
+
+
+class Vendor(Base):
+    __tablename__ = "vendors"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    contact: Mapped[str] = mapped_column(String(100), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    website: Mapped[str] = mapped_column(String(300), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PartClass(Base):
+    """外購件分類。spec_fields 定義這個分類的規格欄位：
+    [{"key": "bore", "label": "內徑", "type": "number", "unit": "mm"},
+     {"key": "seal", "label": "密封", "type": "select", "options": ["開放", "ZZ", "2RS"]}]
+    """
+
+    __tablename__ = "part_classes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    spec_fields: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class PurchasedPart(Base):
+    __tablename__ = "purchased_parts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_number: Mapped[str] = mapped_column(String(40), unique=True, index=True)  # 公司料號
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    manufacturer: Mapped[str] = mapped_column(String(100), default="", index=True)  # 廠牌
+    model_no: Mapped[str] = mapped_column(String(100), default="", index=True)  # 型號
+    part_class_id: Mapped[int | None] = mapped_column(ForeignKey("part_classes.id"), index=True)
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id"), index=True)  # 主要供應商
+    specs: Mapped[dict] = mapped_column(JSON, default=dict)
+    unit_price: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(8), default="TWD")
+    lead_time_days: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[PartStatus] = mapped_column(_enum(PartStatus), default=PartStatus.active)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    part_class: Mapped[PartClass | None] = relationship()
+    vendor: Mapped[Vendor | None] = relationship()
+    created_by: Mapped[User] = relationship()
+    doc_links: Mapped[list["PartDocument"]] = relationship(
+        back_populates="part", cascade="all, delete-orphan", order_by="PartDocument.id"
+    )
+
+
+class PartDocument(Base):
+    """外購件與文件（規格書、3D 模型…）的關聯；檔案本身沿用 Document 的版本管理。"""
+
+    __tablename__ = "part_documents"
+    __table_args__ = (UniqueConstraint("part_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("purchased_parts.id"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    role: Mapped[PartDocRole] = mapped_column(_enum(PartDocRole), default=PartDocRole.other)
+
+    part: Mapped[PurchasedPart] = relationship(back_populates="doc_links")
+    document: Mapped[Document] = relationship(back_populates="part_links")
