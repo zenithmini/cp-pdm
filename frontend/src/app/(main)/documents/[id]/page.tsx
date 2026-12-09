@@ -14,7 +14,7 @@ import {
   SendOutlined,
   UnlockOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -31,6 +31,7 @@ import VersionCompare from "@/components/ai/VersionCompare";
 import {
   ACTIONS,
   api,
+  CAD_STATUS,
   DOC_STATES,
   DOC_TYPES,
   fileUrl,
@@ -252,6 +253,7 @@ export default function DocumentPage() {
       </Card>
 
       <AiSuggestions
+        key={`${latest.id}-${latest.cad?.status ?? ""}`}
         targetType="document"
         targetId={doc.id}
         editable={canEdit(user) && doc.state !== "obsolete" && !lockedByOther}
@@ -267,7 +269,14 @@ export default function DocumentPage() {
               key: "preview",
               label: `預覽（${versionText(preview)}）`,
               children: (
-                <FileViewer key={preview.id} docId={doc.id} version={preview} page={preview.id === previewId ? page : undefined} />
+                <FileViewer
+                  key={preview.id}
+                  docId={doc.id}
+                  version={preview}
+                  page={preview.id === previewId ? page : undefined}
+                  isAdmin={isAdmin}
+                  onChanged={load}
+                />
               ),
             },
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
@@ -277,7 +286,7 @@ export default function DocumentPage() {
                     label: "BOM",
                     children: (
                       <BomPanel
-                        key={`${latest.id}-${doc.state}`}
+                        key={`${latest.id}-${doc.state}-${latest.cad?.status ?? ""}`}
                         docId={doc.id}
                         editable={editable && !lockedByOther}
                         ownFileIsStep={/\.(step|stp)$/i.test(latest.filename)}
@@ -305,6 +314,11 @@ export default function DocumentPage() {
                         <Space size={4} wrap>
                           {r.id === latest.id ? <Tag color="blue">{versionText(r)}・最新</Tag> : versionText(r)}
                           {r.released_at && <Tag color="green">發行</Tag>}
+                          {r.cad && (
+                            <Tooltip title={r.cad.error || r.cad.notes.join("；") || undefined}>
+                              <Tag color={CAD_STATUS[r.cad.status].color}>{CAD_STATUS[r.cad.status].label}</Tag>
+                            </Tooltip>
+                          )}
                           {r.ecn && (
                             <Link href={`/changes/ecn/${r.ecn.id}`}>
                               <Tag color="purple">{r.ecn.number}</Tag>

@@ -85,9 +85,9 @@ export default function AiSuggestions({
       title={
         <Space>
           <RobotOutlined />
-          AI 建議
+          待確認的資料建議
           <Typography.Text type="secondary" style={{ fontWeight: "normal", fontSize: 12 }}>
-            AI 讀出的資料要人工確認才會寫入
+            AI 或 CAD 原檔讀出的資料要人工確認才會寫入
           </Typography.Text>
         </Space>
       }
@@ -137,7 +137,12 @@ export default function AiSuggestions({
                   s.value
                 ),
             },
-            { title: "來源", dataIndex: "provider", width: 80, render: (p) => <Tag>{p}</Tag> },
+            {
+              title: "來源",
+              dataIndex: "provider",
+              width: 90,
+              render: (p) => (p === "cad" ? <Tag color="geekblue">CAD 屬性</Tag> : <Tag>{p}</Tag>),
+            },
             ...(editable
               ? [
                   {

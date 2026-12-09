@@ -133,6 +133,15 @@ export default function BomPanel({
         </Typography.Text>
       </Space>
 
+      {tree.bom_source === "cad" && canEdit && (
+        <Alert
+          type="info"
+          showIcon
+          message="這份 BOM 由 SolidWorks 組立自動產生"
+          description="CAD Worker 預設以組立檔為準：手動修改後，下次簽入新的組立檔時會被覆寫。要保留手動內容，請請管理員把 CAD Worker 的 BOM 政策改為「只在 BOM 空白時寫入」。"
+        />
+      )}
+
       {tree.unresolved > 0 && (
         <Alert
           type="warning"

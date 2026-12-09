@@ -7,6 +7,7 @@ import {
   BookOutlined,
   CheckSquareOutlined,
   ClusterOutlined,
+  CloudServerOutlined,
   DiffOutlined,
   InboxOutlined,
   PartitionOutlined,
@@ -88,6 +89,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "workflows",
     "audit",
     "api-keys",
+    "cad-worker",
   ];
   const selected =
     pathname === "/documents" && search.get("mine") === "1"
@@ -152,7 +154,8 @@ function Shell({ children }: { children: React.ReactNode }) {
               { key: "groups", icon: <ClusterOutlined />, label: <Link href="/groups">群組／職務</Link> },
               { key: "workflows", icon: <PartitionOutlined />, label: <Link href="/workflows">審核流程</Link> },
               { key: "audit", icon: <AuditOutlined />, label: <Link href="/audit">稽核紀錄</Link> },
-              { key: "api-keys", icon: <ApiOutlined />, label: <Link href="/api-keys">API 金鑰（ERP）</Link> },
+              { key: "api-keys", icon: <ApiOutlined />, label: <Link href="/api-keys">API 金鑰</Link> },
+              { key: "cad-worker", icon: <CloudServerOutlined />, label: <Link href="/cad-worker">CAD Worker</Link> },
               { key: "ai-settings", icon: <SettingOutlined />, label: <Link href="/ai-settings">AI 設定</Link> },
             ]
           : []),

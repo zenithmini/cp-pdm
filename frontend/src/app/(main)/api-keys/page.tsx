@@ -1,10 +1,11 @@
 "use client";
 
 import { CopyOutlined, PlusOutlined, StopOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
-import { api, type ApiKey } from "@/lib/api";
+import Link from "next/link";
+import { API_KEY_SCOPES, api, type ApiKey } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 const fmt = (t: string | null) => (t ? dayjs(t).format("YYYY-MM-DD HH:mm") : "—");
@@ -28,7 +29,7 @@ export default function ApiKeysPage() {
   async function create() {
     const v = await form.validateFields();
     try {
-      const k = await api<ApiKey>("/api/api-keys", { method: "POST", json: { name: v.name } });
+      const k = await api<ApiKey>("/api/api-keys", { method: "POST", json: { name: v.name, scopes: v.scopes } });
       setCreating(false);
       form.resetFields();
       setCreated(k);
@@ -58,6 +59,17 @@ export default function ApiKeysPage() {
           columns={[
             { title: "名稱", dataIndex: "name" },
             { title: "金鑰開頭", dataIndex: "prefix", render: (p) => <code>pdm_{p}_…</code> },
+            {
+              title: "用途",
+              dataIndex: "scopes",
+              width: 180,
+              render: (scopes: ApiKey["scopes"]) =>
+                (scopes ?? []).map((s) => (
+                  <Tag key={s} color={s === "cad_worker" ? "geekblue" : "gold"}>
+                    {API_KEY_SCOPES[s] ?? s}
+                  </Tag>
+                )),
+            },
             {
               title: "狀態",
               dataIndex: "is_active",
@@ -104,10 +116,11 @@ export default function ApiKeysPage() {
           <li>
             <code>GET {origin}/api/erp/items/料號</code>：料號基本資料（圖號的最新發行版次，或外購件的廠牌、型號、供應商）。
           </li>
-          <li>
-            <code>POST {origin}/api/documents/文件ID/bom/cad</code>：給 Windows CAD Worker 回寫組立結構（格式見 README）。
-          </li>
         </ul>
+        <Typography.Paragraph>
+          「CAD Worker」用途的金鑰給 Windows 轉檔主機使用（安裝方式見 cad-worker/install.md），狀態在{" "}
+          <Link href="/cad-worker">CAD Worker</Link> 頁查看。兩種用途的金鑰互相不能使用對方的介面。
+        </Typography.Paragraph>
         <Typography.Paragraph type="secondary">
           另外可以設定環境變數 PDM_WEBHOOK_URL，有 BOM 的文件發行時系統會主動通知 ERP（附 HMAC-SHA256 簽章）。
         </Typography.Paragraph>
@@ -117,6 +130,14 @@ export default function ApiKeysPage() {
         <Form form={form} layout="vertical">
           <Form.Item name="name" label="用途名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
             <Input placeholder="例如：鼎新 ERP、CAD Worker" maxLength={100} />
+          </Form.Item>
+          <Form.Item name="scopes" label="用途" initialValue={["erp"]} rules={[{ required: true, message: "至少選一種用途" }]}>
+            <Checkbox.Group
+              options={[
+                { label: "ERP 查詢（已發行 BOM、料號）", value: "erp" },
+                { label: "CAD Worker（領轉檔工作、回寫 BOM 與屬性）", value: "cad_worker" },
+              ]}
+            />
           </Form.Item>
         </Form>
       </Modal>

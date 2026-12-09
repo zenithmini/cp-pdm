@@ -59,7 +59,19 @@ async function loadModel(buffer: ArrayBuffer, ext: string): Promise<THREE.Object
 }
 
 /** 在瀏覽器顯示 STEP / STL / glTF 3D 模型（拖曳旋轉、滾輪縮放、右鍵平移） */
-export default function ModelViewer({ url, ext, geometryUrl }: { url: string; ext: string; geometryUrl?: string }) {
+export default function ModelViewer({
+  url,
+  ext,
+  geometryUrl,
+  fallback,
+}: {
+  url: string;
+  ext: string;
+  geometryUrl?: string;
+  fallback?: { url: string; ext: string };
+}) {
+  const fallbackUrl = fallback?.url;
+  const fallbackExt = fallback?.ext;
   const mountRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -100,9 +112,18 @@ export default function ModelViewer({ url, ext, geometryUrl }: { url: string; ex
 
     (async () => {
       try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`下載失敗（${res.status}）`);
-        const obj = await loadModel(await res.arrayBuffer(), ext);
+        const fetchModel = async (u: string, x: string) => {
+          const res = await fetch(u);
+          if (!res.ok) throw new Error(`下載失敗（${res.status}）`);
+          return loadModel(await res.arrayBuffer(), x);
+        };
+        let obj: THREE.Object3D;
+        try {
+          obj = await fetchModel(url, ext);
+        } catch (e) {
+          if (!fallbackUrl || !fallbackExt) throw e;
+          obj = await fetchModel(fallbackUrl, fallbackExt); // 例如 STEP 解析失敗時改用 CAD Worker 轉出的 STL
+        }
         if (disposed) return;
         scene.add(obj);
         // 依模型大小調整相機
@@ -133,7 +154,7 @@ export default function ModelViewer({ url, ext, geometryUrl }: { url: string; ex
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
-  }, [url, ext, geometryUrl]);
+  }, [url, ext, geometryUrl, fallbackUrl, fallbackExt]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: 520, border: "1px solid #f0f0f0", borderRadius: 6 }}>

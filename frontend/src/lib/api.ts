@@ -45,6 +45,71 @@ export interface Version {
   ecn: { id: number; number: string } | null;
   created_by: UserBrief;
   created_at: string;
+  renditions: RenditionKind[];
+  cad: CadVersionStatus | null;
+}
+
+// ---------------------------------------------------------------- CAD Worker（P6）
+
+export type RenditionKind = "pdf" | "step" | "stl" | "png";
+export type CadJobStatus = "pending" | "running" | "done" | "failed";
+export interface CadVersionStatus {
+  job_id: number;
+  status: CadJobStatus;
+  kind: string;
+  error: string;
+  attempts: number;
+  finished_at: string | null;
+  notes: string[];
+}
+export const CAD_STATUS: Record<CadJobStatus, { label: string; color: string }> = {
+  pending: { label: "等待轉檔", color: "default" },
+  running: { label: "轉檔中", color: "processing" },
+  done: { label: "已轉檔", color: "success" },
+  failed: { label: "轉檔失敗", color: "error" },
+};
+export const CAD_KINDS: Record<string, string> = {
+  sw_part: "SolidWorks 零件",
+  sw_assembly: "SolidWorks 組立",
+  sw_drawing: "SolidWorks 工程圖",
+  dwg: "AutoCAD 圖面",
+};
+export interface CadJobBrief {
+  id: number;
+  document_id: number;
+  number: string;
+  title: string;
+  filename: string;
+  kind: string;
+  status: CadJobStatus;
+  attempts: number;
+  worker_name: string;
+  error: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+export interface CadWorkerInfo {
+  name: string;
+  version?: string;
+  kinds?: string[];
+  last_seen: string;
+}
+export interface CadStatus {
+  counts: Record<CadJobStatus, number>;
+  workers: CadWorkerInfo[];
+  failed: CadJobBrief[];
+  running: CadJobBrief[];
+}
+export interface CadSettings {
+  property_map: { property: string; field: string }[];
+  auto_apply_empty: boolean;
+  bom_policy: "overwrite" | "if_empty";
+}
+
+/** CAD Worker 轉出的衍生檔網址 */
+export function renditionUrl(docId: number, versionId: number, kind: RenditionKind, download = false) {
+  return authUrl(`/api/documents/${docId}/versions/${versionId}/rendition/${kind}${download ? "?download=true" : ""}`);
 }
 export interface Doc {
   id: number;
@@ -138,6 +203,10 @@ export const ACTIONS: Record<string, string> = {
   ai_accept: "套用 AI 建議",
   ai_reject: "忽略 AI 建議",
   ai_settings: "修改 AI 設定",
+  cad_convert: "CAD 轉檔",
+  cad_retry: "重新轉檔",
+  cad_requeue: "回補 CAD 轉檔",
+  cad_settings: "修改 CAD Worker 設定",
 };
 
 export const ENTITY_TYPES: Record<string, string> = {
@@ -155,6 +224,7 @@ export const ENTITY_TYPES: Record<string, string> = {
   part_class: "外購件分類",
   vendor: "供應商",
   api_key: "API 金鑰",
+  cad: "CAD Worker",
 };
 
 /** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */
@@ -541,10 +611,13 @@ export interface WhereUsedEntry extends BomDocBrief {
   cycle: boolean;
   used_in: WhereUsedEntry[];
 }
+export type ApiKeyScope = "erp" | "cad_worker";
+export const API_KEY_SCOPES: Record<ApiKeyScope, string> = { erp: "ERP 查詢", cad_worker: "CAD Worker" };
 export interface ApiKey {
   id: number;
   name: string;
   prefix: string;
+  scopes: ApiKeyScope[];
   is_active: boolean;
   created_by: string;
   created_at: string;
