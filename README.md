@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -10,15 +10,17 @@
 | P4 BOM 與 ERP 介面 | BOM（手動編輯、Excel 匯入、組立 STEP 解析）、多階展開、Where-used、BOM 匯出 Excel、打包下載、ERP API 金鑰與 webhook、CAD Worker 介面 | ✅ 完成 |
 | P5 AI 輔助 | 規範／型錄問答（附出處）、圖面與規格書資料擷取（人工確認才寫入）、版本比較與 ECN 變更摘要、送審前檢查、相似件搜尋；支援 Claude、GPT、Gemini、Grok、公司內部本機模型與手動模式 | ✅ 完成 |
 | P6 CAD Worker | Windows 主機用 SolidWorks／AutoCAD 自動轉檔：工程圖與 DWG 轉 PDF、零件與組立轉 STEP／STL 與縮圖、組立 BOM 回寫、自訂屬性回寫；管理頁監看佇列與 Worker | ✅ 完成（需在 Windows 主機實機驗證） |
+| P7 上線準備 | HTTPS 反向代理（內部憑證或公司憑證）、下載連結不帶登入憑證、登入失敗限制、正式環境設定檢查、每日自動備份到 NAS 與還原腳本、系統狀態頁、上線檢查清單 | ✅ 完成 |
 
 ## 架構
 
 ```
-瀏覽器 ── Next.js 前端（/api/* 轉發）── FastAPI 後端 ──┬─ PostgreSQL（pgvector）
-                                                     ├─ MinIO（實體檔案，S3 相容）
-                                                     └─ Redis ── Celery Worker（縮圖、索引）
-                                        ▲
-              Windows CAD Worker ───────┘（主動向 PDM 領工作，PDM 不需連進 Windows 主機）
+瀏覽器 ──────────┐
+                  ├─ Caddy（HTTPS）──┬─ Next.js 前端
+Windows CAD Worker┘                  └─ /api/* ── FastAPI 後端 ──┬─ PostgreSQL（pgvector）
+（主動領工作）                                                   ├─ MinIO（實體檔案）
+                                                                 ├─ Redis ── Celery Worker（縮圖、索引）
+                         backup（每日）── pg_dump＋檔案 ── NAS ──┘
 ```
 
 ```
@@ -44,21 +46,26 @@ deploy/docker-compose.yml  一鍵部署
 
 ## 部署（公司內網）
 
-需要一台裝好 Docker 的 Linux 主機（建議 4 核心、16 GB RAM，磁碟依圖檔量配置）。
+需要一台裝好 Docker 的 Linux 主機（建議 4 核心、16 GB RAM，磁碟依圖檔量配置），以及放備份的 NAS 共用資料夾。**正式上線請逐項照 [deploy/上線檢查清單.md](deploy/上線檢查清單.md) 做**，以下是摘要：
 
 ```bash
 cd deploy
 ```
 
 ```bash
-cp .env.example .env   # 修改所有密碼
+cp .env.example .env && chmod 600 .env   # 修改所有密碼、PDM_SITE_ADDRESS、PDM_BACKUP_DIR
 ```
 
 ```bash
 docker compose up -d --build
 ```
 
-開啟 `http://<主機 IP>:3000`，用 `.env` 裡的 `PDM_ADMIN_USERNAME` / `PDM_ADMIN_PASSWORD` 登入，**登入後先到「使用者管理」改密碼並建立同仁帳號**。
+開啟 `https://<PDM_SITE_ADDRESS>`，用 `.env` 裡的 `PDM_ADMIN_USERNAME` / `PDM_ADMIN_PASSWORD` 登入，**登入後先到「使用者管理」改密碼並建立同仁帳號**，再到「系統狀態」確認各項正常。
+
+- **HTTPS**：前面由 Caddy 處理。預設 `PDM_TLS=internal` 自建內部憑證，同仁電腦要匯入一次根憑證；有公司憑證就放進 `deploy/certs/` 並設定 `PDM_TLS=/certs/pdm.crt /certs/pdm.key`。`/api` 直接轉給後端，大檔下載不經過前端。只想試用時可設 `PDM_CADDYFILE=Caddyfile.http` 走純 HTTP。
+- **登入安全**：檔案連結、縮圖、預覽用 HttpOnly Cookie 驗證（只在讀取時有效），網址不帶登入憑證；同一帳號或 IP 15 分鐘內登入失敗 10 次會暫停 15 分鐘，失敗紀錄在稽核紀錄。`PDM_ENV=production` 時，密碼仍是範例值或太弱，後端會拒絕啟動。
+- **MinIO 管理介面**只開在主機本機（`127.0.0.1:9001`），需要時用 SSH 通道：`ssh -L 9001:127.0.0.1:9001 主機`。
+- **系統狀態頁**（管理員）：資料庫、檔案儲存、磁碟、背景工作、Email（可寄測試信）、最近一次備份、CAD Worker、AI。
 
 ### 文件編號與版次（沿用公司現有編碼）
 
@@ -177,7 +184,7 @@ docker compose exec backend python -m app.import_nas /import --user admin --fold
 | `GET /api/erp/items/{料號}` | 圖號的最新發行版次，或外購件的廠牌、型號、供應商、單價、交期 |
 
 ```bash
-curl -H "X-API-Key: pdm_xxxxxxxx_..." http://pdm.example.local:3000/api/erp/bom/RSH320AA0000?levels=0
+curl -H "X-API-Key: pdm_xxxxxxxx_..." https://pdm.example.local/api/erp/bom/RSH320AA0000?levels=0
 ```
 
 **Webhook（選用）**：設定 `PDM_WEBHOOK_URL`（與 `PDM_WEBHOOK_SECRET`）後，有 BOM 的文件發行時系統會 POST：
@@ -264,10 +271,28 @@ AI 的結果一律是「建議」或「草稿」，人工確認後才會寫入�
 
 管理員在「稽核紀錄」可以依使用者、對象、動作、日期篩選，並匯出 CSV（Excel 可直接開啟）。每份文件的「操作紀錄」分頁列出這份文件的所有操作。
 
-### 備份
+### 備份與還原
 
-- PostgreSQL：每日 `docker compose exec postgres pg_dump -U pdm pdm > backup.sql`
-- MinIO：bucket 已開啟物件版本化；另外用 `mc mirror` 複寫到第二台 NAS 或雲端
+`backup` 容器每天（`PDM_BACKUP_CRON`，預設 02:30）把資料備份到 `PDM_BACKUP_DIR`（主機上掛載的 NAS 資料夾）：
+
+- **資料庫**：`pg_dump` 完整備份成 `db/pdm-日期時間.dump`，保留 `PDM_BACKUP_KEEP_DAYS` 天（預設 30 天，至少保留最近 3 份），備份後會檢查檔案可讀。
+- **檔案**：MinIO 的檔案增量複製到 `files/`。檔案以內容的 SHA-256 命名、不會被覆寫，所以每天只複製新增的檔案；系統刪除的檔案仍留在備份裡。
+- **防呆**：NAS 資料夾裡要有 `.pdm-backup-target` 標記檔，NAS 沒掛上時備份會失敗，而不是寫到本機磁碟。
+- **結果**：顯示在「系統狀態」頁。失敗或超過 26 小時沒有成功備份會標示紅色，失敗時通知所有管理員（有設定 SMTP 時也寄信）。
+
+```bash
+docker compose run --rm backup backup.sh   # 立即備份一次
+```
+
+```bash
+./restore.sh                               # 還原最新備份（會停止服務、還原資料庫與檔案、再啟動）
+```
+
+```bash
+./restore.sh pdm-20261209-023000.dump      # 還原指定日期
+```
+
+`.env` 要另外安全保存，還原時需要同一份密碼。上線前與之後每季，請依上線檢查清單在另一台主機做還原演練。
 
 ## 開發指南
 
@@ -315,8 +340,9 @@ cd cad-worker && python -m pytest -q tests   # CAD Worker（fake 轉接器＋真
 - CAD 組立 BOM 只回寫第一階；子組立由各自的組立檔回寫
 - BOM Excel 只匯入第一階；子組立要各自匯入
 - 打包下載在伺服器先產生 zip 再下載，BOM 樹很大時需要等待
-- 下載與預覽連結用網址帶登入憑證，只適合在內網使用；對外開放前要改成短效簽章網址
-- 大檔經由前端轉發；檔案量大時建議在前面加 Nginx 直接轉發 `/api` 到後端
+- 系統設計給公司內網使用；要從外部連線請透過 VPN，不建議直接對網際網路開放
+- 登入憑證有效 12 小時，停用帳號會立即失效，但改密碼不會讓已登入的其他裝置登出
+- 部署檔（Caddy、備份容器、docker compose 完整啟動）在開發環境只驗證了設定與腳本（備份／還原腳本有實際對 PostgreSQL 執行），完整流程請依上線檢查清單在正式主機確認
 - 審核流程是依序關卡；平行會簽、條件分支、代理簽核尚未支援
 - 通知鈴鐺每 60 秒更新一次，不是即時推播
 - AI 問答每次獨立，不保留對話上下文；只用有文字層的檔案（掃描 PDF 尚未做 OCR 索引）
