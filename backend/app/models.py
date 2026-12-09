@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     BigInteger,
+    LargeBinary,
     Column,
     DateTime,
     Enum,
@@ -197,6 +198,9 @@ class DocumentVersion(Base):
     bom_lines: Mapped[list["BomLine"]] = relationship(
         back_populates="version", order_by="BomLine.line_no", cascade="all, delete-orphan"
     )
+    # AI 全文索引狀態（P5）："" 未索引、pending、done、no_text（無文字層）、failed
+    index_status: Mapped[str] = mapped_column(String(16), default="")
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def label(self) -> str:
@@ -621,3 +625,98 @@ class ApiKey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     created_by: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P5：AI 輔助
+
+
+class SystemSetting(Base):
+    """管理員在網頁修改的系統設定（目前用於 AI 設定）。金鑰不存這裡，一律放環境變數。"""
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DocChunk(Base):
+    """全文索引的段落：問答與送審前檢查共用。向量（選用）以 float32 bytes 存放。"""
+
+    __tablename__ = "doc_chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer, default=0)  # 1 起算；沒有頁的格式為 0
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
+    embed_model: Mapped[str] = mapped_column(String(100), default="")
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+
+
+class SuggestionStatus(str, enum.Enum):
+    pending = "pending"
+    accepted = "accepted"
+    rejected = "rejected"
+
+
+class AiSuggestion(Base):
+    """AI 建議：人工按「套用」才寫入正式欄位。"""
+
+    __tablename__ = "ai_suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(16), index=True)  # document / part
+    target_id: Mapped[int] = mapped_column(Integer, index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    field: Mapped[str] = mapped_column(String(100))  # title / attr:材質 / manufacturer / spec:內徑 …
+    label: Mapped[str] = mapped_column(String(100))
+    value: Mapped[str] = mapped_column(Text)
+    current_value: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[SuggestionStatus] = mapped_column(_enum(SuggestionStatus), default=SuggestionStatus.pending, index=True)
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+
+class AiRequest(Base):
+    """AI 使用紀錄：用量統計與除錯。"""
+
+    __tablename__ = "ai_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    feature: Mapped[str] = mapped_column(String(32), index=True)  # ask / extract / ecn_summary / precheck / embed
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(100), default="")
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(default=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    user: Mapped[User | None] = relationship()
+
+
+class GeometrySignature(Base):
+    """3D 外形特徵（相似件搜尋）：STL 由伺服器計算，STEP 由瀏覽器檢視器計算後回寫。"""
+
+    __tablename__ = "geometry_signatures"
+
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id", ondelete="CASCADE"), primary_key=True)
+    dims: Mapped[list] = mapped_column(JSON)  # 由大到小排序的外框尺寸
+    volume: Mapped[float] = mapped_column(Float, default=0)
+    area: Mapped[float] = mapped_column(Float, default=0)
+    d2: Mapped[list] = mapped_column(JSON)  # 32 格正規化形狀分布
+    source: Mapped[str] = mapped_column(String(16), default="server")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
