@@ -10,6 +10,8 @@ import {
   DiffOutlined,
   InboxOutlined,
   PartitionOutlined,
+  RobotOutlined,
+  SettingOutlined,
   FileSearchOutlined,
   FolderOutlined,
   FormOutlined,
@@ -25,6 +27,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
+import { useAiStatus } from "@/lib/ai";
 import { SessionContext } from "@/lib/session";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -33,6 +36,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const search = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [inbox, setInbox] = useState(0);
+  const aiStatus = useAiStatus(!!user);
 
   useEffect(() => {
     if (!auth.token) {
@@ -69,6 +73,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const sections = [
+    "ai-settings",
+    "ai",
     "standards",
     "forms",
     "parts",
@@ -99,6 +105,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         { key: "mine", icon: <LockOutlined />, label: <Link href="/documents?mine=1">我簽出的文件</Link> },
         { key: "standards", icon: <BookOutlined />, label: <Link href="/standards">設計規範</Link> },
         { key: "forms", icon: <FormOutlined />, label: <Link href="/forms">表單範本</Link> },
+        ...(aiStatus && aiStatus.features.ask.mode !== "off"
+          ? [{ key: "ai", icon: <RobotOutlined />, label: <Link href="/ai">AI 助理</Link> }]
+          : []),
       ],
     },
     {
@@ -144,6 +153,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               { key: "workflows", icon: <PartitionOutlined />, label: <Link href="/workflows">審核流程</Link> },
               { key: "audit", icon: <AuditOutlined />, label: <Link href="/audit">稽核紀錄</Link> },
               { key: "api-keys", icon: <ApiOutlined />, label: <Link href="/api-keys">API 金鑰（ERP）</Link> },
+              { key: "ai-settings", icon: <SettingOutlined />, label: <Link href="/ai-settings">AI 設定</Link> },
             ]
           : []),
       ],

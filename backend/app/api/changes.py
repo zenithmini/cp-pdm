@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.deps import DB, CurrentUser, Editor
@@ -19,7 +20,7 @@ from app.schemas import (
     ReviewOut,
     VersionRef,
 )
-from app.services import changes, workflow
+from app.services import audit, changes, workflow
 from app.api.reviews import load_review, review_out
 
 router = APIRouter(prefix="/api/changes", tags=["changes"])
@@ -150,5 +151,24 @@ def get_ecn(db: DB, _: CurrentUser, ecn_id: int):
 @router.post("/ecn/{ecn_id}/execute", response_model=ECNOut)
 def execute_ecn(db: DB, user: Editor, ecn_id: int):
     n = changes.execute_ecn(db, _ecn(db, ecn_id), user)
+    db.commit()
+    return _ecn_out(db, n)
+
+
+class ECNUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+
+
+@router.patch("/ecn/{ecn_id}", response_model=ECNOut)
+def update_ecn(db: DB, user: Editor, ecn_id: int, body: ECNUpdate):
+    """修改 ECN 標題與變更說明（例如存入 AI 產生的變更摘要）；結案後不能修改。"""
+    n = _ecn(db, ecn_id)
+    if n.status != ECNStatus.open:
+        raise HTTPException(409, "ECN 已結案，不能修改")
+    data = body.model_dump(exclude_unset=True)
+    for k, v in data.items():
+        setattr(n, k, v.strip() if k == "title" else v)
+    audit.log(db, user, "update", "ecn", n.id, fields=sorted(data))
     db.commit()
     return _ecn_out(db, n)

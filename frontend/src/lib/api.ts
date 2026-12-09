@@ -133,9 +133,15 @@ export const ACTIONS: Record<string, string> = {
   pack: "打包下載",
   api_key_create: "建立 API 金鑰",
   api_key_revoke: "停用 API 金鑰",
+  ai_ask: "AI 問答",
+  ai_extract: "AI 擷取資料",
+  ai_accept: "套用 AI 建議",
+  ai_reject: "忽略 AI 建議",
+  ai_settings: "修改 AI 設定",
 };
 
 export const ENTITY_TYPES: Record<string, string> = {
+  ai: "AI",
   document: "文件",
   review: "審核單",
   ecr: "ECR",
@@ -568,3 +574,139 @@ export function authUrl(path: string) {
 export async function apiForm<T>(path: string, form: FormData): Promise<T> {
   return api<T>(path, { method: "POST", body: form });
 }
+
+// ---------------------------------------------------------------- AI 輔助（P5）
+
+export type AiFeature = "ask" | "extract" | "summary";
+export type AiMode = "off" | "manual" | "api";
+export interface AiStatus {
+  features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
+  embedding: boolean;
+  auto_extract: boolean;
+}
+export interface ManualPayload {
+  task: "ask" | "extract" | "summary" | "precheck";
+  prompt: string;
+  expects_json: boolean;
+  schema: Record<string, unknown> | null;
+  attachments: string[];
+  target: { type: string; id: number } | null;
+}
+export interface AiSource {
+  n: number;
+  document_id: number;
+  version_id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  revision: string;
+  released: boolean;
+  page: number;
+  text: string;
+}
+export interface AskResult {
+  answer: string;
+  sources: AiSource[];
+  cited: number[];
+  provider?: string;
+  model?: string;
+  manual?: ManualPayload;
+}
+export interface AiSuggestion {
+  id: number;
+  target_type: "document" | "part";
+  target_id: number;
+  version_id: number | null;
+  field: string;
+  label: string;
+  value: string;
+  current_value: string;
+  status: "pending" | "accepted" | "rejected";
+  provider: string;
+  created_at: string;
+}
+export interface ExtractCheck {
+  label: string;
+  extracted: string;
+  system: string;
+  match: boolean;
+}
+export interface ExtractResult {
+  suggestions?: AiSuggestion[];
+  checks?: ExtractCheck[];
+  manual?: ManualPayload;
+}
+export interface BomDiffRow {
+  number: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  find_no: string;
+  from_quantity?: number;
+  from_unit?: string;
+}
+export interface VersionDiffSide {
+  id: number;
+  revision: string;
+  label: string;
+  number: string;
+  filename: string;
+  comment: string;
+  released: boolean;
+  created_at: string;
+}
+export interface VersionDiff {
+  document: { id: number; number: string; title: string };
+  from: VersionDiffSide | null;
+  to: VersionDiffSide;
+  file_changed: boolean;
+  filename_changed: boolean;
+  bom: { added: BomDiffRow[]; removed: BomDiffRow[]; changed: BomDiffRow[] };
+  has_bom: boolean;
+  new_comments?: string[];
+}
+export interface EcnSummary {
+  diffs: VersionDiff[];
+  facts: string;
+  draft: string;
+  ai: boolean;
+  manual: ManualPayload | null;
+  error: string | null;
+}
+export interface PrecheckFinding {
+  document_id: number;
+  number: string;
+  level: "error" | "warning" | "info";
+  code: string;
+  message: string;
+  basis: string;
+}
+export interface PrecheckResult {
+  checked: number;
+  findings: PrecheckFinding[];
+  manual: ManualPayload[];
+  ai_error: string | null;
+}
+export interface SimilarItem {
+  id: number;
+  number: string;
+  title: string;
+  score: number;
+  reasons: string[];
+  // 文件
+  doc_type?: DocType;
+  state?: DocState;
+  version_id?: number | null;
+  has_thumbnail?: boolean;
+  // 外購件
+  manufacturer?: string;
+  model_no?: string;
+  status?: PartStatus;
+  class_name?: string;
+}
+
+export const FINDING_LEVELS: Record<PrecheckFinding["level"], { label: string; color: string }> = {
+  error: { label: "錯誤", color: "red" },
+  warning: { label: "警告", color: "orange" },
+  info: { label: "提示", color: "blue" },
+};

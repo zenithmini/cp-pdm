@@ -4,6 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, DOC_TYPES, type BomTree, type Review } from "@/lib/api";
+import PrecheckPanel from "./ai/PrecheckPanel";
 
 export interface SubmitDoc {
   id: number;
@@ -64,7 +65,7 @@ export default function SubmitReviewModal({
   }
 
   return (
-    <Modal title="送審發行" open={open} onOk={submit} okText="送出" confirmLoading={saving} onCancel={onClose} destroyOnHidden>
+    <Modal title="送審發行" width={720} open={open} onOk={submit} okText="送出" confirmLoading={saving} onCancel={onClose} destroyOnHidden>
       <List
         size="small"
         bordered
@@ -91,6 +92,9 @@ export default function SubmitReviewModal({
           description={`${unresolved.join("、")} 的 BOM 有料號找不到對應的文件或外購件。仍可送審，但建議先在 BOM 分頁處理。`}
         />
       )}
+      <div style={{ marginBottom: 16 }}>
+        <PrecheckPanel documentIds={docs.map((d) => d.id)} />
+      </div>
       <Form form={form} layout="vertical">
         <Form.Item name="title" label="審核單標題" extra="留空則用第一份文件的圖號與名稱">
           <Input maxLength={255} />

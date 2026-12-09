@@ -105,3 +105,12 @@ def test_precheck_rules(client, admin):
     body = {"task": "precheck", "target_type": "document", "target_id": dwg["id"], "data": {"doc_number": "RSH320AD0009", "revision": "00", "title": "支架", "material": "SS400", "designer": "王", "date": "2026-12-01"}}
     findings = client.post("/api/ai/manual-result", headers=admin, json=body).json()["findings"]
     assert [f["code"] for f in findings] == ["titleblock_number"]
+
+
+def test_update_ecn_description(client, admin, make_user):
+    doc = upload_file(client, admin, "RSH320AB0000", "主殼", "drawing_2d", "a.pdf", b"%PDF")
+    ecn = client.post("/api/changes/ecn", headers=admin, json={"title": "改孔位", "document_ids": [doc["id"]]}).json()
+    viewer = make_user("viewer", role="viewer")
+    assert client.patch(f"/api/changes/ecn/{ecn['id']}", headers=viewer, json={"description": "x"}).status_code == 403
+    r = client.patch(f"/api/changes/ecn/{ecn['id']}", headers=admin, json={"description": "■ 主殼 孔位調整"})
+    assert r.status_code == 200 and r.json()["description"] == "■ 主殼 孔位調整" and r.json()["title"] == "改孔位"

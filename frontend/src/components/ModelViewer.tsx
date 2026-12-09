@@ -6,6 +6,20 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import { api } from "@/lib/api";
+import { collectTriangles, signatureFromTriangles } from "@/lib/geometry";
+
+/** 伺服器沒有這個檔案的外形特徵時，由瀏覽器計算後回寫（相似件搜尋用）；失敗不影響檢視 */
+async function writeBackGeometry(geometryUrl: string, obj: THREE.Object3D) {
+  try {
+    const r = await api<{ exists: boolean }>(geometryUrl);
+    if (r.exists) return;
+    const sig = signatureFromTriangles(collectTriangles(obj));
+    if (sig) await api(geometryUrl, { method: "PUT", json: sig });
+  } catch {
+    // 忽略
+  }
+}
 
 interface OcctMesh {
   attributes: { position: { array: number[] }; normal?: { array: number[] } };
@@ -45,7 +59,7 @@ async function loadModel(buffer: ArrayBuffer, ext: string): Promise<THREE.Object
 }
 
 /** 在瀏覽器顯示 STEP / STL / glTF 3D 模型（拖曳旋轉、滾輪縮放、右鍵平移） */
-export default function ModelViewer({ url, ext }: { url: string; ext: string }) {
+export default function ModelViewer({ url, ext, geometryUrl }: { url: string; ext: string; geometryUrl?: string }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -102,6 +116,7 @@ export default function ModelViewer({ url, ext }: { url: string; ext: string }) 
         camera.updateProjectionMatrix();
         setStatus("ready");
         animate();
+        if (geometryUrl && ext !== "stl") writeBackGeometry(geometryUrl, obj);
       } catch (e) {
         if (!disposed) {
           setError((e as Error).message);
@@ -118,7 +133,7 @@ export default function ModelViewer({ url, ext }: { url: string; ext: string }) 
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
-  }, [url, ext]);
+  }, [url, ext, geometryUrl]);
 
   return (
     <div style={{ position: "relative", width: "100%", height: 520, border: "1px solid #f0f0f0", borderRadius: 6 }}>

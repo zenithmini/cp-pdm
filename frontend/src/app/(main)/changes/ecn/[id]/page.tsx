@@ -8,6 +8,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
+import EcnSummary from "@/components/ai/EcnSummary";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 type Item = ECN["items"][number];
@@ -122,6 +123,7 @@ export default function ECNPage() {
           ]}
         />
       </Card>
+      <EcnSummary ecnId={n.id} editable={canEdit(user) && n.status === "open"} onSaved={() => load()} />
       {n.reviews.length > 0 && (
         <Card title="相關審核單">
           <Space direction="vertical">

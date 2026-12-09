@@ -17,7 +17,7 @@ import {
 import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import BomPanel from "@/components/BomPanel";
 import CheckinModal from "@/components/CheckinModal";
@@ -25,6 +25,9 @@ import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import WhereUsed from "@/components/WhereUsed";
+import AiSuggestions from "@/components/ai/AiSuggestions";
+import SimilarItems from "@/components/ai/SimilarItems";
+import VersionCompare from "@/components/ai/VersionCompare";
 import {
   ACTIONS,
   api,
@@ -45,12 +48,15 @@ const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
 export default function DocumentPage() {
   const { id } = useParams<{ id: string }>();
+  const search = useSearchParams();
   const user = useCurrentUser();
   const { message } = App.useApp();
   const [doc, setDoc] = useState<Doc | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const [history, setHistory] = useState<AuditEntry[]>([]);
-  const [previewId, setPreviewId] = useState<number | null>(null);
+  // AI 問答的出處連結帶 ?version=&page=，直接預覽到那一頁
+  const [previewId, setPreviewId] = useState<number | null>(search.get("version") ? Number(search.get("version")) : null);
+  const page = search.get("page") ? Number(search.get("page")) : undefined;
   const [tab, setTab] = useState("preview");
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -245,6 +251,13 @@ export default function DocumentPage() {
         </Descriptions>
       </Card>
 
+      <AiSuggestions
+        targetType="document"
+        targetId={doc.id}
+        editable={canEdit(user) && doc.state !== "obsolete" && !lockedByOther}
+        onApplied={load}
+      />
+
       <Card>
         <Tabs
           activeKey={tab}
@@ -253,7 +266,9 @@ export default function DocumentPage() {
             {
               key: "preview",
               label: `預覽（${versionText(preview)}）`,
-              children: <FileViewer key={preview.id} docId={doc.id} version={preview} />,
+              children: (
+                <FileViewer key={preview.id} docId={doc.id} version={preview} page={preview.id === previewId ? page : undefined} />
+              ),
             },
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
               ? [
@@ -348,6 +363,16 @@ export default function DocumentPage() {
                   ]}
                 />
               ),
+            },
+            {
+              key: "compare",
+              label: "版本比較",
+              children: <VersionCompare docId={doc.id} versions={versions} />,
+            },
+            {
+              key: "similar",
+              label: "相似件",
+              children: tab === "similar" ? <SimilarItems kind="document" id={doc.id} /> : null,
             },
             {
               key: "history",
