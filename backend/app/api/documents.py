@@ -81,9 +81,12 @@ def _check_refs(db, project_id: int | None, category_id: int | None) -> None:
         raise HTTPException(404, "找不到分類")
 
 
-def _after_commit(v: DocumentVersion) -> None:
+def _after_commit(db, v: DocumentVersion) -> None:
     if v.file.preview_status == "pending":
         schedule_thumbnail(v.file.id, v.filename)
+    from app.services.ai.extract import after_upload
+
+    after_upload(db, v.document_id, v.filename)
 
 
 @router.get("", response_model=DocumentPage)
@@ -189,7 +192,7 @@ def create_document(
         db.commit()
     finally:
         upload.path.unlink(missing_ok=True)
-    _after_commit(doc.latest_version)
+    _after_commit(db, doc.latest_version)
     db.expire_all()
     return DocumentOut.build(_load(db, doc.id))
 
@@ -260,7 +263,7 @@ def checkin(
         db.commit()
     finally:
         upload.path.unlink(missing_ok=True)
-    _after_commit(v)
+    _after_commit(db, v)
     db.expire_all()
     return VersionOut.build(_version(_load(db, doc_id), v.id))
 

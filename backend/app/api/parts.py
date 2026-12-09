@@ -178,7 +178,7 @@ def upload_part_document(
         db.commit()
     finally:
         upload.path.unlink(missing_ok=True)
-    _after_commit(doc.latest_version)
+    _after_commit(db, doc.latest_version)
     db.expire_all()
     return PartOut.build(_load(db, part_id), with_documents=True)
 

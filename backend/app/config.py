@@ -65,6 +65,19 @@ class Settings(BaseSettings):
     webhook_url: str = ""
     webhook_secret: str = ""
 
+    # AI（P5）：金鑰只放環境變數；供應者、模型等由管理員在「AI 設定」頁調整
+    anthropic_api_key: str = ""
+    openai_api_key: str = ""
+    gemini_api_key: str = ""
+    xai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    xai_base_url: str = "https://api.x.ai/v1"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    ollama_url: str = "http://localhost:11434"
+    ai_timeout_seconds: int = 180
+    # 只給自動化測試：提供不連網的假供應者「fake」
+    ai_fake: bool = False
+
     @property
     def revision_in_number_set(self) -> set[str]:
         return {t.strip() for t in self.revision_in_number_types.split(",") if t.strip()}

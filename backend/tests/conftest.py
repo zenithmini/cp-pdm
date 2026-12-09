@@ -10,6 +10,7 @@ os.environ.update(
     PDM_TASK_MODE="inline",
     PDM_ADMIN_USERNAME="admin",
     PDM_ADMIN_PASSWORD="admin123",
+    PDM_AI_FAKE="true",
 )
 
 import pytest  # noqa: E402

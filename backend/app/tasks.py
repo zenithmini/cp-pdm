@@ -55,3 +55,37 @@ def schedule_webhook(payload: dict) -> None:
         send_webhook(payload)
     else:
         webhook_task.delay(payload)
+
+
+@celery_app.task(name="pdm.ai_index")
+def index_task(doc_id: int) -> str:
+    from app.services.ai.index import run_reindex
+
+    return run_reindex(doc_id)
+
+
+def schedule_index(doc_id: int) -> None:
+    """重建一份文件的全文索引（在資料庫 commit 之後呼叫，由 services.ai.index 自動處理）。"""
+    if settings.task_mode == "inline":
+        from app.services.ai.index import run_reindex
+
+        run_reindex(doc_id)
+    else:
+        index_task.delay(doc_id)
+
+
+@celery_app.task(name="pdm.ai_extract")
+def extract_task(doc_id: int) -> int:
+    from app.services.ai.extract import run_auto_extract
+
+    return run_auto_extract(doc_id)
+
+
+def schedule_extract(doc_id: int) -> None:
+    """上傳後自動擷取（管理員開啟時）。"""
+    if settings.task_mode == "inline":
+        from app.services.ai.extract import run_auto_extract
+
+        run_auto_extract(doc_id)
+    else:
+        extract_task.delay(doc_id)

@@ -6,11 +6,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import audit, auth, bom, changes, documents, erp, groups, notifications, parts, projects, reviews, users, vendors, workflows
+from app.api import ai, audit, auth, bom, changes, documents, erp, groups, notifications, parts, projects, reviews, users, vendors, workflows
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowTemplate
 from app.security import hash_password
+from app.services.ai import index as _ai_index  # noqa: F401  註冊索引的 session 事件
 from app.services.versioning import VersioningError
 
 log = logging.getLogger("pdm")
@@ -94,3 +95,4 @@ app.include_router(notifications.router)
 app.include_router(audit.router)
 app.include_router(bom.router)
 app.include_router(erp.router)
+app.include_router(ai.router)
