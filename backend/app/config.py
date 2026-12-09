@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     # 發行流程（P3）
     allow_direct_release: bool = True  # 管理員可以略過審核直接發行（匯入舊圖用）
     allow_self_approval: bool = False  # 送審人可以簽自己的審核單
+    # 判斷代理期間「今天」用的時區
+    timezone: str = "Asia/Taipei"
     require_ecn_for_revise: bool = False  # 已發行文件必須透過 ECN 才能開新版次
 
     # Email 通知：沒填 smtp_host 就只在系統內通知

@@ -6,10 +6,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import ai, audit, auth, bom, cad, changes, documents, erp, groups, notifications, parts, projects, reviews, system, users, vendors, workflows
+from app.api import ai, audit, auth, bom, cad, changes, delegations, documents, erp, groups, notifications, parts, projects, reviews, system, users, vendors, workflows
 from app.config import get_settings, production_problems
 from app.db import SessionLocal
-from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowTemplate
+from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
 from app.security import hash_password
 from app.services.ai import index as _ai_index  # noqa: F401  註冊索引的 session 事件
 from app.services.versioning import VersioningError
@@ -56,7 +56,7 @@ def init_db() -> None:
                     name="預設流程",
                     description="沒有指定流程的專案使用這個範本",
                     is_default=True,
-                    steps=[WorkflowStep(order=0, name="審核", group=group, mode=StepMode.any)],
+                    steps=[WorkflowStep(order=0, name="審核", groups=[WorkflowStepGroup(group=group, mode=StepMode.any)])],
                 )
             )
             db.commit()
@@ -99,6 +99,7 @@ app.include_router(parts.router)
 app.include_router(groups.router)
 app.include_router(workflows.router)
 app.include_router(reviews.router)
+app.include_router(delegations.router)
 app.include_router(changes.router)
 app.include_router(notifications.router)
 app.include_router(audit.router)

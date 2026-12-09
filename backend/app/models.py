@@ -5,13 +5,14 @@ P1 範圍：使用者、專案、分類、文件、版本、實體檔案、簽�
 """
 
 import enum
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     LargeBinary,
     Column,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -376,16 +377,35 @@ class WorkflowTemplate(Base):
 
 
 class WorkflowStep(Base):
+    """範本的關卡。一關可以有多個群組平行會簽（每個群組都要通過）；
+    condition 是套用條件，送審時不符合的關卡會跳過（P8）。"""
+
     __tablename__ = "workflow_steps"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     template_id: Mapped[int] = mapped_column(ForeignKey("workflow_templates.id"), index=True)
     order: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(100))
-    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
-    mode: Mapped[StepMode] = mapped_column(_enum(StepMode), default=StepMode.any)
+    # {"kinds": ["release"|"ecr"], "doc_types": [...], "project_ids": [...]}；空的項目代表不限
+    condition: Mapped[dict] = mapped_column(JSON, default=dict)
 
     template: Mapped[WorkflowTemplate] = relationship(back_populates="steps")
+    groups: Mapped[list["WorkflowStepGroup"]] = relationship(
+        back_populates="step", order_by="WorkflowStepGroup.id", cascade="all, delete-orphan"
+    )
+
+
+class WorkflowStepGroup(Base):
+    """關卡中的一個會簽群組。"""
+
+    __tablename__ = "workflow_step_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    step_id: Mapped[int] = mapped_column(ForeignKey("workflow_steps.id"), index=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), index=True)
+    mode: Mapped[StepMode] = mapped_column(_enum(StepMode), default=StepMode.any)
+
+    step: Mapped[WorkflowStep] = relationship(back_populates="groups")
     group: Mapped[Group] = relationship()
 
 
@@ -456,15 +476,29 @@ class ReviewStep(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("review_requests.id"), index=True)
     order: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(100))
-    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
-    mode: Mapped[StepMode] = mapped_column(_enum(StepMode))
     status: Mapped[StepStatus] = mapped_column(_enum(StepStatus), default=StepStatus.waiting)
 
     request: Mapped[ReviewRequest] = relationship(back_populates="steps")
-    group: Mapped[Group] = relationship()
+    groups: Mapped[list["ReviewStepGroup"]] = relationship(
+        back_populates="step", order_by="ReviewStepGroup.id", cascade="all, delete-orphan"
+    )
     decisions: Mapped[list["ReviewDecision"]] = relationship(
         back_populates="step", order_by="ReviewDecision.id", cascade="all, delete-orphan"
     )
+
+
+class ReviewStepGroup(Base):
+    """審核單關卡中的會簽群組（送審時從範本複製）。"""
+
+    __tablename__ = "review_step_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    step_id: Mapped[int] = mapped_column(ForeignKey("review_steps.id"), index=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), index=True)
+    mode: Mapped[StepMode] = mapped_column(_enum(StepMode))
+
+    step: Mapped[ReviewStep] = relationship(back_populates="groups")
+    group: Mapped[Group] = relationship()
 
 
 class ReviewItem(Base):
@@ -487,13 +521,39 @@ class ReviewDecision(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     step_id: Mapped[int] = mapped_column(ForeignKey("review_steps.id"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # 實際按下簽核的人
+    on_behalf_of_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # 代理簽核時：被代理的人
     decision: Mapped[Decision] = mapped_column(_enum(Decision))
     comment: Mapped[str] = mapped_column(Text, default="")
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     step: Mapped[ReviewStep] = relationship(back_populates="decisions")
-    user: Mapped[User] = relationship()
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    on_behalf_of: Mapped[User | None] = relationship(foreign_keys=[on_behalf_of_id])
+
+    @property
+    def signer_id(self) -> int:
+        """這筆簽核算誰的：代理簽核算被代理人的。"""
+        return self.on_behalf_of_id or self.user_id
+
+
+class Delegation(Base):
+    """代理人設定（P8）：user 在 starts_on～ends_on（含）期間，由 delegate 代為簽核。"""
+
+    __tablename__ = "delegations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    delegate_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    delegate: Mapped[User] = relationship(foreign_keys=[delegate_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
 
 
 class ECRStatus(str, enum.Enum):

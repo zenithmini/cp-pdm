@@ -116,7 +116,7 @@ def update_ecr(db: DB, user: Editor, ecr_id: int, body: ECRUpdate):
 def submit_ecr(db: DB, user: Editor, ecr_id: int, body: CommentIn | None = None):
     req = workflow.submit_ecr(db, _ecr(db, ecr_id), user, body.comment if body else "")
     db.commit()
-    return review_out(load_review(db, req.id), user)
+    return review_out(db, load_review(db, req.id), user)
 
 
 # ---------------------------------------------------------------- ECN

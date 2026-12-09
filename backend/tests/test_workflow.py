@@ -22,7 +22,7 @@ def setup_two_step(client, admin, make_user):
 
 def test_default_template_is_seeded(client, admin):
     ts = client.get("/api/workflows", headers=admin).json()
-    assert [(t["name"], t["is_default"], [s["group"]["name"] for s in t["steps"]]) for t in ts] == [
+    assert [(t["name"], t["is_default"], [g["group"]["name"] for s in t["steps"] for g in s["groups"]]) for t in ts] == [
         ("預設流程", True, ["審核人員"])
     ]
 

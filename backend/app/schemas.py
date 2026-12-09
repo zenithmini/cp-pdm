@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models import (
     Decision,
@@ -400,18 +400,44 @@ class GroupOut(ORM):
     members: list[UserBrief]
 
 
-class WorkflowStepIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+class StepCondition(BaseModel):
+    """關卡的套用條件；每一項空的代表不限。"""
+
+    kinds: list[ReviewKind] = []
+    doc_types: list[DocType] = []
+    project_ids: list[int] = []
+
+
+class StepGroupIn(BaseModel):
     group_id: int
     mode: StepMode = StepMode.any
+
+
+class WorkflowStepIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    groups: list[StepGroupIn] = Field(min_length=1)  # 多個群組＝平行會簽
+    condition: StepCondition = StepCondition()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_single_group(cls, data):
+        # 相容舊格式：{"group_id": 1, "mode": "any"}
+        if isinstance(data, dict) and "groups" not in data and "group_id" in data:
+            data = {**data, "groups": [{"group_id": data["group_id"], "mode": data.get("mode", "any")}]}
+        return data
+
+
+class StepGroupOut(ORM):
+    group: GroupBrief
+    mode: StepMode
 
 
 class WorkflowStepOut(ORM):
     id: int
     order: int
     name: str
-    group: GroupBrief
-    mode: StepMode
+    groups: list[StepGroupOut]
+    condition: StepCondition
 
 
 class WorkflowTemplateIn(BaseModel):
@@ -474,6 +500,7 @@ class ReviewSubmitIn(BaseModel):
 class DecisionIn(BaseModel):
     decision: Decision
     comment: str = ""
+    on_behalf_of: int | None = None  # 代理簽核：被代理人的 id；不填則優先用自己的身分
 
 
 class CommentIn(BaseModel):
@@ -483,20 +510,33 @@ class CommentIn(BaseModel):
 class ReviewDecisionOut(ORM):
     id: int
     user: UserBrief
+    on_behalf_of: UserBrief | None = None
     decision: Decision
     comment: str
     decided_at: datetime
+
+
+class ReviewStepGroupOut(BaseModel):
+    group: GroupBrief
+    mode: StepMode
+    done: bool
+
+
+class DelegationBrief(BaseModel):
+    user: UserBrief
+    delegate: UserBrief
+    ends_on: date
 
 
 class ReviewStepOut(BaseModel):
     id: int
     order: int
     name: str
-    group: GroupBrief
-    mode: StepMode
+    groups: list[ReviewStepGroupOut]
     status: StepStatus
     approvers: list[UserBrief]
     decisions: list[ReviewDecisionOut]
+    delegations: list[DelegationBrief] = []  # 目前關卡：請假中的簽核人與代理人
 
 
 class ReviewItemOut(BaseModel):
@@ -515,6 +555,7 @@ class ReviewBrief(BaseModel):
     submitted_by: UserBrief
     created_at: datetime
     closed_at: datetime | None
+    acting_for: list[UserBrief] = []  # 待辦：我代理簽核的人
 
     @classmethod
     def build(cls, r) -> "ReviewBrief":
@@ -540,7 +581,28 @@ class ReviewOut(ReviewBrief):
     ecr: "ECRBrief | None"
     ecn: ECNRef | None
     can_decide: bool
+    acting_options: list[UserBrief] = []  # 可以用誰的身分簽（自己排第一）
     can_cancel: bool
+
+
+class DelegationIn(BaseModel):
+    user_id: int | None = None  # 被代理人；不填＝自己，只有管理員可以替別人設定
+    delegate_id: int
+    starts_on: date
+    ends_on: date
+    note: str = Field(default="", max_length=500)
+
+
+class DelegationOut(ORM):
+    id: int
+    user: UserBrief
+    delegate: UserBrief
+    starts_on: date
+    ends_on: date
+    note: str
+    created_by: UserBrief
+    created_at: datetime
+    active: bool = False
 
 
 class ReviewPage(BaseModel):

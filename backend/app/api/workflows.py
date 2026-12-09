@@ -3,8 +3,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.deps import DB, Admin, CurrentUser
-from app.models import Group, Project, WorkflowStep, WorkflowTemplate
-from app.schemas import GroupBrief, WorkflowStepOut, WorkflowTemplateIn, WorkflowTemplateOut
+from app.models import Group, Project, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
+from app.schemas import WorkflowStepOut, WorkflowTemplateIn, WorkflowTemplateOut
 from app.services import audit
 
 router = APIRouter(prefix="/api/workflows", tags=["workflow"])
@@ -17,20 +17,32 @@ def _out(db, t: WorkflowTemplate) -> WorkflowTemplateOut:
         name=t.name,
         description=t.description,
         is_default=t.is_default,
-        steps=[
-            WorkflowStepOut(id=s.id, order=s.order, name=s.name, group=GroupBrief.model_validate(s.group), mode=s.mode)
-            for s in t.steps
-        ],
+        steps=[WorkflowStepOut.model_validate(s) for s in t.steps],
         projects=list(projects),
     )
 
 
 def _apply(db, t: WorkflowTemplate, body: WorkflowTemplateIn) -> None:
     for st in body.steps:
-        if not db.get(Group, st.group_id):
-            raise HTTPException(404, f"找不到關卡「{st.name}」的群組")
+        ids = [g.group_id for g in st.groups]
+        if len(set(ids)) != len(ids):
+            raise HTTPException(422, f"關卡「{st.name}」重複選了同一個群組")
+        for gid in ids:
+            if not db.get(Group, gid):
+                raise HTTPException(404, f"找不到關卡「{st.name}」的群組")
+        for pid in st.condition.project_ids:
+            if not db.get(Project, pid):
+                raise HTTPException(404, f"找不到關卡「{st.name}」條件裡的專案")
     t.name, t.description = body.name, body.description
-    t.steps = [WorkflowStep(order=i, name=s.name, group_id=s.group_id, mode=s.mode) for i, s in enumerate(body.steps)]
+    t.steps = [
+        WorkflowStep(
+            order=i,
+            name=s.name,
+            condition=s.condition.model_dump(mode="json", exclude_defaults=True),
+            groups=[WorkflowStepGroup(group_id=g.group_id, mode=g.mode) for g in s.groups],
+        )
+        for i, s in enumerate(body.steps)
+    ]
     if body.is_default:
         db.execute(update(WorkflowTemplate).where(WorkflowTemplate.id != t.id).values(is_default=False))
     t.is_default = body.is_default
@@ -40,7 +52,7 @@ def _apply(db, t: WorkflowTemplate, body: WorkflowTemplateIn) -> None:
 def list_templates(db: DB, _: CurrentUser):
     ts = db.scalars(
         select(WorkflowTemplate)
-        .options(selectinload(WorkflowTemplate.steps).selectinload(WorkflowStep.group))
+        .options(selectinload(WorkflowTemplate.steps).selectinload(WorkflowStep.groups).selectinload(WorkflowStepGroup.group))
         .order_by(WorkflowTemplate.is_default.desc(), WorkflowTemplate.name)
     ).all()
     return [_out(db, t) for t in ts]

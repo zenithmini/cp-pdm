@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.deps import DB, Admin, CurrentUser
-from app.models import Group, User, WorkflowStep
+from app.models import Group, User, WorkflowStepGroup
 from app.schemas import GroupIn, GroupOut
 from app.services import audit
 
@@ -53,7 +53,7 @@ def delete_group(db: DB, admin: Admin, group_id: int):
     g = db.get(Group, group_id)
     if not g:
         raise HTTPException(404, "找不到群組")
-    if db.scalar(select(WorkflowStep.id).where(WorkflowStep.group_id == g.id)):
+    if db.scalar(select(WorkflowStepGroup.id).where(WorkflowStepGroup.group_id == g.id)):
         raise HTTPException(409, "審核流程範本還在使用這個群組，不能刪除")
     audit.log(db, admin, "delete", "group", g.id, name=g.name)
     g.members = []

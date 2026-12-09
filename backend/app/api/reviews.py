@@ -18,6 +18,7 @@ from app.models import (
 from app.schemas import (
     CommentIn,
     DecisionIn,
+    DelegationBrief,
     DocRef,
     ECNRef,
     ECRBrief,
@@ -27,6 +28,7 @@ from app.schemas import (
     ReviewItemOut,
     ReviewOut,
     ReviewPage,
+    ReviewStepGroupOut,
     ReviewStepOut,
     ReviewSubmitIn,
     UserBrief,
@@ -43,6 +45,7 @@ def load_review(db, review_id: int) -> ReviewRequest:
         .where(ReviewRequest.id == review_id)
         .options(
             selectinload(ReviewRequest.steps).selectinload(ReviewStep.decisions),
+            selectinload(ReviewRequest.steps).selectinload(ReviewStep.groups),
             selectinload(ReviewRequest.items).selectinload(ReviewItem.document),
             selectinload(ReviewRequest.items).selectinload(ReviewItem.version),
         )
@@ -52,28 +55,50 @@ def load_review(db, review_id: int) -> ReviewRequest:
     return r
 
 
-def review_out(r: ReviewRequest, user: User) -> ReviewOut:
+def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
     brief = ReviewBrief.build(r)
+    active = r.active_step
+    options = workflow.acting_options(db, r, user)
+
+    def step_out(s: ReviewStep) -> ReviewStepOut:
+        members = workflow.approvers(s, r)
+        delegations = []
+        if s is active:
+            by_id = {u.id: u for u in workflow.waiting_principals(s, r)}
+            delegations = [
+                DelegationBrief(
+                    user=UserBrief.model_validate(by_id[d.user_id]),
+                    delegate=UserBrief.model_validate(d.delegate),
+                    ends_on=d.ends_on,
+                )
+                for d in workflow.active_delegations(db)
+                if d.user_id in by_id and d.delegate.is_active
+            ]
+        return ReviewStepOut(
+            id=s.id,
+            order=s.order,
+            name=s.name,
+            groups=[
+                ReviewStepGroupOut(
+                    group=GroupBrief.model_validate(g.group), mode=g.mode, done=workflow.lane_done(g, r)
+                )
+                for g in s.groups
+            ],
+            status=s.status,
+            approvers=[UserBrief.model_validate(u) for u in members],
+            decisions=[ReviewDecisionOut.model_validate(d) for d in s.decisions],
+            delegations=delegations,
+        )
+
     return ReviewOut(
         **brief.model_dump(),
         comment=r.comment,
-        steps=[
-            ReviewStepOut(
-                id=s.id,
-                order=s.order,
-                name=s.name,
-                group=GroupBrief.model_validate(s.group),
-                mode=s.mode,
-                status=s.status,
-                approvers=[UserBrief.model_validate(u) for u in workflow.approvers(s, r)],
-                decisions=[ReviewDecisionOut.model_validate(d) for d in s.decisions],
-            )
-            for s in r.steps
-        ],
+        steps=[step_out(s) for s in r.steps],
         items=[ReviewItemOut(document=DocRef.build(i.document), version=VersionRef.build(i.version)) for i in r.items],
         ecr=ECRBrief.build(r.ecr) if r.ecr else None,
         ecn=ECNRef(id=r.ecn.id, number=r.ecn.number) if r.ecn else None,
-        can_decide=workflow.can_decide(r, user),
+        can_decide=bool(options),
+        acting_options=[UserBrief.model_validate(u) for u in options],
         can_cancel=r.status == ReviewStatus.in_progress and (r.submitted_by_id == user.id or user.role == Role.admin),
     )
 
@@ -92,7 +117,7 @@ def submit(db: DB, user: Editor, body: ReviewSubmitIn):
     by_id = {d.id: d for d in docs}
     req = workflow.submit_release(db, [by_id[i] for i in ids], user, body.title, body.comment)
     db.commit()
-    return review_out(load_review(db, req.id), user)
+    return review_out(db, load_review(db, req.id), user)
 
 
 @router.get("", response_model=ReviewPage)
@@ -129,7 +154,12 @@ def list_reviews(
 @router.get("/inbox", response_model=list[ReviewBrief])
 def inbox(db: DB, user: CurrentUser):
     """我的待辦：輪到我簽核的審核單。"""
-    return [ReviewBrief.build(r) for r in workflow.pending_for(db, user)]
+    out = []
+    for r, options in workflow.pending_for(db, user):
+        b = ReviewBrief.build(r)
+        b.acting_for = [UserBrief.model_validate(u) for u in options if u.id != user.id]
+        out.append(b)
+    return out
 
 
 @router.get("/inbox/count")
@@ -139,7 +169,7 @@ def inbox_count(db: DB, user: CurrentUser):
 
 @router.get("/{review_id}", response_model=ReviewOut)
 def get_review(db: DB, user: CurrentUser, review_id: int):
-    return review_out(load_review(db, review_id), user)
+    return review_out(db, load_review(db, review_id), user)
 
 
 @router.post("/{review_id}/decide", response_model=ReviewOut)
@@ -147,10 +177,10 @@ def decide(db: DB, user: CurrentUser, review_id: int, body: DecisionIn):
     r = load_review(db, review_id)
     for item in r.items:  # 發行時會用到版本清單
         db.refresh(item.document, ["versions"])
-    workflow.decide(db, r, user, body.decision, body.comment)
+    workflow.decide(db, r, user, body.decision, body.comment, body.on_behalf_of)
     db.commit()
     db.expire_all()
-    return review_out(load_review(db, review_id), user)
+    return review_out(db, load_review(db, review_id), user)
 
 
 @router.post("/{review_id}/cancel", response_model=ReviewOut)
@@ -159,4 +189,4 @@ def cancel(db: DB, user: CurrentUser, review_id: int, body: CommentIn | None = N
     workflow.cancel(db, r, user)
     db.commit()
     db.expire_all()
-    return review_out(load_review(db, review_id), user)
+    return review_out(db, load_review(db, review_id), user)
