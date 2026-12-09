@@ -124,7 +124,7 @@ def test_identical_files_are_stored_once(client, admin):
     assert a["latest_version"]["sha256"] == b["latest_version"]["sha256"]
 
 
-def test_download_supports_unicode_filename_and_query_token(client, admin):
+def test_download_supports_unicode_filename_and_session_cookie(client, admin):
     doc = upload(client, admin, content=b"%PDF-fake", filename="組立圖 A.pdf", doc_type="drawing_2d").json()
     v = doc["latest_version"]
     url = f"/api/documents/{doc['id']}/versions/{v['id']}/download"
@@ -132,8 +132,11 @@ def test_download_supports_unicode_filename_and_query_token(client, admin):
     assert r.status_code == 200
     assert "filename*=UTF-8''%E7%B5%84%E7%AB%8B%E5%9C%96%20A.pdf" in r.headers["content-disposition"]
 
+    # 瀏覽器直接開連結：沒有標頭，用登入 Cookie；網址不帶登入憑證
     token = admin["Authorization"].split()[1]
-    r = client.get(f"{url}?inline=true&access_token={token}")
+    assert client.get(f"{url}?inline=true&access_token={token}").status_code == 401
+    client.post("/api/auth/login", data={"username": "admin", "password": "admin123"})
+    r = client.get(f"{url}?inline=true")
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith("inline")
 

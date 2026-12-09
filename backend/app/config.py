@@ -8,9 +8,19 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://pdm:pdm@localhost:5432/pdm"
 
+    # development 或 production；production 會在啟動時拒絕弱密碼與預設金鑰
+    env: str = "development"
+
     # JWT
     secret_key: str = "change-me-in-production"
     access_token_minutes: int = 60 * 12
+    # 下載用的登入 Cookie 是否只走 HTTPS：auto 依請求（含反向代理的 X-Forwarded-Proto）判斷
+    cookie_secure: str = "auto"
+    # 登入失敗限制：同一帳號或 IP 在 login_window_minutes 內失敗 login_max_failures 次就暫停
+    login_max_failures: int = 10
+    login_window_minutes: int = 15
+    # 信任哪些反向代理送來的 X-Forwarded-For（逗號分隔 CIDR）；compose 內網與本機
+    trusted_proxies: str = "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
     # 初始管理員（第一次啟動、資料庫沒有任何使用者時建立）
     admin_username: str = "admin"
@@ -86,3 +96,23 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+WEAK_ADMIN_PASSWORDS = {"admin", "admin123", "password", "12345678"}
+
+
+def production_problems(s: Settings) -> list[str]:
+    """正式環境（PDM_ENV=production）不允許的設定；回傳問題清單，空的代表可以啟動。"""
+    if s.env.lower() != "production":
+        return []
+    problems = []
+    if s.secret_key == "change-me-in-production" or len(s.secret_key) < 32:
+        problems.append("PDM_SECRET_KEY 必須是 32 字元以上的隨機字串（openssl rand -base64 48）")
+    if s.admin_password.lower() in WEAK_ADMIN_PASSWORDS or len(s.admin_password) < 10:
+        problems.append("PDM_ADMIN_PASSWORD 太弱：至少 10 字元，不能用預設密碼")
+    for name, value in s.model_dump().items():
+        if isinstance(value, str) and "change-me" in value.lower() and name != "secret_key":
+            problems.append(f"PDM_{name.upper()} 仍是範例值（含 change-me），請改成自己的設定")
+    if s.storage_backend == "s3" and s.s3_secret_key in ("pdm-secret", "minioadmin"):
+        problems.append("PDM_S3_SECRET_KEY（MINIO_ROOT_PASSWORD）不能用預設值")
+    return problems

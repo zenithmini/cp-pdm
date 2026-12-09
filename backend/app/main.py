@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
 from app.api import ai, audit, auth, bom, cad, changes, documents, erp, groups, notifications, parts, projects, reviews, users, vendors, workflows
-from app.config import get_settings
+from app.config import get_settings, production_problems
 from app.db import SessionLocal
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowTemplate
 from app.security import hash_password
@@ -62,8 +62,17 @@ def init_db() -> None:
             db.commit()
 
 
+def check_production() -> None:
+    problems = production_problems(get_settings())
+    if problems:
+        for p in problems:
+            log.error("正式環境設定錯誤：%s", p)
+        raise RuntimeError("正式環境設定不安全，系統拒絕啟動：" + "；".join(problems))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_production()
     init_db()
     yield
 

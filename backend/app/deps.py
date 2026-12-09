@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Role, User
 from app.security import decode_access_token
+from app.services.login_guard import COOKIE_NAME
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
@@ -15,11 +16,14 @@ DB = Annotated[Session, Depends(get_db)]
 
 def get_current_user(
     db: DB,
+    request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme)],
-    access_token: Annotated[str | None, Query(include_in_schema=False)] = None,
 ) -> User:
-    # access_token 查詢參數讓瀏覽器可以直接用連結下載或在 <iframe> 預覽檔案
-    user_id = decode_access_token(token or access_token or "")
+    # 瀏覽器直接用連結下載、<img>、<iframe> 預覽時沒有 Authorization 標頭，改用登入時設定的 HttpOnly Cookie。
+    # Cookie 只在讀取（GET/HEAD）時有效：會改資料的請求一律要標頭，避免跨站請求偽造（CSRF）。
+    if not token and request.method in ("GET", "HEAD"):
+        token = request.cookies.get(COOKIE_NAME)
+    user_id = decode_access_token(token or "")
     user = db.get(User, user_id) if user_id else None
     if not user or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "未登入或登入已過期", headers={"WWW-Authenticate": "Bearer"})

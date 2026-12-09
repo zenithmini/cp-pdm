@@ -41,6 +41,8 @@ def client():
 def login(client, username="admin", password="admin123") -> dict:
     r = client.post("/api/auth/login", data={"username": username, "password": password})
     assert r.status_code == 200, r.text
+    # 登入會設定下載用 Cookie；測試一律明確帶標頭，避免不同使用者的 Cookie 互相干擾
+    client.cookies.clear()
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 

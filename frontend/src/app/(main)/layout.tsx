@@ -44,7 +44,11 @@ function Shell({ children }: { children: React.ReactNode }) {
       router.replace("/login");
       return;
     }
-    api<User>("/api/auth/me").then(setUser).catch(() => router.replace("/login"));
+    // 先補發下載用 Cookie（檔案連結、縮圖、預覽靠它，網址不帶登入憑證），再載入使用者
+    api("/api/auth/session", { method: "POST" })
+      .then(() => api<User>("/api/auth/me"))
+      .then(setUser)
+      .catch(() => router.replace("/login"));
   }, [router]);
 
   const refreshInbox = useCallback(() => {
@@ -184,7 +188,8 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Button
                 icon={<LogoutOutlined />}
                 type="text"
-                onClick={() => {
+                onClick={async () => {
+                  await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
                   auth.clear();
                   router.replace("/login");
                 }}

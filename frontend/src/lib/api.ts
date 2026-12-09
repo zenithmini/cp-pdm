@@ -280,12 +280,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   return data as T;
 }
 
-/** 可以直接放在 <a href> 或 <iframe src> 的檔案網址 */
+/** 可以直接放在 <a href> 或 <iframe src> 的檔案網址（登入靠 HttpOnly Cookie，網址不帶憑證） */
 export function fileUrl(docId: number, versionId: number, kind: "download" | "preview" | "thumbnail") {
-  const token = encodeURIComponent(auth.token ?? "");
-  if (kind === "thumbnail") return `/api/documents/${docId}/versions/${versionId}/thumbnail?access_token=${token}`;
-  const inline = kind === "preview" ? "inline=true&" : "";
-  return `/api/documents/${docId}/versions/${versionId}/download?${inline}access_token=${token}`;
+  if (kind === "thumbnail") return `/api/documents/${docId}/versions/${versionId}/thumbnail`;
+  return `/api/documents/${docId}/versions/${versionId}/download${kind === "preview" ? "?inline=true" : ""}`;
 }
 
 export function formatSize(bytes: number) {
@@ -637,10 +635,9 @@ export const BOM_SOURCES: Record<string, string> = {
   cad: "CAD Worker",
 };
 
-/** 需要登入的下載網址（可放在 <a href>） */
+/** 需要登入的下載網址（可放在 <a href>）；登入靠 HttpOnly Cookie，網址不帶憑證 */
 export function authUrl(path: string) {
-  const sep = path.includes("?") ? "&" : "?";
-  return `${path}${sep}access_token=${encodeURIComponent(auth.token ?? "")}`;
+  return path;
 }
 
 /** 上傳表單（multipart） */

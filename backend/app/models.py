@@ -650,6 +650,17 @@ class SystemSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class LoginAttempt(Base):
+    """登入失敗紀錄：短時間內失敗太多次就暫停該帳號或 IP 登入。"""
+
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), index=True)
+    ip: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class DocChunk(Base):
     """全文索引的段落：問答與送審前檢查共用。向量（選用）以 float32 bytes 存放。"""
 
