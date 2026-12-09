@@ -174,7 +174,7 @@ def upload_part_document(
             attributes={"料號": p.part_number, "廠牌": p.manufacturer, "型號": p.model_no},
         )
         db.add(PartDocument(part=p, document=doc, role=role))
-        audit.log(db, user, "attach", "part", p.id, document=doc.doc_number, role=role.value)
+        audit.log(db, user, "attach", "part", p.id, document=doc.full_number, role=role.value)
         db.commit()
     finally:
         upload.path.unlink(missing_ok=True)
@@ -192,7 +192,7 @@ def link_document(db: DB, user: Editor, part_id: int, body: LinkDocumentIn):
     if any(l.document_id == doc.id for l in p.doc_links):
         raise HTTPException(409, "這份文件已經掛在這個外購件上")
     db.add(PartDocument(part=p, document=doc, role=body.role))
-    audit.log(db, user, "attach", "part", p.id, document=doc.doc_number, role=body.role.value)
+    audit.log(db, user, "attach", "part", p.id, document=doc.full_number, role=body.role.value)
     db.commit()
     db.expire_all()
     return PartOut.build(_load(db, part_id), with_documents=True)

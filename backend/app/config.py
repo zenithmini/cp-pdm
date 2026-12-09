@@ -37,6 +37,31 @@ class Settings(BaseSettings):
     # 外購件料號規則，用法同上
     part_number_pattern: str = ""
 
+    # 版次規則：numeric（00、01、02…）或 alpha（A、B、C…，依 ASME Y14.35 跳過 I/O/Q/S/X/Z）
+    revision_scheme: str = "numeric"
+    # 第一次發行的版次；數字制的位數也由這裡決定（"00" → 兩位數）
+    revision_start: str = "00"
+    # 版次綁定在編號末碼的文件類型：RSH320AB00 + 03 = RSH320AB0003
+    revision_in_number_types: str = "drawing_2d,model_3d"
+
+    # 發行流程（P3）
+    allow_direct_release: bool = True  # 管理員可以略過審核直接發行（匯入舊圖用）
+    allow_self_approval: bool = False  # 送審人可以簽自己的審核單
+    require_ecn_for_revise: bool = False  # 已發行文件必須透過 ECN 才能開新版次
+
+    # Email 通知：沒填 smtp_host 就只在系統內通知
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    app_base_url: str = "http://localhost:3000"  # 信件裡的連結
+
+    @property
+    def revision_in_number_set(self) -> set[str]:
+        return {t.strip() for t in self.revision_in_number_types.split(",") if t.strip()}
+
 
 @lru_cache
 def get_settings() -> Settings:

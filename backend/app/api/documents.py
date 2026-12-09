@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
@@ -101,18 +101,22 @@ def search_documents(
 ):
     stmt = select(Document)
     if q:
-        like = f"%{q.strip()}%"
+        q = q.strip()
+        like = f"%{q}%"
         filename_hit = select(DocumentVersion.id).where(
             DocumentVersion.document_id == Document.id, DocumentVersion.filename.ilike(like)
         )
-        stmt = stmt.where(
-            or_(
-                Document.doc_number.ilike(like),
-                Document.title.ilike(like),
-                Document.description.ilike(like),
-                filename_hit.exists(),
-            )
-        )
+        conds = [
+            Document.doc_number.ilike(like),
+            Document.title.ilike(like),
+            Document.description.ilike(like),
+            filename_hit.exists(),
+        ]
+        # 輸入完整圖號 RSH320AB0003 也找得到（資料庫存的是主體 RSH320AB00）
+        w = versioning.revision_width()
+        if versioning.is_numeric_scheme() and len(q) > w and q[-w:].isdigit():
+            conds.append(and_(Document.revision_in_number.is_(True), Document.doc_number.ilike(q[:-w])))
+        stmt = stmt.where(or_(*conds))
     if doc_type:
         stmt = stmt.where(Document.doc_type == doc_type)
     if project_id:

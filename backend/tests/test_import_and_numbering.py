@@ -61,9 +61,10 @@ def test_import_nas(client, admin, tmp_path):
     assert part["doc_type"] == "model_3d" and drawing["doc_type"] == "drawing_2d"
     assert part["project"]["code"] == "PRJ-01"
     assert part["attributes"]["來源路徑"] == "PRJ-01/AB-1001-001 底座.SLDPRT"
-    # 零件與圖面檔名的編號相同：先匯入的拿到編號，另一個改用自動編號
-    assert sorted([part["doc_number"], drawing["doc_number"]])[0] == "AB-1001-001"
-    assert items["馬達規格書.pdf"]["latest_version"]["label"] == "A.1"
+    # 零件與工程圖同號：類型不同，是兩份文件，都保留原編號；末兩碼是版次
+    assert part["doc_number"] == drawing["doc_number"] == "AB-1001-001"
+    assert part["base_number"] == "AB-1001-0" and part["revision"] == "01"
+    assert items["馬達規格書.pdf"]["latest_version"]["label"] == "00.1"
 
     with open(report, encoding="utf-8-sig") as f:
         assert [r["result"] for r in csv.DictReader(f)] == ["imported"] * 3

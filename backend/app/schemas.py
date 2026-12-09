@@ -69,6 +69,7 @@ class CategoryOut(ORM):
 class VersionOut(ORM):
     id: int
     label: str
+    full_number: str
     revision: str
     iteration: int
     filename: str
@@ -89,6 +90,7 @@ class VersionOut(ORM):
         return cls(
             id=v.id,
             label=v.label,
+            full_number=v.full_number,
             revision=v.revision,
             iteration=v.iteration,
             filename=v.filename,
@@ -114,7 +116,10 @@ class CheckOutOut(ORM):
 
 class DocumentOut(BaseModel):
     id: int
-    doc_number: str
+    doc_number: str  # 完整編號（圖面含版次：RSH320AB0003）
+    base_number: str  # 編號主體（RSH320AB00）
+    revision: str
+    revision_in_number: bool
     title: str
     doc_type: DocType
     state: DocState
@@ -134,7 +139,10 @@ class DocumentOut(BaseModel):
     def build(cls, d, with_parts: bool = False) -> "DocumentOut":
         return cls(
             id=d.id,
-            doc_number=d.doc_number,
+            doc_number=d.full_number,
+            base_number=d.doc_number,
+            revision=d.revision,
+            revision_in_number=d.revision_in_number,
             title=d.title,
             doc_type=d.doc_type,
             state=d.state,

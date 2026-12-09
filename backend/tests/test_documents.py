@@ -29,15 +29,16 @@ def test_login_required(client):
     assert r.status_code == 401
 
 
-def test_create_document_starts_at_a1(client, admin):
+def test_create_document_starts_at_00_1(client, admin):
     r = upload(client, admin, attributes='{"part_no": "P-1001", "material": "SUS304"}')
     assert r.status_code == 201, r.text
     doc = r.json()
-    assert doc["doc_number"] == "DOC-000001"
+    assert doc["doc_number"] == "DOC-000001-00"  # 3D 的版次綁定在編號末兩碼
+    assert doc["base_number"] == "DOC-000001-"
     assert doc["state"] == "in_work"
     assert doc["attributes"]["material"] == "SUS304"
     v = doc["latest_version"]
-    assert v["label"] == "A.1"
+    assert v["label"] == "00.1"
     assert v["content_type"] == "model/step"
     assert v["preview_status"] == "none"  # STEP 在瀏覽器顯示，不做伺服器縮圖
 
@@ -54,21 +55,21 @@ def test_checkout_checkin_increments_iteration(client, admin):
 
     r = checkin(client, admin, doc_id, b"v2")
     assert r.status_code == 201, r.text
-    assert r.json()["label"] == "A.2"
+    assert r.json()["label"] == "00.2"
 
     doc = client.get(f"/api/documents/{doc_id}", headers=admin).json()
     assert doc["checkout"] is None  # 簽入後自動解除鎖定
-    assert doc["latest_version"]["label"] == "A.2"
+    assert doc["latest_version"]["label"] == "00.2"
 
     versions = client.get(f"/api/documents/{doc_id}/versions", headers=admin).json()
-    assert [v["label"] for v in versions] == ["A.2", "A.1"]
+    assert [v["label"] for v in versions] == ["00.2", "00.1"]
 
 
 def test_keep_checked_out(client, admin):
     doc_id = upload(client, admin).json()["id"]
     client.post(f"/api/documents/{doc_id}/checkout", headers=admin)
     assert checkin(client, admin, doc_id, b"v2", keep_checked_out="true").status_code == 201
-    assert checkin(client, admin, doc_id, b"v3").json()["label"] == "A.3"
+    assert checkin(client, admin, doc_id, b"v3").json()["label"] == "00.3"
 
 
 def test_lock_blocks_other_users(client, admin, make_user):
@@ -108,9 +109,9 @@ def test_restore_creates_new_iteration(client, admin):
     r = client.post(f"/api/documents/{doc_id}/versions/{v1}/restore", headers=admin, json={})
     assert r.status_code == 201, r.text
     restored = r.json()
-    assert restored["label"] == "A.3"
+    assert restored["label"] == "00.3"
     assert restored["restored_from_id"] == v1
-    assert restored["comment"] == "還原自 A.1"
+    assert restored["comment"] == "還原自 00.1"
 
     body = client.get(f"/api/documents/{doc_id}/versions/{restored['id']}/download", headers=admin)
     assert body.content == b"original"

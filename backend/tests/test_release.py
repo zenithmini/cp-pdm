@@ -17,7 +17,11 @@ def checkin(client, headers, doc_id, content):
     return r.json()
 
 
-def test_next_revision_skips_confusing_letters():
+def test_next_revision_numeric():
+    assert [next_revision(r) for r in ["00", "01", "09", "10", "98"]] == ["01", "02", "10", "11", "99"]
+
+
+def test_next_revision_alpha_skips_confusing_letters():
     assert [next_revision(r) for r in ["A", "H", "N", "P", "R", "W", "Y", "AA", "AY"]] == [
         "B", "J", "P", "R", "T", "Y", "AA", "AB", "BA"
     ]
@@ -33,30 +37,30 @@ def test_release_revise_cycle(client, admin):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["state"] == "released"
-    assert d["latest_released_version"]["label"] == "A.3"
+    assert d["latest_released_version"]["label"] == "00.3"
     assert d["latest_released_version"]["released_by"]["username"] == "admin"
 
     # 發行後唯讀
     assert client.post(f"/api/documents/{doc_id}/checkout", headers=admin).status_code == 409
     assert client.post(f"/api/documents/{doc_id}/release", headers=admin).status_code == 409
 
-    # 開新版次：B.1，內容沿用 A 版
+    # 開新版次：01.1，內容沿用 00 版
     r = client.post(f"/api/documents/{doc_id}/revise", headers=admin, json={"comment": "依客戶要求修訂"})
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["state"] == "in_work"
-    assert d["latest_version"]["label"] == "B.1"
+    assert d["latest_version"]["label"] == "01.1"
     assert d["latest_version"]["sha256"] == d["latest_released_version"]["sha256"]
-    assert d["latest_released_version"]["label"] == "A.3"  # 工作中時，最新發行版仍是 A
+    assert d["latest_released_version"]["label"] == "00.3"  # 工作中時，最新發行版仍是 00
 
-    v2 = checkin(client, admin, doc_id, b"spec rev B")
-    assert v2["label"] == "B.2"
+    v2 = checkin(client, admin, doc_id, b"spec rev 01")
+    assert v2["label"] == "01.2"
     d = client.post(f"/api/documents/{doc_id}/release", headers=admin).json()
-    assert d["latest_released_version"]["label"] == "B.2"
+    assert d["latest_released_version"]["label"] == "01.2"
 
     versions = client.get(f"/api/documents/{doc_id}/versions", headers=admin).json()
     assert [(v["label"], bool(v["released_at"])) for v in versions] == [
-        ("B.2", True), ("B.1", False), ("A.3", True), ("A.2", False), ("A.1", False)
+        ("01.2", True), ("01.1", False), ("00.3", True), ("00.2", False), ("00.1", False)
     ]
     actions = [h["action"] for h in client.get(f"/api/documents/{doc_id}/history", headers=admin).json()]
     assert actions.count("release") == 2 and "revise" in actions

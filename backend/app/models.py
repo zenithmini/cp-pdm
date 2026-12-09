@@ -7,7 +7,20 @@ P1 範圍：使用者、專案、分類、文件、版本、實體檔案、簽�
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, BigInteger, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Column,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -51,6 +64,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(128))
     password_hash: Mapped[str] = mapped_column(String(128))
     role: Mapped[Role] = mapped_column(_enum(Role), default=Role.engineer)
+    email: Mapped[str] = mapped_column(String(200), default="")  # 審核通知用
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -62,7 +76,11 @@ class Project(Base):
     code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
+    # 這個專案使用的審核流程範本；空的就用預設範本
+    workflow_template_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_templates.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    workflow_template: Mapped["WorkflowTemplate | None"] = relationship()
 
 
 class Category(Base):
@@ -89,10 +107,16 @@ class FileObject(Base):
 
 
 class Document(Base):
+    """文件。圖面與 3D 的版次綁定在編號末兩碼：doc_number 存主體 RSH320AB00，
+    完整圖號 full_number = 主體 + 目前版次 = RSH320AB0003。
+    同一個編號可以同時有 3D 與 2D（SolidWorks 零件與工程圖同號），所以唯一性是 (編號, 類型)。"""
+
     __tablename__ = "documents"
+    __table_args__ = (UniqueConstraint("doc_number", "doc_type", name="uq_documents_number_type"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    doc_number: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
+    doc_number: Mapped[str | None] = mapped_column(String(32), index=True)
+    revision_in_number: Mapped[bool] = mapped_column(default=False)
     title: Mapped[str] = mapped_column(String(255), index=True)
     doc_type: Mapped[DocType] = mapped_column(_enum(DocType), index=True)
     state: Mapped[DocState] = mapped_column(_enum(DocState), default=DocState.in_work)
@@ -123,16 +147,30 @@ class Document(Base):
         released = [v for v in self.versions if v.released_at]
         return released[-1] if released else None
 
+    @property
+    def revision(self) -> str:
+        v = self.latest_version
+        return v.revision if v else ""
+
+    @property
+    def full_number(self) -> str:
+        return number_with_revision(self, self.revision)
+
+
+def number_with_revision(doc: Document, revision: str) -> str:
+    """某個版次的完整編號：版次綁定在編號時是 主體 + 版次，否則就是編號本身。"""
+    return f"{doc.doc_number}{revision}" if doc.revision_in_number else (doc.doc_number or "")
+
 
 class DocumentVersion(Base):
-    """文件的一個版本。revision = 發行版次（A、B…），iteration = 版次內的工作版本（A.1、A.2…）。"""
+    """文件的一個版本。revision = 正式版次（00、01…），iteration = 發行前的工作版本（只在系統內部使用）。"""
 
     __tablename__ = "document_versions"
     __table_args__ = (UniqueConstraint("document_id", "revision", "iteration"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
-    revision: Mapped[str] = mapped_column(String(8), default="A")
+    revision: Mapped[str] = mapped_column(String(8))
     iteration: Mapped[int] = mapped_column(Integer)
     file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id"))
     filename: Mapped[str] = mapped_column(String(255))
@@ -141,6 +179,10 @@ class DocumentVersion(Base):
     restored_from_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id"))
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # 這個版次由哪張 ECN 開出
+    ecn_id: Mapped[int | None] = mapped_column(
+        ForeignKey("change_notices.id", use_alter=True, name="fk_document_versions_ecn_id")
+    )
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -148,10 +190,15 @@ class DocumentVersion(Base):
     file: Mapped[FileObject] = relationship()
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
     released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
+    ecn: Mapped["ChangeNotice | None"] = relationship(foreign_keys=[ecn_id])
 
     @property
     def label(self) -> str:
         return f"{self.revision}.{self.iteration}"
+
+    @property
+    def full_number(self) -> str:
+        return number_with_revision(self.document, self.revision)
 
 
 class CheckOut(Base):
@@ -267,3 +314,260 @@ class PartDocument(Base):
 
     part: Mapped[PurchasedPart] = relationship(back_populates="doc_links")
     document: Mapped[Document] = relationship(back_populates="part_links")
+
+
+# ---------------------------------------------------------------- P3：發行流程
+
+
+group_members = Table(
+    "group_members",
+    Base.metadata,
+    Column("group_id", ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Group(Base):
+    """群組／職務（設計主管、品保…）。審核關卡指定群組，人員異動時只要改成員。"""
+
+    __tablename__ = "groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+
+    members: Mapped[list[User]] = relationship(secondary=group_members, order_by=User.id)
+
+
+class StepMode(str, enum.Enum):
+    any = "any"  # 群組任一人核准即可
+    all = "all"  # 群組成員全部核准
+
+
+class WorkflowTemplate(Base):
+    __tablename__ = "workflow_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    is_default: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    steps: Mapped[list["WorkflowStep"]] = relationship(
+        back_populates="template", order_by="WorkflowStep.order", cascade="all, delete-orphan"
+    )
+
+
+class WorkflowStep(Base):
+    __tablename__ = "workflow_steps"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template_id: Mapped[int] = mapped_column(ForeignKey("workflow_templates.id"), index=True)
+    order: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
+    mode: Mapped[StepMode] = mapped_column(_enum(StepMode), default=StepMode.any)
+
+    template: Mapped[WorkflowTemplate] = relationship(back_populates="steps")
+    group: Mapped[Group] = relationship()
+
+
+class ReviewKind(str, enum.Enum):
+    release = "release"  # 文件發行
+    ecr = "ecr"  # 工程變更申請
+
+
+class ReviewStatus(str, enum.Enum):
+    in_progress = "in_progress"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+
+
+class StepStatus(str, enum.Enum):
+    waiting = "waiting"
+    active = "active"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class Decision(str, enum.Enum):
+    approve = "approve"
+    reject = "reject"
+
+
+class ReviewRequest(Base):
+    """審核單。關卡在送審時從範本複製一份，之後修改範本不影響進行中的審核單。"""
+
+    __tablename__ = "review_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    kind: Mapped[ReviewKind] = mapped_column(_enum(ReviewKind), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    comment: Mapped[str] = mapped_column(Text, default="")
+    template_name: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[ReviewStatus] = mapped_column(_enum(ReviewStatus), default=ReviewStatus.in_progress, index=True)
+    current_step: Mapped[int] = mapped_column(Integer, default=0)  # 目前關卡的 order
+    submitted_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id"), index=True)
+    ecn_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    submitted_by: Mapped[User] = relationship()
+    steps: Mapped[list["ReviewStep"]] = relationship(
+        back_populates="request", order_by="ReviewStep.order", cascade="all, delete-orphan"
+    )
+    items: Mapped[list["ReviewItem"]] = relationship(
+        back_populates="request", order_by="ReviewItem.id", cascade="all, delete-orphan"
+    )
+    ecr: Mapped["ChangeRequest | None"] = relationship()
+    ecn: Mapped["ChangeNotice | None"] = relationship()
+
+    @property
+    def active_step(self) -> "ReviewStep | None":
+        if self.status != ReviewStatus.in_progress:
+            return None
+        return next((s for s in self.steps if s.status == StepStatus.active), None)
+
+
+class ReviewStep(Base):
+    __tablename__ = "review_steps"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("review_requests.id"), index=True)
+    order: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
+    mode: Mapped[StepMode] = mapped_column(_enum(StepMode))
+    status: Mapped[StepStatus] = mapped_column(_enum(StepStatus), default=StepStatus.waiting)
+
+    request: Mapped[ReviewRequest] = relationship(back_populates="steps")
+    group: Mapped[Group] = relationship()
+    decisions: Mapped[list["ReviewDecision"]] = relationship(
+        back_populates="step", order_by="ReviewDecision.id", cascade="all, delete-orphan"
+    )
+
+
+class ReviewItem(Base):
+    """審核單上的文件，記錄送審當下的版本。"""
+
+    __tablename__ = "review_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("review_requests.id"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"))
+
+    request: Mapped[ReviewRequest] = relationship(back_populates="items")
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+
+
+class ReviewDecision(Base):
+    __tablename__ = "review_decisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    step_id: Mapped[int] = mapped_column(ForeignKey("review_steps.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    decision: Mapped[Decision] = mapped_column(_enum(Decision))
+    comment: Mapped[str] = mapped_column(Text, default="")
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    step: Mapped[ReviewStep] = relationship(back_populates="decisions")
+    user: Mapped[User] = relationship()
+
+
+class ECRStatus(str, enum.Enum):
+    draft = "draft"  # 草稿
+    in_review = "in_review"  # 審核中
+    approved = "approved"  # 核准，可以開 ECN
+    rejected = "rejected"  # 退回
+    closed = "closed"  # 結案（ECN 已完成）
+
+
+ecr_documents = Table(
+    "ecr_documents",
+    Base.metadata,
+    Column("ecr_id", ForeignKey("change_requests.id", ondelete="CASCADE"), primary_key=True),
+    Column("document_id", ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class ChangeRequest(Base):
+    """ECR 工程變更申請：說明為什麼要改、影響哪些文件，核准後才開 ECN。"""
+
+    __tablename__ = "change_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[str] = mapped_column(String(16), default="normal")  # low / normal / high / urgent
+    status: Mapped[ECRStatus] = mapped_column(_enum(ECRStatus), default=ECRStatus.draft, index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    raised_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    raised_by: Mapped[User] = relationship()
+    documents: Mapped[list[Document]] = relationship(secondary=ecr_documents, order_by=Document.id)
+    notices: Mapped[list["ChangeNotice"]] = relationship(back_populates="ecr", order_by="ChangeNotice.id")
+
+
+class ECNStatus(str, enum.Enum):
+    open = "open"  # 進行中：文件已開新版次，等待修改與送審
+    closed = "closed"  # 結案：所有文件的新版次都已發行
+
+
+class ChangeNotice(Base):
+    """ECN 工程變更通知：執行後受影響文件開新版次，新版次全部發行後自動結案。"""
+
+    __tablename__ = "change_notices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[ECNStatus] = mapped_column(_enum(ECNStatus), default=ECNStatus.open, index=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    ecr: Mapped[ChangeRequest | None] = relationship(back_populates="notices")
+    created_by: Mapped[User] = relationship()
+    items: Mapped[list["ChangeNoticeItem"]] = relationship(
+        back_populates="ecn", order_by="ChangeNoticeItem.id", cascade="all, delete-orphan"
+    )
+
+
+class ChangeNoticeItem(Base):
+    __tablename__ = "change_notice_items"
+    __table_args__ = (UniqueConstraint("ecn_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ecn_id: Mapped[int] = mapped_column(ForeignKey("change_notices.id"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    from_revision: Mapped[str] = mapped_column(String(8), default="")
+    to_version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id"))
+
+    ecn: Mapped[ChangeNotice] = relationship(back_populates="items")
+    document: Mapped[Document] = relationship()
+    to_version: Mapped[DocumentVersion | None] = relationship(foreign_keys=[to_version_id])
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(255), default="")
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
