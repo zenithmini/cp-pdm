@@ -103,9 +103,14 @@ class VersionOut(ORM):
     ecn: "ECNRef | None" = None
     created_by: UserBrief
     created_at: datetime
+    # CAD Worker（P6）：衍生檔種類（pdf／step／stl／png）與最新轉檔工作狀態
+    renditions: list[str] = []
+    cad: dict | None = None
 
     @classmethod
     def build(cls, v) -> "VersionOut":
+        from app.services.cad import version_status
+
         return cls(
             id=v.id,
             label=v.label,
@@ -125,6 +130,8 @@ class VersionOut(ORM):
             ecn=ECNRef(id=v.ecn.id, number=v.ecn.number) if v.ecn else None,
             created_by=UserBrief.model_validate(v.created_by),
             created_at=v.created_at,
+            renditions=[r.kind for r in v.file.renditions],
+            cad=version_status(v),
         )
 
 

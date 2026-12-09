@@ -106,6 +106,11 @@ class FileObject(Base):
     preview_status: Mapped[str] = mapped_column(String(16), default="pending")  # pending/done/none/failed
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    # CAD Worker 轉出的衍生檔（P6）
+    renditions: Mapped[list["Rendition"]] = relationship(
+        primaryjoin="FileObject.id == Rendition.file_id", order_by="Rendition.kind", viewonly=True
+    )
+
 
 class Document(Base):
     """文件。圖面與 3D 的版次綁定在編號末兩碼：doc_number 存主體 RSH320AB00，
@@ -201,6 +206,8 @@ class DocumentVersion(Base):
     # AI 全文索引狀態（P5）："" 未索引、pending、done、no_text（無文字層）、failed
     index_status: Mapped[str] = mapped_column(String(16), default="")
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # CAD Worker 工作（P6）
+    cad_jobs: Mapped[list["CadJob"]] = relationship(back_populates="version", order_by="CadJob.id", viewonly=True)
 
     @property
     def label(self) -> str:
@@ -623,6 +630,8 @@ class ApiKey(Base):
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 用途：erp（唯讀查詢）、cad_worker（Windows CAD Worker 領工作、回寫結果）
+    scopes: Mapped[list] = mapped_column(JSON, default=lambda: ["erp"])
 
     created_by: Mapped[User] = relationship()
 
@@ -720,3 +729,52 @@ class GeometrySignature(Base):
     d2: Mapped[list] = mapped_column(JSON)  # 32 格正規化形狀分布
     source: Mapped[str] = mapped_column(String(16), default="server")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------- P6：CAD Worker
+
+
+class CadJobStatus(str, enum.Enum):
+    pending = "pending"  # 等待 Worker 領取
+    running = "running"  # Worker 處理中（有租約）
+    done = "done"
+    failed = "failed"  # 超過重試次數
+
+
+class CadJob(Base):
+    """CAD 原檔的轉檔工作：Windows CAD Worker 領取後讀 BOM、屬性並轉出預覽檔。"""
+
+    __tablename__ = "cad_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # sw_part / sw_assembly / sw_drawing / dwg
+    status: Mapped[CadJobStatus] = mapped_column(_enum(CadJobStatus), default=CadJobStatus.pending, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_name: Mapped[str] = mapped_column(String(100), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    # Worker 回傳的 BOM 與屬性；同內容的檔案再次上傳時直接套用，不必重新轉檔
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    version: Mapped[DocumentVersion] = relationship(back_populates="cad_jobs")
+    file: Mapped[FileObject] = relationship()
+
+
+class Rendition(Base):
+    """原檔的衍生檔（CAD Worker 轉出的 PDF、STEP、STL、PNG）；以原檔內容（file_id）為單位，同內容共用。"""
+
+    __tablename__ = "renditions"
+    __table_args__ = (UniqueConstraint("file_id", "kind", name="uq_renditions_file_kind"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # pdf / step / stl / png
+    rendition_file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    rendition_file: Mapped[FileObject] = relationship(foreign_keys=[rendition_file_id])

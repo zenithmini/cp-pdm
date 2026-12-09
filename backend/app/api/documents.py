@@ -84,9 +84,11 @@ def _check_refs(db, project_id: int | None, category_id: int | None) -> None:
 def _after_commit(db, v: DocumentVersion) -> None:
     if v.file.preview_status == "pending":
         schedule_thumbnail(v.file.id, v.filename)
+    from app.services import cad
     from app.services.ai.extract import after_upload
 
     after_upload(db, v.document_id, v.filename)
+    cad.schedule(db, v)
 
 
 @router.get("", response_model=DocumentPage)

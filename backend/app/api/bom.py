@@ -201,8 +201,26 @@ def api_key_user(db: DB, x_api_key: Annotated[str | None, Header()] = None) -> A
     return key
 
 
+SCOPE_LABELS = {"erp": "ERP 查詢", "cad_worker": "CAD Worker"}
+
+
+def api_key_with(scope: str):
+    """限定用途的 API 金鑰（erp / cad_worker）。"""
+
+    def dep(key: Annotated[ApiKey, Depends(api_key_user)]) -> ApiKey:
+        if scope not in (key.scopes or []):
+            raise HTTPException(403, f"這把 API 金鑰沒有「{SCOPE_LABELS[scope]}」用途")
+        return key
+
+    return dep
+
+
+CadWorkerKey = Annotated[ApiKey, Depends(api_key_with("cad_worker"))]
+ErpKey = Annotated[ApiKey, Depends(api_key_with("erp"))]
+
+
 @router.post("/api/documents/{doc_id}/bom/cad")
-def cad_bom(db: DB, key: Annotated[ApiKey, Depends(api_key_user)], doc_id: int, body: CadBomIn, commit: bool = True):
+def cad_bom(db: DB, key: CadWorkerKey, doc_id: int, body: CadBomIn, commit: bool = True):
     """Windows CAD Worker（SolidWorks Document Manager 等）讀出組立結構後呼叫，以 API 金鑰認證。
 
     寫入者記為建立金鑰的管理員，稽核紀錄的 source 是 cad。

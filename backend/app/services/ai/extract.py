@@ -146,11 +146,14 @@ def make_suggestions(
     db: Session, user: User | None, target_type: str, target, version: DocumentVersion | None, fields, data: dict, provider: str
 ) -> dict:
     """依擷取結果建立建議（只建立與現值不同的欄位），並回傳核對結果（圖號、版次）。"""
+    # 取代同一來源的舊建議：CAD Worker 的屬性建議與 AI 擷取的建議互不覆蓋
+    same_source = AiSuggestion.provider == "cad" if provider == "cad" else AiSuggestion.provider != "cad"
     db.execute(
         delete(AiSuggestion).where(
             AiSuggestion.target_type == target_type,
             AiSuggestion.target_id == target.id,
             AiSuggestion.status == SuggestionStatus.pending,
+            same_source,
         )
     )
     created, checks = [], []
@@ -179,8 +182,9 @@ def make_suggestions(
         db.add(s)
         created.append(s)
     db.flush()
-    audit.log(db, user, "ai_extract", target_type, target.id, suggestions=len(created), provider=provider)
-    return {"suggestions": [suggestion_out(s) for s in created], "checks": checks}
+    if provider != "cad":
+        audit.log(db, user, "ai_extract", target_type, target.id, suggestions=len(created), provider=provider)
+    return {"suggestions": [suggestion_out(s) for s in created], "checks": checks, "created": created}
 
 
 def extract(db: Session, user: User | None, target_type: str, target_id: int) -> dict:
@@ -195,6 +199,7 @@ def extract(db: Session, user: User | None, target_type: str, target_id: int) ->
 
         return {"manual": manual_payload(m, "extract", {"type": target_type, "id": target_id})}
     out = make_suggestions(db, user, target_type, target, version, fields, result.data or {}, result.provider)
+    out.pop("created")
     db.commit()
     return out
 
@@ -207,6 +212,7 @@ def from_manual(db: Session, user: User, target_type: str, target_id: int, data:
     if unknown:
         raise AiError(422, f"JSON 有不認得的欄位：{'、'.join(sorted(unknown))}")
     out = make_suggestions(db, user, target_type, target, version, fields, data, "manual")
+    out.pop("created")
     db.commit()
     return out
 

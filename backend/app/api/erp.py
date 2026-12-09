@@ -1,13 +1,13 @@
 """ERP 通用 API：API 金鑰管理（管理員），以及用 X-API-Key 查詢已發行 BOM 與料號資料（唯讀）。"""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.bom import api_key_user
+from app.api.bom import ErpKey
 from app.deps import DB, Admin
 from app.models import ApiKey
 from app.services import audit, bom
@@ -18,6 +18,7 @@ router = APIRouter(tags=["erp"])
 
 class ApiKeyIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    scopes: list[Literal["erp", "cad_worker"]] = Field(default_factory=lambda: ["erp"], min_length=1)
 
 
 def _key_out(k: ApiKey) -> dict:
@@ -26,6 +27,7 @@ def _key_out(k: ApiKey) -> dict:
         "name": k.name,
         "prefix": k.prefix,
         "is_active": k.is_active,
+        "scopes": k.scopes or [],
         "created_by": k.created_by.display_name if k.created_by else "",
         "created_at": k.created_at,
         "last_used_at": k.last_used_at,
@@ -41,8 +43,8 @@ def list_keys(db: DB, _: Admin):
 def create_key(db: DB, user: Admin, body: ApiKeyIn):
     from app.services import erp
 
-    row, key = erp.create_key(db, body.name.strip(), user)
-    audit.log(db, user, "api_key_create", "api_key", row.id, name=row.name, prefix=row.prefix)
+    row, key = erp.create_key(db, body.name.strip(), user, sorted(set(body.scopes)))
+    audit.log(db, user, "api_key_create", "api_key", row.id, name=row.name, prefix=row.prefix, scopes=row.scopes)
     db.commit()
     return {**_key_out(row), "key": key}
 
@@ -84,7 +86,7 @@ def _find_released(db, number: str):
 @router.get("/api/erp/bom/{number}")
 def erp_bom(
     db: DB,
-    key: Annotated[ApiKey, Depends(api_key_user)],
+    key: ErpKey,
     number: str,
     levels: Annotated[int, Query(ge=0, le=50)] = 1,
 ):
@@ -106,7 +108,7 @@ def erp_bom(
 
 
 @router.get("/api/erp/items/{number}")
-def erp_item(db: DB, key: Annotated[ApiKey, Depends(api_key_user)], number: str):
+def erp_item(db: DB, key: ErpKey, number: str):
     """料號基本資料：文件（圖號）或外購件。"""
     db.commit()
     doc = bom.find_document(db, number.strip())

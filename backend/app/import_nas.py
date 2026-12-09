@@ -34,6 +34,7 @@ from app.models import Document, DocType, DocumentVersion, FileObject, Project, 
 from app.services import versioning
 from app.services.versioning import Upload, VersioningError, revision_key, split_number
 from app.storage import spool_upload
+from app.services import cad
 from app.tasks import schedule_thumbnail
 
 TYPE_BY_EXT = {
@@ -174,6 +175,7 @@ def run(args: argparse.Namespace) -> int:
                         db.commit()
                         if v.file.preview_status == "pending":
                             schedule_thumbnail(v.file.id, v.filename)
+                        cad.schedule(db, v)  # SolidWorks／DWG 交給 CAD Worker
                         row["result"] = "imported_revision"
                         row["doc_number"] = target.full_number
                         counts["imported"] += 1
@@ -200,6 +202,7 @@ def run(args: argparse.Namespace) -> int:
                     v = doc.latest_version
                     if v.file.preview_status == "pending":
                         schedule_thumbnail(v.file.id, v.filename)
+                    cad.schedule(db, v)  # SolidWorks／DWG 交給 CAD Worker
                     row["result"] = "imported"
                     row["doc_number"] = doc.full_number
                     counts["imported"] += 1

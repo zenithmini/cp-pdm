@@ -197,7 +197,11 @@ def set_lines(db: Session, doc: Document, lines: list[dict], user: User, source:
         raise VersioningError(409, "文件不是「工作中」狀態，不能修改 BOM（已發行請先開新版次）")
     if doc.checkout and doc.checkout.user_id != user.id:
         raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，不能修改 BOM")
-    v = doc.latest_version
+    return replace_lines(db, doc, doc.latest_version, lines, user, source)
+
+
+def replace_lines(db: Session, doc: Document, v: DocumentVersion, lines: list[dict], user: User, source: str) -> DocumentVersion:
+    """整份取代指定版本的 BOM（不檢查文件狀態；CAD Worker 依原檔內容回寫時使用）。"""
     new_lines: list[BomLine] = []
     for i, ln in enumerate(lines):
         child_doc, child_part = _ref(db, ln.get("child_document_id"), ln.get("child_part_id"))

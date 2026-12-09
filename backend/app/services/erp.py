@@ -28,10 +28,10 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def create_key(db: Session, name: str, user: User) -> tuple[ApiKey, str]:
+def create_key(db: Session, name: str, user: User, scopes: list[str] | None = None) -> tuple[ApiKey, str]:
     prefix = secrets.token_hex(4)
     key = f"pdm_{prefix}_{secrets.token_urlsafe(24)}"
-    row = ApiKey(name=name, prefix=prefix, key_hash=hash_key(key), created_by=user)
+    row = ApiKey(name=name, prefix=prefix, key_hash=hash_key(key), created_by=user, scopes=scopes or ["erp"])
     db.add(row)
     db.flush()
     return row, key

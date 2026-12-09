@@ -232,7 +232,10 @@ def test_cad_worker_endpoint(client, admin):
     shell, cover, bearing, asm = setup_parts(client, admin)
     body = {"filename": "RSH320AA0000.SLDASM", "lines": [{"number": "RSH320AB0003", "quantity": 1}, {"number": "BRG-6204ZZ", "quantity": 2}]}
     assert client.post(f"/api/documents/{asm['id']}/bom/cad", json=body).status_code == 401
-    key = client.post("/api/api-keys", headers=admin, json={"name": "CAD Worker"}).json()["key"]
+    erp_key = client.post("/api/api-keys", headers=admin, json={"name": "ERP"}).json()["key"]
+    assert client.post(f"/api/documents/{asm['id']}/bom/cad", json=body, headers={"X-API-Key": erp_key}).status_code == 403
+    key = client.post("/api/api-keys", headers=admin, json={"name": "CAD Worker", "scopes": ["cad_worker"]}).json()["key"]
+    assert client.get("/api/erp/items/RSH320AB0003", headers={"X-API-Key": key}).status_code == 403  # 沒有 ERP 用途
     r = client.post(f"/api/documents/{asm['id']}/bom/cad", json=body, headers={"X-API-Key": key})
     assert r.status_code == 200, r.text
     tree = get_bom(client, admin, asm["id"])
