@@ -6,10 +6,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import auth, documents, parts, projects, users, vendors
+from app.api import audit, auth, changes, documents, groups, notifications, parts, projects, reviews, users, vendors, workflows
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Role, User
+from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowTemplate
 from app.security import hash_password
 from app.services.versioning import VersioningError
 
@@ -43,6 +43,22 @@ def init_db() -> None:
             )
             db.commit()
             log.warning("已建立初始管理員帳號 %s，請登入後立即修改密碼", s.admin_username)
+        if db.scalar(select(func.count()).select_from(WorkflowTemplate)) == 0:
+            # 預設流程：一關、群組「審核人員」（成員是初始管理員）、任一人核准；裝好就能送審
+            group = db.scalar(select(Group).where(Group.name == "審核人員"))
+            if not group:
+                admin = db.scalar(select(User).where(User.role == Role.admin).order_by(User.id))
+                group = Group(name="審核人員", description="預設流程的審核群組", members=[admin] if admin else [])
+                db.add(group)
+            db.add(
+                WorkflowTemplate(
+                    name="預設流程",
+                    description="沒有指定流程的專案使用這個範本",
+                    is_default=True,
+                    steps=[WorkflowStep(order=0, name="審核", group=group, mode=StepMode.any)],
+                )
+            )
+            db.commit()
 
 
 @asynccontextmanager
@@ -70,3 +86,9 @@ app.include_router(projects.router)
 app.include_router(documents.router)
 app.include_router(vendors.router)
 app.include_router(parts.router)
+app.include_router(groups.router)
+app.include_router(workflows.router)
+app.include_router(reviews.router)
+app.include_router(changes.router)
+app.include_router(notifications.router)
+app.include_router(audit.router)

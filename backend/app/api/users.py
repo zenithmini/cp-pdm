@@ -23,6 +23,7 @@ def create_user(db: DB, admin: Admin, body: UserCreate):
         username=body.username,
         display_name=body.display_name,
         password_hash=hash_password(body.password),
+        email=body.email,
         role=body.role,
     )
     db.add(user)

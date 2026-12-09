@@ -63,7 +63,7 @@ def test_release_revise_cycle(client, admin):
         ("01.2", True), ("01.1", False), ("00.3", True), ("00.2", False), ("00.1", False)
     ]
     actions = [h["action"] for h in client.get(f"/api/documents/{doc_id}/history", headers=admin).json()]
-    assert actions.count("release") == 2 and "revise" in actions
+    assert actions.count("direct_release") == 2 and "revise" in actions
 
 
 def test_release_rules(client, admin, make_user):

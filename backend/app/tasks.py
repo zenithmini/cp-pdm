@@ -21,3 +21,20 @@ def schedule_thumbnail(file_id: int, filename: str) -> None:
         generate_thumbnail(file_id, filename)
     else:
         thumbnail_task.delay(file_id, filename)
+
+
+@celery_app.task(name="pdm.email")
+def email_task(to: str, subject: str, body: str, link: str) -> None:
+    from app.services.notify import send_email
+
+    send_email(to, subject, body, link)
+
+
+def schedule_email(to: str, subject: str, body: str, link: str = "") -> None:
+    """在資料庫 commit 之後呼叫（由 services.notify 自動處理）。"""
+    if settings.task_mode == "inline":
+        from app.services.notify import send_email
+
+        send_email(to, subject, body, link)
+    else:
+        email_task.delay(to, subject, body, link)

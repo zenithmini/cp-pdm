@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import AuditLog, Category, CheckOut, Document, DocState, DocType, DocumentVersion, PartDocument, Project
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
-from app.services import audit, versioning
+from app.services import audit, versioning, workflow
 from app.services.versioning import Upload, VersioningError
 from app.storage import get_storage, spool_upload
 from app.tasks import schedule_thumbnail
@@ -45,6 +45,7 @@ def _load(db, doc_id: int) -> Document:
         .options(
             selectinload(Document.versions).selectinload(DocumentVersion.file),
             selectinload(Document.versions).selectinload(DocumentVersion.created_by),
+            selectinload(Document.versions).selectinload(DocumentVersion.ecn),
             selectinload(Document.checkout).selectinload(CheckOut.user),
             selectinload(Document.part_links).selectinload(PartDocument.part),
         )
@@ -193,9 +194,14 @@ def create_document(
     return DocumentOut.build(_load(db, doc.id))
 
 
+def _full(db, doc_id: int) -> DocumentOut:
+    doc = _load(db, doc_id)
+    return DocumentOut.build(doc, with_parts=True, review=workflow.active_review_for(db, doc))
+
+
 @router.get("/{doc_id}", response_model=DocumentOut)
 def get_document(db: DB, _: CurrentUser, doc_id: int):
-    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+    return _full(db, doc_id)
 
 
 @router.patch("/{doc_id}", response_model=DocumentOut)
@@ -269,11 +275,16 @@ def restore(db: DB, user: Editor, doc_id: int, version_id: int, body: RestoreIn 
 
 @router.post("/{doc_id}/release", response_model=DocumentOut)
 def release(db: DB, user: Admin, doc_id: int):
-    """發行（P2 由管理員直接發行；P3 改為走審核流程）。"""
-    versioning.release(db, _load(db, doc_id), user)
+    """管理員直接發行（略過審核），給匯入的舊圖使用；一般文件請走送審流程。"""
+    if not get_settings().allow_direct_release:
+        raise HTTPException(403, "系統設定不允許略過審核直接發行，請送審")
+    doc = _load(db, doc_id)
+    if doc.state != DocState.in_work:
+        raise HTTPException(409, "只有「工作中」的文件可以直接發行（審核中的文件請在審核單處理）")
+    versioning.release(db, doc, user, action="direct_release")
     db.commit()
     db.expire_all()
-    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+    return _full(db, doc_id)
 
 
 @router.post("/{doc_id}/revise", response_model=DocumentOut)
@@ -281,7 +292,7 @@ def revise(db: DB, user: Editor, doc_id: int, body: RestoreIn | None = None):
     versioning.revise(db, _load(db, doc_id), user, body.comment if body else "")
     db.commit()
     db.expire_all()
-    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+    return _full(db, doc_id)
 
 
 @router.post("/{doc_id}/obsolete", response_model=DocumentOut)
@@ -289,7 +300,7 @@ def obsolete(db: DB, user: Admin, doc_id: int):
     versioning.obsolete(db, _load(db, doc_id), user)
     db.commit()
     db.expire_all()
-    return DocumentOut.build(_load(db, doc_id), with_parts=True)
+    return _full(db, doc_id)
 
 
 def _stream(key: str, filename: str, content_type: str, inline: bool) -> StreamingResponse:

@@ -1,0 +1,154 @@
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import select
+
+from app.deps import DB, CurrentUser, Editor
+from app.models import ChangeNotice, ChangeRequest, ECNStatus, ECRStatus, Project, ReviewRequest
+from app.schemas import (
+    CommentIn,
+    DocRef,
+    ECNBrief,
+    ECNIn,
+    ECNItemOut,
+    ECNOut,
+    ECRBrief,
+    ECRIn,
+    ECROut,
+    ECRUpdate,
+    ProjectOut,
+    ReviewBrief,
+    ReviewOut,
+    VersionRef,
+)
+from app.services import changes, workflow
+from app.api.reviews import load_review, review_out
+
+router = APIRouter(prefix="/api/changes", tags=["changes"])
+
+
+def _ecr(db, ecr_id: int) -> ChangeRequest:
+    e = db.get(ChangeRequest, ecr_id)
+    if not e:
+        raise HTTPException(404, "找不到 ECR")
+    return e
+
+
+def _ecn(db, ecn_id: int) -> ChangeNotice:
+    n = db.get(ChangeNotice, ecn_id)
+    if not n:
+        raise HTTPException(404, "找不到 ECN")
+    return n
+
+
+def _ecr_out(db, e: ChangeRequest) -> ECROut:
+    reviews = db.scalars(select(ReviewRequest).where(ReviewRequest.ecr_id == e.id).order_by(ReviewRequest.id.desc())).all()
+    return ECROut(
+        **ECRBrief.build(e).model_dump(),
+        reason=e.reason,
+        description=e.description,
+        project=ProjectOut.model_validate(e.project) if e.project else None,
+        documents=[DocRef.build(d) for d in e.documents],
+        notices=[ECNBrief.build(n) for n in e.notices],
+        reviews=[ReviewBrief.build(r) for r in reviews],
+    )
+
+
+def _ecn_out(db, n: ChangeNotice) -> ECNOut:
+    reviews = db.scalars(select(ReviewRequest).where(ReviewRequest.ecn_id == n.id).order_by(ReviewRequest.id.desc())).all()
+    return ECNOut(
+        **ECNBrief.build(n).model_dump(),
+        description=n.description,
+        items=[
+            ECNItemOut(
+                document=DocRef.build(i.document),
+                from_revision=i.from_revision,
+                to_version=VersionRef.build(i.to_version) if i.to_version else None,
+                done=changes.item_done(i),
+            )
+            for i in n.items
+        ],
+        reviews=[ReviewBrief.build(r) for r in reviews],
+    )
+
+
+def _check_project(db, project_id):
+    if project_id is not None and not db.get(Project, project_id):
+        raise HTTPException(404, "找不到專案")
+
+
+# ---------------------------------------------------------------- ECR
+
+
+@router.get("/ecr", response_model=list[ECRBrief])
+def list_ecr(db: DB, _: CurrentUser, status: ECRStatus | None = None, q: str | None = None, limit: int = Query(200, le=500)):
+    stmt = select(ChangeRequest)
+    if status:
+        stmt = stmt.where(ChangeRequest.status == status)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(ChangeRequest.number.ilike(like) | ChangeRequest.title.ilike(like))
+    return [ECRBrief.build(e) for e in db.scalars(stmt.order_by(ChangeRequest.id.desc()).limit(limit))]
+
+
+@router.post("/ecr", response_model=ECROut, status_code=201)
+def create_ecr(db: DB, user: Editor, body: ECRIn):
+    _check_project(db, body.project_id)
+    e = changes.create_ecr(db, user, **body.model_dump())
+    db.commit()
+    return _ecr_out(db, e)
+
+
+@router.get("/ecr/{ecr_id}", response_model=ECROut)
+def get_ecr(db: DB, _: CurrentUser, ecr_id: int):
+    return _ecr_out(db, _ecr(db, ecr_id))
+
+
+@router.patch("/ecr/{ecr_id}", response_model=ECROut)
+def update_ecr(db: DB, user: Editor, ecr_id: int, body: ECRUpdate):
+    data = body.model_dump(exclude_unset=True)
+    _check_project(db, data.get("project_id"))
+    e = changes.update_ecr(db, _ecr(db, ecr_id), user, data)
+    db.commit()
+    return _ecr_out(db, e)
+
+
+@router.post("/ecr/{ecr_id}/submit", response_model=ReviewOut, status_code=201)
+def submit_ecr(db: DB, user: Editor, ecr_id: int, body: CommentIn | None = None):
+    req = workflow.submit_ecr(db, _ecr(db, ecr_id), user, body.comment if body else "")
+    db.commit()
+    return review_out(load_review(db, req.id), user)
+
+
+# ---------------------------------------------------------------- ECN
+
+
+@router.get("/ecn", response_model=list[ECNBrief])
+def list_ecn(db: DB, _: CurrentUser, status: ECNStatus | None = None, q: str | None = None, limit: int = Query(200, le=500)):
+    stmt = select(ChangeNotice)
+    if status:
+        stmt = stmt.where(ChangeNotice.status == status)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(ChangeNotice.number.ilike(like) | ChangeNotice.title.ilike(like))
+    return [ECNBrief.build(n) for n in db.scalars(stmt.order_by(ChangeNotice.id.desc()).limit(limit))]
+
+
+@router.post("/ecn", response_model=ECNOut, status_code=201)
+def create_ecn(db: DB, user: Editor, body: ECNIn):
+    ecr = _ecr(db, body.ecr_id) if body.ecr_id else None
+    n = changes.create_ecn(
+        db, user, title=body.title, description=body.description, ecr=ecr, document_ids=body.document_ids
+    )
+    db.commit()
+    return _ecn_out(db, n)
+
+
+@router.get("/ecn/{ecn_id}", response_model=ECNOut)
+def get_ecn(db: DB, _: CurrentUser, ecn_id: int):
+    return _ecn_out(db, _ecn(db, ecn_id))
+
+
+@router.post("/ecn/{ecn_id}/execute", response_model=ECNOut)
+def execute_ecn(db: DB, user: Editor, ecn_id: int):
+    n = changes.execute_ecn(db, _ecn(db, ecn_id), user)
+    db.commit()
+    return _ecn_out(db, n)

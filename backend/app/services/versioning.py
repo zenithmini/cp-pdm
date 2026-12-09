@@ -82,6 +82,8 @@ def _new_version(
         comment=comment,
         created_by=user,
         restored_from_id=restored_from.id if restored_from else None,
+        # 同一個版次的後續工作版本沿用開出這個版次的 ECN
+        ecn_id=same[-1].ecn_id if same else None,
     )
     db.add(v)
     db.flush()
@@ -328,6 +330,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
     doc.state = DocState.released
     db.flush()
     audit.log(db, user, action, "document", doc.id, number=doc.full_number, version=v.label, revision=v.revision)
+    from app.services import changes  # 避免循環匯入
+
+    changes.on_released(db, doc, user)
     return v
 
 
@@ -373,6 +378,8 @@ def obsolete(db: Session, doc: Document, user: User) -> None:
     """作廢：保留所有歷史，但不能再簽出或開新版次。"""
     if doc.state == DocState.obsolete:
         raise VersioningError(409, "文件已經作廢")
+    if doc.state == DocState.in_review:
+        raise VersioningError(409, "文件在審核中，請先撤回審核單")
     if doc.checkout:
         raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，請先簽入或取消簽出")
     doc.state = DocState.obsolete

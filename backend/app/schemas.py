@@ -2,7 +2,20 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import DocState, DocType, PartDocRole, PartStatus, Role
+from app.models import (
+    Decision,
+    DocState,
+    DocType,
+    ECNStatus,
+    ECRStatus,
+    PartDocRole,
+    PartStatus,
+    ReviewKind,
+    ReviewStatus,
+    Role,
+    StepMode,
+    StepStatus,
+)
 
 
 class ORM(BaseModel):
@@ -18,6 +31,7 @@ class UserOut(ORM):
     id: int
     username: str
     display_name: str
+    email: str
     role: Role
     is_active: bool
 
@@ -32,12 +46,14 @@ class UserCreate(BaseModel):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
     display_name: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=8)
+    email: str = Field(default="", max_length=200)
     role: Role = Role.engineer
 
 
 class UserUpdate(BaseModel):
     display_name: str | None = None
     password: str | None = Field(default=None, min_length=8)
+    email: str | None = Field(default=None, max_length=200)
     role: Role | None = None
     is_active: bool | None = None
 
@@ -46,6 +62,7 @@ class ProjectIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
+    workflow_template_id: int | None = None  # 只有管理員可以設定；沒送就不變更
 
 
 class ProjectOut(ORM):
@@ -53,6 +70,7 @@ class ProjectOut(ORM):
     code: str
     name: str
     description: str
+    workflow_template_id: int | None
 
 
 class CategoryIn(BaseModel):
@@ -82,6 +100,7 @@ class VersionOut(ORM):
     restored_from_id: int | None
     released_at: datetime | None
     released_by: UserBrief | None
+    ecn: "ECNRef | None" = None
     created_by: UserBrief
     created_at: datetime
 
@@ -103,6 +122,7 @@ class VersionOut(ORM):
             restored_from_id=v.restored_from_id,
             released_at=v.released_at,
             released_by=UserBrief.model_validate(v.released_by) if v.released_by else None,
+            ecn=ECNRef(id=v.ecn.id, number=v.ecn.number) if v.ecn else None,
             created_by=UserBrief.model_validate(v.created_by),
             created_at=v.created_at,
         )
@@ -134,9 +154,10 @@ class DocumentOut(BaseModel):
     latest_released_version: VersionOut | None
     checkout: CheckOutOut | None
     parts: list["PartBrief"] = []
+    active_review: "ReviewBrief | None" = None
 
     @classmethod
-    def build(cls, d, with_parts: bool = False) -> "DocumentOut":
+    def build(cls, d, with_parts: bool = False, review=None) -> "DocumentOut":
         return cls(
             id=d.id,
             doc_number=d.full_number,
@@ -157,6 +178,7 @@ class DocumentOut(BaseModel):
             latest_released_version=VersionOut.build(d.latest_released_version) if d.latest_released_version else None,
             checkout=CheckOutOut.model_validate(d.checkout) if d.checkout else None,
             parts=[PartBrief.model_validate(link.part) for link in d.part_links] if with_parts else [],
+            active_review=ReviewBrief.build(review) if review else None,
         )
 
 
@@ -190,6 +212,11 @@ class AuditOut(ORM):
     detail: dict
     user: UserBrief | None
     created_at: datetime
+
+
+class AuditPage(BaseModel):
+    total: int
+    items: list[AuditOut]
 
 
 # ---------------------------------------------------------------- P2：外購件
@@ -340,4 +367,289 @@ class LinkDocumentIn(BaseModel):
     role: PartDocRole = PartDocRole.other
 
 
+# ---------------------------------------------------------------- P3：發行流程
+
+
+class ECNRef(BaseModel):
+    id: int
+    number: str
+
+
+class GroupBrief(ORM):
+    id: int
+    name: str
+
+
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = ""
+    member_ids: list[int] = []
+
+
+class GroupOut(ORM):
+    id: int
+    name: str
+    description: str
+    members: list[UserBrief]
+
+
+class WorkflowStepIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    group_id: int
+    mode: StepMode = StepMode.any
+
+
+class WorkflowStepOut(ORM):
+    id: int
+    order: int
+    name: str
+    group: GroupBrief
+    mode: StepMode
+
+
+class WorkflowTemplateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = ""
+    is_default: bool = False
+    steps: list[WorkflowStepIn] = Field(min_length=1)
+
+
+class WorkflowTemplateOut(ORM):
+    id: int
+    name: str
+    description: str
+    is_default: bool
+    steps: list[WorkflowStepOut]
+    projects: list[str] = []  # 指定使用這個範本的專案代號
+
+
+class DocRef(BaseModel):
+    id: int
+    doc_number: str  # 完整編號
+    title: str
+    doc_type: DocType
+    state: DocState
+    revision: str
+
+    @classmethod
+    def build(cls, d) -> "DocRef":
+        return cls(
+            id=d.id, doc_number=d.full_number, title=d.title, doc_type=d.doc_type, state=d.state, revision=d.revision
+        )
+
+
+class VersionRef(BaseModel):
+    id: int
+    label: str
+    revision: str
+    full_number: str
+    filename: str
+    released_at: datetime | None
+
+    @classmethod
+    def build(cls, v) -> "VersionRef":
+        return cls(
+            id=v.id,
+            label=v.label,
+            revision=v.revision,
+            full_number=v.full_number,
+            filename=v.filename,
+            released_at=v.released_at,
+        )
+
+
+class ReviewSubmitIn(BaseModel):
+    document_ids: list[int] = Field(min_length=1)
+    title: str = Field(default="", max_length=255)
+    comment: str = ""
+
+
+class DecisionIn(BaseModel):
+    decision: Decision
+    comment: str = ""
+
+
+class CommentIn(BaseModel):
+    comment: str = ""
+
+
+class ReviewDecisionOut(ORM):
+    id: int
+    user: UserBrief
+    decision: Decision
+    comment: str
+    decided_at: datetime
+
+
+class ReviewStepOut(BaseModel):
+    id: int
+    order: int
+    name: str
+    group: GroupBrief
+    mode: StepMode
+    status: StepStatus
+    approvers: list[UserBrief]
+    decisions: list[ReviewDecisionOut]
+
+
+class ReviewItemOut(BaseModel):
+    document: DocRef
+    version: VersionRef
+
+
+class ReviewBrief(BaseModel):
+    id: int
+    number: str
+    kind: ReviewKind
+    title: str
+    status: ReviewStatus
+    template_name: str
+    current_step_name: str | None
+    submitted_by: UserBrief
+    created_at: datetime
+    closed_at: datetime | None
+
+    @classmethod
+    def build(cls, r) -> "ReviewBrief":
+        step = r.active_step
+        return cls(
+            id=r.id,
+            number=r.number,
+            kind=r.kind,
+            title=r.title,
+            status=r.status,
+            template_name=r.template_name,
+            current_step_name=step.name if step else None,
+            submitted_by=UserBrief.model_validate(r.submitted_by),
+            created_at=r.created_at,
+            closed_at=r.closed_at,
+        )
+
+
+class ReviewOut(ReviewBrief):
+    comment: str
+    steps: list[ReviewStepOut]
+    items: list[ReviewItemOut]
+    ecr: "ECRBrief | None"
+    ecn: ECNRef | None
+    can_decide: bool
+    can_cancel: bool
+
+
+class ReviewPage(BaseModel):
+    total: int
+    items: list[ReviewBrief]
+
+
+class ECRIn(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    reason: str = ""
+    description: str = ""
+    priority: str = "normal"
+    project_id: int | None = None
+    document_ids: list[int] = []
+
+
+class ECRUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    reason: str | None = None
+    description: str | None = None
+    priority: str | None = None
+    project_id: int | None = None
+    document_ids: list[int] | None = None
+
+
+class ECRBrief(BaseModel):
+    id: int
+    number: str
+    title: str
+    status: ECRStatus
+    priority: str
+    raised_by: UserBrief
+    created_at: datetime
+
+    @classmethod
+    def build(cls, e) -> "ECRBrief":
+        return cls(
+            id=e.id,
+            number=e.number,
+            title=e.title,
+            status=e.status,
+            priority=e.priority,
+            raised_by=UserBrief.model_validate(e.raised_by),
+            created_at=e.created_at,
+        )
+
+
+class ECNBrief(BaseModel):
+    id: int
+    number: str
+    title: str
+    status: ECNStatus
+    executed_at: datetime | None
+    ecr: ECNRef | None
+    created_by: UserBrief
+    created_at: datetime
+    closed_at: datetime | None
+
+    @classmethod
+    def build(cls, n) -> "ECNBrief":
+        return cls(
+            id=n.id,
+            number=n.number,
+            title=n.title,
+            status=n.status,
+            executed_at=n.executed_at,
+            ecr=ECNRef(id=n.ecr.id, number=n.ecr.number) if n.ecr else None,
+            created_by=UserBrief.model_validate(n.created_by),
+            created_at=n.created_at,
+            closed_at=n.closed_at,
+        )
+
+
+class ECROut(ECRBrief):
+    reason: str
+    description: str
+    project: ProjectOut | None
+    documents: list[DocRef]
+    notices: list[ECNBrief]
+    reviews: list[ReviewBrief]
+
+
+class ECNIn(BaseModel):
+    title: str = Field(default="", max_length=255)
+    description: str = ""
+    ecr_id: int | None = None
+    document_ids: list[int] = []
+
+
+class ECNItemOut(BaseModel):
+    document: DocRef
+    from_revision: str
+    to_version: VersionRef | None
+    done: bool
+
+
+class ECNOut(ECNBrief):
+    description: str
+    items: list[ECNItemOut]
+    reviews: list[ReviewBrief]
+
+
+class NotificationOut(ORM):
+    id: int
+    title: str
+    body: str
+    link: str
+    read_at: datetime | None
+    created_at: datetime
+
+
+class NotificationPage(BaseModel):
+    unread: int
+    items: list[NotificationOut]
+
+
+VersionOut.model_rebuild()
 DocumentOut.model_rebuild()
+ReviewOut.model_rebuild()
