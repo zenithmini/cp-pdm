@@ -14,5 +14,6 @@ alembic==1.14.0
 openpyxl==3.1.5
 anthropic==2.18.0
 httpx==0.28.1
+ldap3==2.9.1
 python-docx==1.2.0
 numpy==2.5.5

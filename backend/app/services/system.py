@@ -157,6 +157,26 @@ def check_ai(db: Session) -> dict:
     return _item("ai", "AI 輔助", "ok", "使用中：" + "、".join(labels))
 
 
+def check_ldap(db: Session, now: datetime | None = None) -> dict:
+    from app.services import ldap_auth
+
+    if not ldap_auth.enabled():
+        return _item("ldap", "AD 登入", "ok", "未啟用（只用 PDM 本機帳號）")
+    try:
+        ldap_auth.service_connection().unbind()
+    except ldap_auth.LdapUnavailable as e:
+        return _item("ldap", "AD 登入", "error", f"{e}", "確認 AD 主機、憑證與服務帳號；AD 故障時本機帳號仍可登入")
+    st = ldap_auth.sync_status(db)
+    now = now or utcnow()
+    last_ok = _parse_time(st.get("last_success_at"))
+    detail = {k: st.get(k) for k in ("last_run_at", "last_success_at", "ok", "created", "updated", "disabled", "error", "errors")}
+    if st and not st.get("ok"):
+        return _item("ldap", "AD 登入", "warn", f"服務帳號正常，但最近一次同步失敗：{st.get('error')}", "按「立即同步」重試", detail=detail)
+    if not last_ok or now - last_ok > timedelta(hours=ldap_auth.SYNC_MAX_AGE_HOURS):
+        return _item("ldap", "AD 登入", "warn", "服務帳號正常，但超過一天沒有同步人員", "按「立即同步」；每日同步需要背景 Worker（-B）", detail=detail)
+    return _item("ldap", "AD 登入", "ok", f"服務帳號正常；最近同步 {last_ok.astimezone().strftime('%Y-%m-%d %H:%M')}", detail=detail)
+
+
 def check_security() -> dict:
     s = get_settings()
     if s.env.lower() != "production":
@@ -174,6 +194,7 @@ def status(db: Session) -> dict:
         check_backup(db),
         check_cad(db),
         check_ai(db),
+        check_ldap(db),
         check_security(),
     ]
     items = [i for i in items if i]

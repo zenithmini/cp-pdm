@@ -5,7 +5,7 @@ from app.deps import DB, Admin, CurrentUser
 from app.models import Role, User
 from app.schemas import UserCreate, UserOut, UserUpdate
 from app.security import hash_password
-from app.services import audit
+from app.services import audit, ldap_auth
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -39,6 +39,12 @@ def update_user(db: DB, admin: Admin, user_id: int, body: UserUpdate):
     if not user:
         raise HTTPException(404, "找不到使用者")
     data = body.model_dump(exclude_unset=True)
+    if user.auth_source == "ldap":
+        locked = sorted(set(data) & {"display_name", "password", "email", "role"})
+        if locked:
+            raise HTTPException(409, "AD 帳號的姓名、Email、角色與密碼由 AD 管理，請在 AD 修改（角色依 PDM 群組決定）")
+        if "is_active" in data:
+            user.admin_disabled = not data["is_active"]
     if user.id == admin.id and (data.get("is_active") is False or data.get("role", Role.admin) != Role.admin):
         raise HTTPException(400, "不能停用自己或移除自己的管理員權限")
     if "password" in data:
@@ -46,5 +52,37 @@ def update_user(db: DB, admin: Admin, user_id: int, body: UserUpdate):
     for k, v in data.items():
         setattr(user, k, v)
     audit.log(db, admin, "update", "user", user.id, fields=sorted(body.model_dump(exclude_unset=True)))
+    db.commit()
+    return user
+
+
+@router.post("/{user_id}/use-ldap", response_model=UserOut)
+def use_ldap(db: DB, admin: Admin, user_id: int):
+    """把本機帳號改成用 AD 登入（帳號名稱要跟 AD 的登入名稱相同）。"""
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "找不到使用者")
+    if not ldap_auth.enabled():
+        raise HTTPException(409, "尚未啟用 AD 登入")
+    if user.auth_source == "ldap":
+        raise HTTPException(409, "已經是 AD 帳號")
+    if user.id == admin.id:
+        raise HTTPException(409, "不能轉換自己的帳號：請保留至少一個本機管理員，AD 故障時才能登入處理")
+    try:
+        conn = ldap_auth.service_connection()
+        try:
+            lu = ldap_auth.find_user(conn, user.username)
+        finally:
+            conn.unbind()
+    except ldap_auth.LdapUnavailable as e:
+        raise HTTPException(503, f"無法連線到 AD：{e}") from e
+    if not lu:
+        raise HTTPException(404, f"AD 找不到登入名稱為 {user.username} 的帳號")
+    if ldap_auth.role_for(lu.groups) is None:
+        raise HTTPException(409, f"{user.username} 不在任何 PDM 角色群組，請先請 IT 加入群組")
+    user.auth_source = "ldap"
+    user.password_hash = ldap_auth.LDAP_PASSWORD_HASH
+    audit.log(db, admin, "use_ldap", "user", user.id, username=user.username, dn=lu.dn)
+    ldap_auth.upsert_user(db, lu, admin)
     db.commit()
     return user

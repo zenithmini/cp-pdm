@@ -34,6 +34,8 @@ class UserOut(ORM):
     email: str
     role: Role
     is_active: bool
+    auth_source: str = "local"  # local／ldap
+    synced_at: datetime | None = None
 
 
 class UserBrief(ORM):
@@ -391,6 +393,7 @@ class GroupIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = ""
     member_ids: list[int] = []
+    ldap_group: str | None = Field(default=None, max_length=500)  # 對應的 AD 群組 DN；有設定時成員由 AD 同步
 
 
 class GroupOut(ORM):
@@ -398,6 +401,7 @@ class GroupOut(ORM):
     name: str
     description: str
     members: list[UserBrief]
+    ldap_group: str | None = None
 
 
 class StepCondition(BaseModel):

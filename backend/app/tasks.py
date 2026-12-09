@@ -8,6 +8,29 @@ from app.services.previews import generate_thumbnail
 settings = get_settings()
 celery_app = Celery("pdm", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.task_acks_late = True
+celery_app.conf.timezone = settings.timezone
+if settings.ldap_enabled:
+    from celery.schedules import crontab
+
+    # worker 以 -B 啟動時，每天同步一次 AD 人員與群組
+    celery_app.conf.beat_schedule = {
+        "ldap-sync": {"task": "pdm.ldap_sync", "schedule": crontab(hour=settings.ldap_sync_hour, minute=7)},
+    }
+
+
+@celery_app.task(name="pdm.ldap_sync")
+def ldap_sync_task() -> dict:
+    from app.db import SessionLocal
+    from app.services import ldap_auth
+
+    with SessionLocal() as db:
+        try:
+            stats = ldap_auth.sync_all(db)
+        except ldap_auth.LdapUnavailable as e:
+            db.commit()  # 保存失敗紀錄
+            return {"ok": False, "error": str(e)}
+        db.commit()
+        return {"ok": True, **stats}
 
 
 @celery_app.task(name="pdm.thumbnail")

@@ -70,6 +70,24 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     app_base_url: str = "http://localhost:3000"  # 信件裡的連結
 
+    # AD／LDAP 登入（P9）：同仁用公司網域帳號登入；本機帳號（初始管理員等）照常可用
+    ldap_enabled: bool = False
+    ldap_url: str = ""  # ldaps://dc01.company.local；多台 DC 用逗號分隔，依序嘗試
+    ldap_start_tls: bool = False  # 用 ldap:// 時改走 StartTLS 加密
+    ldap_ca_file: str = ""  # 驗證 DC 憑證用的公司根憑證（PEM）；空的用系統信任清單
+    ldap_bind_dn: str = ""  # 唯讀服務帳號，例 CN=svc-pdm,OU=Service,DC=company,DC=local
+    ldap_bind_password: str = ""
+    ldap_base_dn: str = ""  # 例 DC=company,DC=local
+    ldap_user_filter: str = "(&(objectClass=user)(sAMAccountName={username}))"
+    # 角色群組（AD 群組的 DN）；三個都不在的人不能登入
+    ldap_admin_group: str = ""
+    ldap_engineer_group: str = ""
+    ldap_viewer_group: str = ""
+    ldap_nested_groups: bool = True  # 群組裡的群組也算
+    ldap_sync_hour: int = 3  # 每天幾點同步人員與群組（需要背景 Worker）
+    ldap_domain_hint: str = ""  # 登入頁顯示，例 COMPANY
+    ldap_timeout: int = 5
+
     # BOM：從 STEP 零件名稱、Excel 料號欄擷取料號（第一個群組）。「RSH320AB0003 主殼」→ RSH320AB0003
     bom_number_regex: str = r"^([A-Za-z0-9][A-Za-z0-9._-]*)"
 
@@ -117,4 +135,12 @@ def production_problems(s: Settings) -> list[str]:
             problems.append(f"PDM_{name.upper()} 仍是範例值（含 change-me），請改成自己的設定")
     if s.storage_backend == "s3" and s.s3_secret_key in ("pdm-secret", "minioadmin"):
         problems.append("PDM_S3_SECRET_KEY（MINIO_ROOT_PASSWORD）不能用預設值")
+    if s.ldap_enabled:
+        urls = [u.strip().lower() for u in s.ldap_url.split(",") if u.strip()]
+        if not urls or not s.ldap_base_dn:
+            problems.append("啟用 AD 登入時必須設定 PDM_LDAP_URL 與 PDM_LDAP_BASE_DN")
+        elif any(not u.startswith("ldaps://") for u in urls) and not s.ldap_start_tls:
+            problems.append("AD 登入會傳送密碼，請用 ldaps:// 或設定 PDM_LDAP_START_TLS=true")
+        if not (s.ldap_admin_group or s.ldap_engineer_group or s.ldap_viewer_group):
+            problems.append("啟用 AD 登入時至少要設定一個角色群組（PDM_LDAP_ADMIN_GROUP／ENGINEER_GROUP／VIEWER_GROUP）")
     return problems

@@ -34,6 +34,39 @@ def test_email(db: DB, user: Admin):
     return {"sent_to": user.email}
 
 
+@router.post("/api/system/ldap-sync")
+def ldap_sync(db: DB, user: Admin):
+    """立即同步 AD 人員與群組。"""
+    from app.services import ldap_auth
+
+    if not ldap_auth.enabled():
+        raise HTTPException(409, "尚未啟用 AD 登入")
+    try:
+        stats = ldap_auth.sync_all(db, user)
+    except ldap_auth.LdapUnavailable as e:
+        db.commit()
+        raise HTTPException(503, f"同步失敗：{e}") from e
+    db.commit()
+    return stats
+
+
+class LdapTestIn(BaseModel):
+    username: str = ""
+
+
+@router.post("/api/system/test-ldap")
+def test_ldap(db: DB, _: Admin, body: LdapTestIn):
+    """設定 AD 時排查：服務帳號、找不找得到人、所屬群組與會拿到的角色。"""
+    from app.services import ldap_auth
+
+    if not ldap_auth.enabled():
+        raise HTTPException(409, "尚未啟用 AD 登入（PDM_LDAP_ENABLED）")
+    try:
+        return ldap_auth.diagnose(body.username.strip())
+    except ldap_auth.LdapUnavailable as e:
+        return {"service_bind": False, "found": False, "error": str(e)}
+
+
 class BackupReport(BaseModel):
     ok: bool
     error: str = ""
