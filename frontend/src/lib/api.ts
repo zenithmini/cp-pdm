@@ -223,6 +223,7 @@ export const ENTITY_TYPES: Record<string, string> = {
   category: "分類",
   group: "群組",
   workflow: "審核流程",
+  delegation: "代理人",
   part: "外購件",
   part_class: "外購件分類",
   vendor: "供應商",
@@ -395,8 +396,32 @@ export interface WorkflowTemplate {
   name: string;
   description: string;
   is_default: boolean;
-  steps: { id: number; order: number; name: string; group: { id: number; name: string }; mode: StepMode }[];
+  steps: WorkflowStep[];
   projects: string[];
+}
+/** 關卡套用條件：每一項空的代表不限 */
+export interface StepCondition {
+  kinds: ReviewKind[];
+  doc_types: DocType[];
+  project_ids: number[];
+}
+export interface WorkflowStep {
+  id: number;
+  order: number;
+  name: string;
+  groups: { group: { id: number; name: string }; mode: StepMode }[];
+  condition: StepCondition;
+}
+export interface Delegation {
+  id: number;
+  user: UserBrief;
+  delegate: UserBrief;
+  starts_on: string;
+  ends_on: string;
+  note: string;
+  created_by: UserBrief;
+  created_at: string;
+  active: boolean;
 }
 export interface DocRef {
   id: number;
@@ -425,16 +450,25 @@ export interface ReviewBrief {
   submitted_by: UserBrief;
   created_at: string;
   closed_at: string | null;
+  /** 待辦：我代理簽核的人 */
+  acting_for?: UserBrief[];
 }
 export interface ReviewStep {
   id: number;
   order: number;
   name: string;
-  group: { id: number; name: string };
-  mode: StepMode;
+  groups: { group: { id: number; name: string }; mode: StepMode; done: boolean }[];
   status: StepStatus;
   approvers: UserBrief[];
-  decisions: { id: number; user: UserBrief; decision: "approve" | "reject"; comment: string; decided_at: string }[];
+  decisions: {
+    id: number;
+    user: UserBrief;
+    on_behalf_of: UserBrief | null;
+    decision: "approve" | "reject";
+    comment: string;
+    decided_at: string;
+  }[];
+  delegations: { user: UserBrief; delegate: UserBrief; ends_on: string }[];
 }
 export interface Review extends ReviewBrief {
   comment: string;
@@ -443,6 +477,8 @@ export interface Review extends ReviewBrief {
   ecr: ECRBrief | null;
   ecn: { id: number; number: string } | null;
   can_decide: boolean;
+  /** 可以用誰的身分簽（自己排第一） */
+  acting_options: UserBrief[];
   can_cancel: boolean;
 }
 export interface ECRBrief {

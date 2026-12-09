@@ -46,7 +46,7 @@ function ReviewList() {
   }, [load]);
 
   return (
-    <Card title={tab === "inbox" ? "我的待辦" : "審核單"}>
+    <Card title={tab === "inbox" ? "我的待辦" : "審核單"} extra={<Link href="/delegations">代理人設定</Link>}>
       <Space wrap style={{ marginBottom: 16 }}>
         <Segmented
           value={tab}
@@ -108,7 +108,20 @@ function ReviewList() {
             ),
           },
           { title: "類別", dataIndex: "kind", width: 100, render: (k: keyof typeof REVIEW_KINDS) => REVIEW_KINDS[k] },
-          { title: "標題", dataIndex: "title" },
+          {
+            title: "標題",
+            dataIndex: "title",
+            render: (v, r) => (
+              <>
+                {v}
+                {r.acting_for?.length ? (
+                  <Tag color="purple" style={{ marginLeft: 8 }}>
+                    代理 {r.acting_for.map((u) => u.display_name).join("、")}
+                  </Tag>
+                ) : null}
+              </>
+            ),
+          },
           {
             title: "狀態",
             width: 180,

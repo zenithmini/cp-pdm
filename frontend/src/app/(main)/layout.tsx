@@ -22,6 +22,7 @@ import {
   ShopOutlined,
   TagsOutlined,
   TeamOutlined,
+  UserSwitchOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -90,6 +91,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "users",
     "reviews",
     "changes",
+    "delegations",
     "groups",
     "workflows",
     "audit",
@@ -136,6 +138,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         },
         { key: "reviews", icon: <CheckSquareOutlined />, label: <Link href="/reviews">審核單</Link> },
         { key: "changes", icon: <DiffOutlined />, label: <Link href="/changes">變更管理 ECR/ECN</Link> },
+        { key: "delegations", icon: <UserSwitchOutlined />, label: <Link href="/delegations">代理人設定</Link> },
       ],
     },
     {
