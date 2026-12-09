@@ -1,4 +1,4 @@
-# PDM P1 部署：docker compose --env-file .env up -d --build
+# PDM 部署：docker compose --env-file .env up -d --build
 # 服務：PostgreSQL（含 pgvector，供日後 AI 搜尋）、MinIO、Redis、後端 API、背景 Worker、前端
 
 x-backend-env: &backend-env
@@ -13,6 +13,19 @@ x-backend-env: &backend-env
   PDM_S3_BUCKET: pdm-files
   PDM_TASK_MODE: celery
   PDM_REDIS_URL: redis://redis:6379/0
+  # 文件編號與版次（版次是圖號末兩碼：RSH320AB0003 = 03 版）
+  PDM_DOC_NUMBER_PATTERN: ${PDM_DOC_NUMBER_PATTERN:-}
+  PDM_REVISION_SCHEME: ${PDM_REVISION_SCHEME:-numeric}
+  PDM_REVISION_START: ${PDM_REVISION_START:-00}
+  PDM_REQUIRE_ECN_FOR_REVISE: ${PDM_REQUIRE_ECN_FOR_REVISE:-false}
+  # Email 通知（沒填 SMTP 主機就只在系統內通知）
+  PDM_SMTP_HOST: ${PDM_SMTP_HOST:-}
+  PDM_SMTP_PORT: ${PDM_SMTP_PORT:-587}
+  PDM_SMTP_USER: ${PDM_SMTP_USER:-}
+  PDM_SMTP_PASSWORD: ${PDM_SMTP_PASSWORD:-}
+  PDM_SMTP_FROM: ${PDM_SMTP_FROM:-}
+  PDM_SMTP_STARTTLS: ${PDM_SMTP_STARTTLS:-true}
+  PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-http://localhost:3000}
 
 services:
   postgres:
