@@ -11,6 +11,7 @@ import {
   EyeOutlined,
   LockOutlined,
   RollbackOutlined,
+  SendOutlined,
   UnlockOutlined,
 } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Typography } from "antd";
@@ -21,6 +22,7 @@ import { useCallback, useEffect, useState } from "react";
 import CheckinModal from "@/components/CheckinModal";
 import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
+import SubmitReviewModal from "@/components/SubmitReviewModal";
 import {
   ACTIONS,
   api,
@@ -28,6 +30,7 @@ import {
   DOC_TYPES,
   fileUrl,
   formatSize,
+  versionText,
   type AuditEntry,
   type Category,
   type Doc,
@@ -49,6 +52,7 @@ export default function DocumentPage() {
   const [tab, setTab] = useState("preview");
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [busy, setBusy] = useState(false);
@@ -104,7 +108,7 @@ export default function DocumentPage() {
           <Space>
             <span>{doc.doc_number}</span>
             <span>{doc.title}</span>
-            <Tag>{latest.label}</Tag>
+            <Tag>{versionText(latest)}</Tag>
             <Tag color={DOC_STATES[doc.state].color}>{DOC_STATES[doc.state].label}</Tag>
           </Space>
         }
@@ -137,21 +141,24 @@ export default function DocumentPage() {
                 編輯資料
               </Button>
             )}
+            {canEdit(user) && doc.state === "in_work" && !doc.checkout && (
+              <Button type="primary" icon={<SendOutlined />} onClick={() => setSubmitOpen(true)}>
+                送審
+              </Button>
+            )}
             {isAdmin && doc.state === "in_work" && !doc.checkout && (
               <Popconfirm
-                title={`發行 ${latest.label} 為正式 ${latest.revision} 版？`}
-                description="發行後唯讀，要修改必須開新版次"
+                title={`略過審核，直接發行為 ${latest.revision} 版？`}
+                description="供匯入的舊圖使用；一般文件請走送審流程。會記錄在稽核紀錄。"
                 onConfirm={() => act("release", `已發行 ${latest.revision} 版`)}
               >
-                <Button type="primary" icon={<CheckCircleOutlined />}>
-                  發行
-                </Button>
+                <Button icon={<CheckCircleOutlined />}>直接發行</Button>
               </Popconfirm>
             )}
             {canEdit(user) && doc.state === "released" && (
               <Popconfirm
                 title="開新版次？"
-                description={`會以 ${released?.revision} 版內容建立新版次，狀態回到工作中`}
+                description={`會以 ${released?.revision} 版內容建立下一個版次，狀態回到工作中。需要留下變更紀錄時，請改用 ECR／ECN。`}
                 onConfirm={() => act("revise", "已開新版次")}
               >
                 <Button icon={<BranchesOutlined />}>開新版次</Button>
@@ -159,7 +166,7 @@ export default function DocumentPage() {
             )}
             {released && released.id !== latest.id && (
               <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, released.id, "download")}>
-                下載發行版（{released.revision}）
+                下載發行版（{released.revision} 版）
               </Button>
             )}
             <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, latest.id, "download")}>
@@ -175,6 +182,19 @@ export default function DocumentPage() {
           </Space>
         }
       >
+        {doc.active_review && (
+          <Alert
+            style={{ marginBottom: 16 }}
+            type="info"
+            showIcon
+            message={
+              <span>
+                審核中：<Link href={`/reviews/${doc.active_review.id}`}>{doc.active_review.number}</Link>
+                ，目前在「{doc.active_review.current_step_name}」關卡（{doc.active_review.submitted_by.display_name} 送審）。審核期間文件鎖定。
+              </span>
+            }
+          />
+        )}
         {doc.checkout && (
           <Alert
             style={{ marginBottom: 16 }}
@@ -193,7 +213,9 @@ export default function DocumentPage() {
             {doc.created_by.display_name}・{fmt(doc.created_at)}
           </Descriptions.Item>
           <Descriptions.Item label="最新發行版">
-            {released ? `${released.revision}（${released.label}）・${released.released_by?.display_name ?? ""} ${fmt(released.released_at!)}` : "尚未發行"}
+            {released
+              ? `${released.full_number}（${released.revision} 版）・${released.released_by?.display_name ?? ""} ${fmt(released.released_at!)}`
+              : "尚未發行"}
           </Descriptions.Item>
           {doc.parts.length > 0 && (
             <Descriptions.Item label="使用的外購件" span={2}>
@@ -228,7 +250,7 @@ export default function DocumentPage() {
           items={[
             {
               key: "preview",
-              label: `預覽（${preview.label}）`,
+              label: `預覽（${versionText(preview)}）`,
               children: <FileViewer key={preview.id} docId={doc.id} version={preview} />,
             },
             {
@@ -244,11 +266,16 @@ export default function DocumentPage() {
                     {
                       title: "版本",
                       dataIndex: "label",
-                      width: 150,
-                      render: (v, r) => (
-                        <Space size={4}>
-                          {r.id === latest.id ? <Tag color="blue">{v} 最新</Tag> : v}
+                      width: 230,
+                      render: (_, r) => (
+                        <Space size={4} wrap>
+                          {r.id === latest.id ? <Tag color="blue">{versionText(r)}・最新</Tag> : versionText(r)}
                           {r.released_at && <Tag color="green">發行</Tag>}
+                          {r.ecn && (
+                            <Link href={`/changes/ecn/${r.ecn.id}`}>
+                              <Tag color="purple">{r.ecn.number}</Tag>
+                            </Link>
+                          )}
                         </Space>
                       ),
                     },
@@ -287,7 +314,7 @@ export default function DocumentPage() {
                           </Button>
                           {editable && !lockedByOther && r.id !== latest.id && (
                             <Popconfirm
-                              title={`以 ${r.label} 的內容建立新版本？`}
+                              title={`以 ${versionText(r)} 的內容建立新的工作版本？`}
                               description="不會刪除任何歷史版本"
                               onConfirm={() => act(`versions/${r.id}/restore`, `已還原 ${r.label}`)}
                             >
@@ -305,7 +332,7 @@ export default function DocumentPage() {
             },
             {
               key: "history",
-              label: "稽核紀錄",
+              label: "操作紀錄",
               children: (
                 <Table<AuditEntry>
                   rowKey="id"
@@ -334,6 +361,11 @@ export default function DocumentPage() {
         />
       </Card>
 
+      <SubmitReviewModal
+        open={submitOpen}
+        onClose={() => setSubmitOpen(false)}
+        docs={[{ id: doc.id, doc_number: doc.doc_number, title: doc.title, doc_type: doc.doc_type, version: versionText(latest) }]}
+      />
       <CheckinModal
         doc={doc}
         open={checkinOpen}

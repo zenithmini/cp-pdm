@@ -74,8 +74,12 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
             <p style={{ color: "#888" }}>支援 SolidWorks、Inventor、DWG、STEP、STL、glTF、PDF、Office、圖片等</p>
           </Upload.Dragger>
         </Form.Item>
-        <Form.Item name="doc_number" label="文件編號" extra="依公司現有編碼規則填寫；留空由系統自動編號">
-          <Input placeholder="例：AB-1001-001" />
+        <Form.Item
+          name="doc_number"
+          label="文件編號"
+          extra="依公司現有編碼規則填寫；圖面與 3D 請填完整圖號，末兩碼是版次（RSH320AB0003 = 03 版）。留空由系統自動編號"
+        >
+          <Input placeholder="例：RSH320AB0000" />
         </Form.Item>
         <Form.Item name="title" label="名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
           <Input />

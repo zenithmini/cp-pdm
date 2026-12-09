@@ -1,0 +1,175 @@
+"use client";
+
+import { ArrowLeftOutlined, EditOutlined, FileAddOutlined, SendOutlined } from "@ant-design/icons";
+import { App, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Spin, Table, Tag } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import DocPicker from "@/components/DocPicker";
+import DocRefTable from "@/components/DocRefTable";
+import {
+  api,
+  ECN_STATUS,
+  ECR_STATUS,
+  PRIORITIES,
+  REVIEW_STATUS,
+  type ECN,
+  type ECR,
+  type Project,
+  type Review,
+} from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
+
+export default function ECRPage() {
+  const { id } = useParams<{ id: string }>();
+  const user = useCurrentUser();
+  const router = useRouter();
+  const { message } = App.useApp();
+  const [e, setE] = useState<ECR | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(async () => setE(await api<ECR>(`/api/changes/ecr/${id}`)), [id]);
+  useEffect(() => {
+    load().catch((err) => message.error(err.message));
+    api<Project[]>("/api/projects").then(setProjects);
+  }, [load, message]);
+
+  if (!e) return <Spin />;
+  const owner = e.raised_by.id === user.id || user.role === "admin";
+  const editable = owner && (e.status === "draft" || e.status === "rejected");
+
+  async function save() {
+    const v = await form.validateFields();
+    try {
+      setE(await api<ECR>(`/api/changes/ecr/${id}`, { method: "PATCH", json: { ...v, project_id: v.project_id ?? null } }));
+      setEditing(false);
+      message.success("已儲存");
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  }
+
+  async function submit() {
+    try {
+      const r = await api<Review>(`/api/changes/ecr/${id}/submit`, { method: "POST", json: {} });
+      message.success(`已送審：${r.number}`);
+      router.push(`/reviews/${r.id}`);
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  }
+
+  async function openEcn() {
+    try {
+      const n = await api<ECN>("/api/changes/ecn", { method: "POST", json: { ecr_id: e!.id } });
+      message.success(`已開立 ${n.number}`);
+      router.push(`/changes/ecn/${n.id}`);
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  }
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Link href="/changes?tab=ecr">
+        <ArrowLeftOutlined /> 回變更管理
+      </Link>
+      <Card
+        title={
+          <Space>
+            <span>{e.number}</span>
+            <span>{e.title}</span>
+            <Tag color={ECR_STATUS[e.status].color}>{ECR_STATUS[e.status].label}</Tag>
+          </Space>
+        }
+        extra={
+          <Space>
+            {editable && (
+              <>
+                <Button
+                  icon={<EditOutlined />}
+                  onClick={() => {
+                    form.setFieldsValue({ ...e, project_id: e.project?.id, document_ids: e.documents.map((d) => d.id) });
+                    setEditing(true);
+                  }}
+                >
+                  編輯
+                </Button>
+                <Button type="primary" icon={<SendOutlined />} onClick={submit}>
+                  送審
+                </Button>
+              </>
+            )}
+            {canEdit(user) && e.status === "approved" && (
+              <Button type="primary" icon={<FileAddOutlined />} onClick={openEcn}>
+                開立 ECN
+              </Button>
+            )}
+          </Space>
+        }
+      >
+        <Descriptions size="small" column={{ xs: 1, md: 2, xl: 3 }}>
+          <Descriptions.Item label="優先">
+            <Tag color={PRIORITIES[e.priority]?.color}>{PRIORITIES[e.priority]?.label}</Tag>
+          </Descriptions.Item>
+          <Descriptions.Item label="專案">{e.project ? `${e.project.code} ${e.project.name}` : "—（預設流程）"}</Descriptions.Item>
+          <Descriptions.Item label="提出">
+            {e.raised_by.display_name}・{fmt(e.created_at)}
+          </Descriptions.Item>
+          <Descriptions.Item label="變更原因" span={3}>
+            <span style={{ whiteSpace: "pre-line" }}>{e.reason || "—"}</span>
+          </Descriptions.Item>
+          <Descriptions.Item label="變更內容" span={3}>
+            <span style={{ whiteSpace: "pre-line" }}>{e.description || "—"}</span>
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card title={`受影響的文件（${e.documents.length}）`}>
+        <DocRefTable docs={e.documents} />
+      </Card>
+      {(e.reviews.length > 0 || e.notices.length > 0) && (
+        <Card title="相關單據">
+          <Space direction="vertical">
+            {e.reviews.map((r) => (
+              <Link key={r.id} href={`/reviews/${r.id}`}>
+                審核單 {r.number} <Tag color={REVIEW_STATUS[r.status].color}>{REVIEW_STATUS[r.status].label}</Tag>
+              </Link>
+            ))}
+            {e.notices.map((n) => (
+              <Link key={n.id} href={`/changes/ecn/${n.id}`}>
+                {n.number} {n.title} <Tag color={ECN_STATUS[n.status].color}>{ECN_STATUS[n.status].label}</Tag>
+              </Link>
+            ))}
+          </Space>
+        </Card>
+      )}
+      <Modal title="編輯 ECR" open={editing} onOk={save} onCancel={() => setEditing(false)} width={640} destroyOnHidden>
+        <Form form={form} layout="vertical">
+          <Form.Item name="title" label="標題" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="reason" label="變更原因">
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Form.Item name="priority" label="優先順序">
+            <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
+          </Form.Item>
+          <Form.Item name="project_id" label="專案">
+            <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+          </Form.Item>
+          <Form.Item name="description" label="變更內容說明">
+            <Input.TextArea rows={3} />
+          </Form.Item>
+          <Form.Item name="document_ids" label="受影響的文件">
+            <DocPicker initial={e.documents} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Space>
+  );
+}

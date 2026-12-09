@@ -26,7 +26,12 @@ export default function UsersPage() {
       if (editing === "new") {
         await api("/api/users", { method: "POST", json: v });
       } else if (editing) {
-        const body: Record<string, unknown> = { display_name: v.display_name, role: v.role, is_active: v.is_active };
+        const body: Record<string, unknown> = {
+          display_name: v.display_name,
+          email: v.email ?? "",
+          role: v.role,
+          is_active: v.is_active,
+        };
         if (v.password) body.password = v.password;
         await api(`/api/users/${editing.id}`, { method: "PATCH", json: body });
       }
@@ -69,16 +74,20 @@ export default function UsersPage() {
         columns={[
           { title: "帳號", dataIndex: "username" },
           { title: "姓名", dataIndex: "display_name" },
+          { title: "Email", dataIndex: "email", render: (e) => e || "—" },
           { title: "角色", dataIndex: "role", render: (r: Role) => ROLES[r] },
           { title: "狀態", dataIndex: "is_active", render: (a) => (a ? <Tag color="green">啟用</Tag> : <Tag>停用</Tag>) },
         ]}
       />
       <Modal title={editing === "new" ? "新增使用者" : "編輯使用者"} open={!!editing} onOk={save} onCancel={() => setEditing(null)} forceRender>
-        <Form form={form} layout="vertical" initialValues={{ role: "engineer", is_active: true }}>
+        <Form form={form} layout="vertical" initialValues={{ role: "engineer", is_active: true, email: "" }}>
           <Form.Item name="username" label="帳號" rules={[{ required: true, pattern: /^[A-Za-z0-9_.-]{2,}$/, message: "英數字，至少 2 個字" }]}>
             <Input disabled={editing !== "new"} />
           </Form.Item>
           <Form.Item name="display_name" label="姓名" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="email" label="Email" extra="審核通知會寄到這裡（需要系統設定 SMTP）" rules={[{ type: "email", message: "Email 格式不正確" }]}>
             <Input />
           </Form.Item>
           <Form.Item

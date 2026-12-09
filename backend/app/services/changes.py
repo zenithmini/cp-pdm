@@ -98,7 +98,7 @@ def create_ecn(
             raise VersioningError(409, f"{d.full_number} 已作廢")
     ecn = ChangeNotice(
         title=title.strip() or (ecr.title if ecr else ""),
-        description=description or (ecr.description if ecr else ""),
+        description=description or ((ecr.description or ecr.reason) if ecr else ""),
         ecr=ecr,
         created_by=user,
         items=[ChangeNoticeItem(document=d, from_revision=d.revision) for d in docs],

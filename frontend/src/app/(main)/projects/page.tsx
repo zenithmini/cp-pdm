@@ -3,7 +3,7 @@
 import { PlusOutlined } from "@ant-design/icons";
 import { App, Button, Card, Col, Form, Input, Modal, Row, Select, Table } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Category, type Project } from "@/lib/api";
+import { api, type Category, type Project, type WorkflowTemplate } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export default function ProjectsPage() {
@@ -11,6 +11,7 @@ export default function ProjectsPage() {
   const { message } = App.useApp();
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [editing, setEditing] = useState<Project | "new" | null>(null);
   const [catOpen, setCatOpen] = useState(false);
   const [projectForm] = Form.useForm();
@@ -19,6 +20,7 @@ export default function ProjectsPage() {
   const load = useCallback(async () => {
     setProjects(await api("/api/projects"));
     setCategories(await api("/api/categories"));
+    setTemplates(await api("/api/workflows"));
   }, []);
   useEffect(() => {
     load();
@@ -26,6 +28,7 @@ export default function ProjectsPage() {
 
   async function saveProject() {
     const v = await projectForm.validateFields();
+    if ("workflow_template_id" in v) v.workflow_template_id = v.workflow_template_id ?? null;
     try {
       if (editing === "new") await api("/api/projects", { method: "POST", json: v });
       else if (editing) await api(`/api/projects/${editing.id}`, { method: "PUT", json: v });
@@ -91,6 +94,13 @@ export default function ProjectsPage() {
               { title: "代號", dataIndex: "code", width: 140 },
               { title: "名稱", dataIndex: "name" },
               { title: "說明", dataIndex: "description" },
+              {
+                title: "審核流程",
+                dataIndex: "workflow_template_id",
+                width: 140,
+                render: (id: number | null) =>
+                  templates.find((t) => t.id === id)?.name ?? `預設（${templates.find((t) => t.is_default)?.name ?? "—"}）`,
+              },
             ]}
           />
         </Card>
@@ -120,6 +130,11 @@ export default function ProjectsPage() {
           <Form.Item name="description" label="說明" initialValue="">
             <Input.TextArea rows={3} />
           </Form.Item>
+          {user.role === "admin" && (
+            <Form.Item name="workflow_template_id" label="審核流程" extra="留空使用預設範本">
+              <Select allowClear placeholder="預設範本" options={templates.map((t) => ({ value: t.id, label: t.name }))} />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
 

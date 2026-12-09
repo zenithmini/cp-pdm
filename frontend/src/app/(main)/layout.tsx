@@ -2,7 +2,13 @@
 
 import {
   AppstoreOutlined,
+  AuditOutlined,
   BookOutlined,
+  CheckSquareOutlined,
+  ClusterOutlined,
+  DiffOutlined,
+  InboxOutlined,
+  PartitionOutlined,
   FileSearchOutlined,
   FolderOutlined,
   FormOutlined,
@@ -12,10 +18,11 @@ import {
   TagsOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
-import { Button, Layout, Menu, Space, Spin, Typography } from "antd";
+import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { SessionContext } from "@/lib/session";
 
@@ -24,6 +31,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const search = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
+  const [inbox, setInbox] = useState(0);
 
   useEffect(() => {
     if (!auth.token) {
@@ -33,6 +41,24 @@ function Shell({ children }: { children: React.ReactNode }) {
     api<User>("/api/auth/me").then(setUser).catch(() => router.replace("/login"));
   }, [router]);
 
+  const refreshInbox = useCallback(() => {
+    api<{ count: number }>("/api/reviews/inbox/count")
+      .then((r) => setInbox(r.count))
+      .catch(() => {});
+  }, []);
+
+  // 換頁或每 60 秒更新待辦數
+  useEffect(() => {
+    if (!user) return;
+    refreshInbox();
+    const t = setInterval(refreshInbox, 60_000);
+    window.addEventListener("pdm:inbox-changed", refreshInbox);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("pdm:inbox-changed", refreshInbox);
+    };
+  }, [user, pathname, refreshInbox]);
+
   if (!user) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
@@ -41,11 +67,26 @@ function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const sections = ["standards", "forms", "parts", "vendors", "part-classes", "projects", "users"];
+  const sections = [
+    "standards",
+    "forms",
+    "parts",
+    "vendors",
+    "part-classes",
+    "projects",
+    "users",
+    "reviews",
+    "changes",
+    "groups",
+    "workflows",
+    "audit",
+  ];
   const selected =
     pathname === "/documents" && search.get("mine") === "1"
       ? "mine"
-      : (sections.find((s) => pathname.startsWith(`/${s}`)) ?? "documents");
+      : pathname === "/reviews" && search.get("tab") === "inbox"
+        ? "inbox"
+        : (sections.find((s) => pathname.startsWith(`/${s}`)) ?? "documents");
 
   const items = [
     {
@@ -56,6 +97,26 @@ function Shell({ children }: { children: React.ReactNode }) {
         { key: "mine", icon: <LockOutlined />, label: <Link href="/documents?mine=1">我簽出的文件</Link> },
         { key: "standards", icon: <BookOutlined />, label: <Link href="/standards">設計規範</Link> },
         { key: "forms", icon: <FormOutlined />, label: <Link href="/forms">表單範本</Link> },
+      ],
+    },
+    {
+      type: "group" as const,
+      label: "流程",
+      children: [
+        {
+          key: "inbox",
+          icon: <InboxOutlined />,
+          label: (
+            <Link href="/reviews?tab=inbox">
+              <Space>
+                我的待辦
+                {inbox > 0 && <Badge count={inbox} size="small" />}
+              </Space>
+            </Link>
+          ),
+        },
+        { key: "reviews", icon: <CheckSquareOutlined />, label: <Link href="/reviews">審核單</Link> },
+        { key: "changes", icon: <DiffOutlined />, label: <Link href="/changes">變更管理 ECR/ECN</Link> },
       ],
     },
     {
@@ -75,7 +136,12 @@ function Shell({ children }: { children: React.ReactNode }) {
       children: [
         { key: "projects", icon: <FolderOutlined />, label: <Link href="/projects">專案與分類</Link> },
         ...(user.role === "admin"
-          ? [{ key: "users", icon: <TeamOutlined />, label: <Link href="/users">使用者管理</Link> }]
+          ? [
+              { key: "users", icon: <TeamOutlined />, label: <Link href="/users">使用者管理</Link> },
+              { key: "groups", icon: <ClusterOutlined />, label: <Link href="/groups">群組／職務</Link> },
+              { key: "workflows", icon: <PartitionOutlined />, label: <Link href="/workflows">審核流程</Link> },
+              { key: "audit", icon: <AuditOutlined />, label: <Link href="/audit">稽核紀錄</Link> },
+            ]
           : []),
       ],
     },
@@ -84,7 +150,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SessionContext.Provider value={user}>
       <Layout style={{ minHeight: "100vh" }}>
-        <Layout.Sider width={210} theme="light" style={{ borderRight: "1px solid #f0f0f0" }}>
+        <Layout.Sider width={220} theme="light" style={{ borderRight: "1px solid #f0f0f0" }}>
           <Typography.Title level={4} style={{ padding: "16px 20px", margin: 0 }}>
             PDM
           </Typography.Title>
@@ -95,6 +161,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             style={{ background: "#fff", padding: "0 24px", display: "flex", justifyContent: "flex-end", borderBottom: "1px solid #f0f0f0" }}
           >
             <Space>
+              <NotificationBell onChange={refreshInbox} />
               <span>
                 {user.display_name}（{ROLES[user.role]}）
               </span>

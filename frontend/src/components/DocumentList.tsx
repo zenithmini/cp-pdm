@@ -1,13 +1,14 @@
 "use client";
 
-import { DownloadOutlined, FileOutlined, LockOutlined, PlusOutlined } from "@ant-design/icons";
+import { DownloadOutlined, FileOutlined, LockOutlined, PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { App, Button, Card, Input, Select, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import NewDocumentModal from "@/components/NewDocumentModal";
-import { api, DOC_STATES, DOC_TYPES, fileUrl, type Category, type Doc, type DocType, type Project } from "@/lib/api";
+import SubmitReviewModal from "@/components/SubmitReviewModal";
+import { api, DOC_STATES, DOC_TYPES, fileUrl, versionText, type Category, type Doc, type DocType, type Project } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const PAGE_SIZE = 20;
@@ -48,6 +49,8 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<Doc[]>([]);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     api<Project[]>("/api/projects").then(setProjects);
@@ -83,9 +86,16 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
       title={title ?? (mine ? "我簽出的文件" : "文件庫")}
       extra={
         canEdit(user) && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-            新增文件
-          </Button>
+          <Space>
+            {selected.length > 0 && (
+              <Button icon={<SendOutlined />} onClick={() => setSubmitting(true)}>
+                送審選取的 {selected.length} 份
+              </Button>
+            )}
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+              新增文件
+            </Button>
+          </Space>
         )
       }
     >
@@ -138,6 +148,17 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
       <Table<Doc>
         rowKey="id"
         loading={loading}
+        rowSelection={
+          canEdit(user)
+            ? {
+                selectedRowKeys: selected.map((d) => d.id),
+                onChange: (_, rows) => setSelected(rows),
+                // 只有工作中、沒被簽出的文件可以送審
+                getCheckboxProps: (d) => ({ disabled: d.state !== "in_work" || !!d.checkout }),
+                preserveSelectedRowKeys: true,
+              }
+            : undefined
+        }
         dataSource={data.items}
         onRow={(doc) => ({ onClick: () => router.push(`/documents/${doc.id}`), style: { cursor: "pointer" } })}
         pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, onChange: setPage, showTotal: (t) => `共 ${t} 筆` }}
@@ -146,7 +167,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
           {
             title: "文件編號",
             dataIndex: "doc_number",
-            width: 130,
+            width: 170,
             render: (v, d) => <Link href={`/documents/${d.id}`} onClick={(e) => e.stopPropagation()}>{v}</Link>,
           },
           {
@@ -165,10 +186,10 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
           { title: "專案", width: 140, render: (_, d) => d.project?.code ?? "—" },
           {
             title: "版本",
-            width: 110,
+            width: 150,
             render: (_, d) => (
               <>
-                {d.latest_version?.label}
+                {d.latest_version && versionText(d.latest_version)}
                 {d.latest_released_version && d.latest_released_version.id !== d.latest_version?.id && (
                   <Typography.Text type="secondary" style={{ fontSize: 12, display: "block" }}>
                     發行版 {d.latest_released_version.revision}
@@ -214,6 +235,20 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
               ]
             : []),
         ]}
+      />
+      <SubmitReviewModal
+        open={submitting}
+        onClose={() => {
+          setSubmitting(false);
+          setSelected([]);
+        }}
+        docs={selected.map((d) => ({
+          id: d.id,
+          doc_number: d.doc_number,
+          title: d.title,
+          doc_type: d.doc_type,
+          version: d.latest_version ? versionText(d.latest_version) : "",
+        }))}
       />
       <NewDocumentModal
         open={creating}

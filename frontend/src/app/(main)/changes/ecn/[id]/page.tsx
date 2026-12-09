@@ -1,0 +1,138 @@
+"use client";
+
+import { ArrowLeftOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { App, Alert, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tag } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN } from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
+type Item = ECN["items"][number];
+
+export default function ECNPage() {
+  const { id } = useParams<{ id: string }>();
+  const user = useCurrentUser();
+  const { message } = App.useApp();
+  const [n, setN] = useState<ECN | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => setN(await api<ECN>(`/api/changes/ecn/${id}`)), [id]);
+  useEffect(() => {
+    load().catch((e) => message.error(e.message));
+  }, [load, message]);
+
+  async function execute() {
+    setBusy(true);
+    try {
+      setN(await api<ECN>(`/api/changes/ecn/${id}/execute`, { method: "POST" }));
+      message.success("已執行：受影響文件都已開新版次");
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!n) return <Spin />;
+  const done = n.items.filter((i) => i.done).length;
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Link href="/changes?tab=ecn">
+        <ArrowLeftOutlined /> 回變更管理
+      </Link>
+      <Card
+        title={
+          <Space>
+            <span>{n.number}</span>
+            <span>{n.title}</span>
+            <Tag color={ECN_STATUS[n.status].color}>{ECN_STATUS[n.status].label}</Tag>
+          </Space>
+        }
+        extra={
+          canEdit(user) &&
+          !n.executed_at && (
+            <Popconfirm
+              title="執行 ECN？"
+              description="每份受影響文件都會從最新發行版開新版次（例如 00 → 01），狀態回到工作中"
+              onConfirm={execute}
+            >
+              <Button type="primary" icon={<ThunderboltOutlined />} loading={busy}>
+                執行（開新版次）
+              </Button>
+            </Popconfirm>
+          )
+        }
+      >
+        {n.executed_at && n.status === "open" && (
+          <Alert
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={`已執行：${done} / ${n.items.length} 份文件的新版次已發行`}
+            description="請到各文件簽出修改、簽入後送審；全部發行後 ECN 會自動結案。"
+          />
+        )}
+        <Descriptions size="small" column={{ xs: 1, md: 2, xl: 3 }}>
+          <Descriptions.Item label="來源 ECR">
+            {n.ecr ? <Link href={`/changes/ecr/${n.ecr.id}`}>{n.ecr.number}</Link> : "—（直接開立）"}
+          </Descriptions.Item>
+          <Descriptions.Item label="開立">
+            {n.created_by.display_name}・{fmt(n.created_at)}
+          </Descriptions.Item>
+          <Descriptions.Item label="執行">{n.executed_at ? fmt(n.executed_at) : "尚未執行"}</Descriptions.Item>
+          {n.closed_at && <Descriptions.Item label="結案">{fmt(n.closed_at)}</Descriptions.Item>}
+          <Descriptions.Item label="變更內容" span={3}>
+            <span style={{ whiteSpace: "pre-line" }}>{n.description || "—"}</span>
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card title={`受影響的文件（${n.items.length}）`}>
+        <Table<Item>
+          rowKey={(i) => i.document.id}
+          size="small"
+          pagination={false}
+          dataSource={n.items}
+          columns={[
+            {
+              title: "文件",
+              render: (_, i) => (
+                <Link href={`/documents/${i.document.id}`}>
+                  {i.document.doc_number} {i.document.title}
+                </Link>
+              ),
+            },
+            { title: "原版次", render: (_, i) => i.from_revision || "—", width: 90 },
+            {
+              title: "新版次（完整圖號）",
+              render: (_, i) => (i.to_version ? `${i.to_version.revision}（${i.to_version.full_number}）` : "—"),
+            },
+            {
+              title: "文件狀態",
+              width: 100,
+              render: (_, i) => <Tag color={DOC_STATES[i.document.state].color}>{DOC_STATES[i.document.state].label}</Tag>,
+            },
+            {
+              title: "完成",
+              width: 90,
+              render: (_, i) => (i.done ? <Tag color="green">已發行</Tag> : n.executed_at ? <Tag color="orange">修改中</Tag> : "—"),
+            },
+          ]}
+        />
+      </Card>
+      {n.reviews.length > 0 && (
+        <Card title="相關審核單">
+          <Space direction="vertical">
+            {n.reviews.map((r) => (
+              <Link key={r.id} href={`/reviews/${r.id}`}>
+                {r.number} {r.title} <Tag color={REVIEW_STATUS[r.status].color}>{REVIEW_STATUS[r.status].label}</Tag>
+              </Link>
+            ))}
+          </Space>
+        </Card>
+      )}
+    </Space>
+  );
+}

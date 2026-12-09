@@ -10,6 +10,7 @@ export interface UserBrief {
   display_name: string;
 }
 export interface User extends UserBrief {
+  email: string;
   role: Role;
   is_active: boolean;
 }
@@ -18,6 +19,7 @@ export interface Project {
   code: string;
   name: string;
   description: string;
+  workflow_template_id: number | null;
 }
 export interface Category {
   id: number;
@@ -27,6 +29,7 @@ export interface Category {
 export interface Version {
   id: number;
   label: string;
+  full_number: string;
   revision: string;
   iteration: number;
   filename: string;
@@ -39,12 +42,18 @@ export interface Version {
   restored_from_id: number | null;
   released_at: string | null;
   released_by: UserBrief | null;
+  ecn: { id: number; number: string } | null;
   created_by: UserBrief;
   created_at: string;
 }
 export interface Doc {
   id: number;
+  /** 完整編號；圖面與 3D 含版次（RSH320AB0003） */
   doc_number: string;
+  /** 編號主體（RSH320AB00） */
+  base_number: string;
+  revision: string;
+  revision_in_number: boolean;
   title: string;
   doc_type: DocType;
   state: DocState;
@@ -59,10 +68,13 @@ export interface Doc {
   latest_released_version: Version | null;
   parts: PartBrief[];
   checkout: { user: UserBrief; note: string; checked_out_at: string } | null;
+  active_review: ReviewBrief | null;
 }
 export interface AuditEntry {
   id: number;
   action: string;
+  entity_type?: string;
+  entity_id?: number | null;
   detail: Record<string, unknown>;
   user: UserBrief | null;
   created_at: string;
@@ -87,6 +99,7 @@ export const DOC_STATES: Record<DocState, { label: string; color: string }> = {
 export const ROLES: Record<Role, string> = { admin: "管理員", engineer: "工程師", viewer: "唯讀" };
 
 export const ACTIONS: Record<string, string> = {
+  login: "登入",
   create: "建立",
   update: "修改資料",
   checkout: "簽出",
@@ -97,11 +110,45 @@ export const ACTIONS: Record<string, string> = {
   download: "下載",
   preview: "預覽",
   release: "發行",
+  direct_release: "直接發行",
+  import_release: "匯入發行",
+  import_revision: "匯入版次",
   revise: "開新版次",
   obsolete: "作廢",
   attach: "掛上文件",
   detach: "移除文件",
+  submit: "送審",
+  submit_review: "送審",
+  approve: "核准",
+  reject: "退回",
+  cancel: "撤回",
+  review_rejected: "審核退回",
+  review_cancelled: "審核撤回",
+  review_approved: "審核通過",
+  execute: "執行",
+  close: "結案",
+  delete: "刪除",
 };
+
+export const ENTITY_TYPES: Record<string, string> = {
+  document: "文件",
+  review: "審核單",
+  ecr: "ECR",
+  ecn: "ECN",
+  user: "使用者",
+  project: "專案",
+  category: "分類",
+  group: "群組",
+  workflow: "審核流程",
+  part: "外購件",
+  part_class: "外購件分類",
+  vendor: "供應商",
+};
+
+/** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */
+export function versionText(v: Pick<Version, "revision" | "iteration" | "released_at">) {
+  return v.released_at ? `${v.revision} 版` : `${v.revision} 版・第 ${v.iteration} 次修改`;
+}
 
 const TOKEN_KEY = "pdm_token";
 
@@ -243,3 +290,146 @@ export function formatSpec(field: SpecField, value: string | number | undefined)
   if (value === undefined || value === null || value === "") return "—";
   return field.unit ? `${value} ${field.unit}` : String(value);
 }
+
+// ---------------------------------------------------------------- P3：發行流程
+
+export type StepMode = "any" | "all";
+export type ReviewKind = "release" | "ecr";
+export type ReviewStatus = "in_progress" | "approved" | "rejected" | "cancelled";
+export type StepStatus = "waiting" | "active" | "approved" | "rejected";
+export type ECRStatus = "draft" | "in_review" | "approved" | "rejected" | "closed";
+export type ECNStatus = "open" | "closed";
+
+export interface Group {
+  id: number;
+  name: string;
+  description: string;
+  members: UserBrief[];
+}
+export interface WorkflowTemplate {
+  id: number;
+  name: string;
+  description: string;
+  is_default: boolean;
+  steps: { id: number; order: number; name: string; group: { id: number; name: string }; mode: StepMode }[];
+  projects: string[];
+}
+export interface DocRef {
+  id: number;
+  doc_number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  revision: string;
+}
+export interface VersionRef {
+  id: number;
+  label: string;
+  revision: string;
+  full_number: string;
+  filename: string;
+  released_at: string | null;
+}
+export interface ReviewBrief {
+  id: number;
+  number: string;
+  kind: ReviewKind;
+  title: string;
+  status: ReviewStatus;
+  template_name: string;
+  current_step_name: string | null;
+  submitted_by: UserBrief;
+  created_at: string;
+  closed_at: string | null;
+}
+export interface ReviewStep {
+  id: number;
+  order: number;
+  name: string;
+  group: { id: number; name: string };
+  mode: StepMode;
+  status: StepStatus;
+  approvers: UserBrief[];
+  decisions: { id: number; user: UserBrief; decision: "approve" | "reject"; comment: string; decided_at: string }[];
+}
+export interface Review extends ReviewBrief {
+  comment: string;
+  steps: ReviewStep[];
+  items: { document: DocRef; version: VersionRef }[];
+  ecr: ECRBrief | null;
+  ecn: { id: number; number: string } | null;
+  can_decide: boolean;
+  can_cancel: boolean;
+}
+export interface ECRBrief {
+  id: number;
+  number: string;
+  title: string;
+  status: ECRStatus;
+  priority: string;
+  raised_by: UserBrief;
+  created_at: string;
+}
+export interface ECNBrief {
+  id: number;
+  number: string;
+  title: string;
+  status: ECNStatus;
+  executed_at: string | null;
+  ecr: { id: number; number: string } | null;
+  created_by: UserBrief;
+  created_at: string;
+  closed_at: string | null;
+}
+export interface ECR extends ECRBrief {
+  reason: string;
+  description: string;
+  project: Project | null;
+  documents: DocRef[];
+  notices: ECNBrief[];
+  reviews: ReviewBrief[];
+}
+export interface ECN extends ECNBrief {
+  description: string;
+  items: { document: DocRef; from_revision: string; to_version: VersionRef | null; done: boolean }[];
+  reviews: ReviewBrief[];
+}
+export interface Notification {
+  id: number;
+  title: string;
+  body: string;
+  link: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export const STEP_MODES: Record<StepMode, string> = { any: "任一人核准", all: "全部成員核准" };
+
+export const REVIEW_KINDS: Record<ReviewKind, string> = { release: "文件發行", ecr: "變更申請" };
+
+export const REVIEW_STATUS: Record<ReviewStatus, { label: string; color: string }> = {
+  in_progress: { label: "審核中", color: "orange" },
+  approved: { label: "已核准", color: "green" },
+  rejected: { label: "已退回", color: "red" },
+  cancelled: { label: "已撤回", color: "default" },
+};
+
+export const ECR_STATUS: Record<ECRStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  in_review: { label: "審核中", color: "orange" },
+  approved: { label: "已核准", color: "green" },
+  rejected: { label: "已退回", color: "red" },
+  closed: { label: "已結案", color: "purple" },
+};
+
+export const ECN_STATUS: Record<ECNStatus, { label: string; color: string }> = {
+  open: { label: "進行中", color: "blue" },
+  closed: { label: "已結案", color: "purple" },
+};
+
+export const PRIORITIES: Record<string, { label: string; color: string }> = {
+  low: { label: "低", color: "default" },
+  normal: { label: "一般", color: "blue" },
+  high: { label: "高", color: "orange" },
+  urgent: { label: "緊急", color: "red" },
+};

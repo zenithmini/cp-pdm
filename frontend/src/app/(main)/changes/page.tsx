@@ -1,0 +1,197 @@
+"use client";
+
+import { PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Form, Input, Modal, Segmented, Select, Space, Table, Tag } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import DocPicker from "@/components/DocPicker";
+import {
+  api,
+  ECN_STATUS,
+  ECR_STATUS,
+  PRIORITIES,
+  type ECN,
+  type ECNBrief,
+  type ECR,
+  type ECRBrief,
+  type Project,
+} from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
+
+function Changes() {
+  const user = useCurrentUser();
+  const router = useRouter();
+  const params = useSearchParams();
+  const { message } = App.useApp();
+  const tab = params.get("tab") === "ecn" ? "ecn" : "ecr";
+  const [ecrs, setEcrs] = useState<ECRBrief[]>([]);
+  const [ecns, setEcns] = useState<ECNBrief[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [q, setQ] = useState("");
+  const [creating, setCreating] = useState<"ecr" | "ecn" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(async () => {
+    const sp = q ? `?q=${encodeURIComponent(q)}` : "";
+    const [a, b] = await Promise.all([api<ECRBrief[]>(`/api/changes/ecr${sp}`), api<ECNBrief[]>(`/api/changes/ecn${sp}`)]);
+    setEcrs(a);
+    setEcns(b);
+  }, [q]);
+
+  useEffect(() => {
+    load().catch((e) => message.error(e.message));
+    api<Project[]>("/api/projects").then(setProjects);
+  }, [load, message]);
+
+  async function create() {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      if (creating === "ecr") {
+        const e = await api<ECR>("/api/changes/ecr", { method: "POST", json: { ...v, document_ids: v.document_ids ?? [] } });
+        router.push(`/changes/ecr/${e.id}`);
+      } else {
+        const n = await api<ECN>("/api/changes/ecn", { method: "POST", json: { ...v, document_ids: v.document_ids ?? [] } });
+        router.push(`/changes/ecn/${n.id}`);
+      }
+      setCreating(null);
+      form.resetFields();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card
+      title="變更管理"
+      extra={
+        canEdit(user) && (
+          <Space>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating("ecr")}>
+              提出 ECR
+            </Button>
+            <Button icon={<PlusOutlined />} onClick={() => setCreating("ecn")}>
+              直接開 ECN
+            </Button>
+          </Space>
+        )
+      }
+    >
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Segmented
+          value={tab}
+          onChange={(v) => router.push(`/changes?tab=${v}`)}
+          options={[
+            { value: "ecr", label: `ECR 變更申請（${ecrs.length}）` },
+            { value: "ecn", label: `ECN 變更通知（${ecns.length}）` },
+          ]}
+        />
+        <Input.Search placeholder="搜尋單號、標題" allowClear style={{ width: 240 }} onSearch={setQ} />
+      </Space>
+      {tab === "ecr" ? (
+        <Table<ECRBrief>
+          rowKey="id"
+          dataSource={ecrs}
+          onRow={(e) => ({ onClick: () => router.push(`/changes/ecr/${e.id}`), style: { cursor: "pointer" } })}
+          columns={[
+            { title: "單號", dataIndex: "number", width: 120, render: (v, e) => <Link href={`/changes/ecr/${e.id}`}>{v}</Link> },
+            { title: "標題", dataIndex: "title" },
+            {
+              title: "優先",
+              dataIndex: "priority",
+              width: 80,
+              render: (p) => <Tag color={PRIORITIES[p]?.color}>{PRIORITIES[p]?.label ?? p}</Tag>,
+            },
+            {
+              title: "狀態",
+              dataIndex: "status",
+              width: 100,
+              render: (s: ECRBrief["status"]) => <Tag color={ECR_STATUS[s].color}>{ECR_STATUS[s].label}</Tag>,
+            },
+            { title: "提出人", width: 110, render: (_, e) => e.raised_by.display_name },
+            { title: "建立時間", dataIndex: "created_at", width: 150, render: fmt },
+          ]}
+        />
+      ) : (
+        <Table<ECNBrief>
+          rowKey="id"
+          dataSource={ecns}
+          onRow={(n) => ({ onClick: () => router.push(`/changes/ecn/${n.id}`), style: { cursor: "pointer" } })}
+          columns={[
+            { title: "單號", dataIndex: "number", width: 120, render: (v, n) => <Link href={`/changes/ecn/${n.id}`}>{v}</Link> },
+            { title: "標題", dataIndex: "title" },
+            { title: "來源 ECR", width: 120, render: (_, n) => n.ecr?.number ?? "—" },
+            {
+              title: "狀態",
+              width: 140,
+              render: (_, n) => (
+                <Space size={4}>
+                  <Tag color={ECN_STATUS[n.status].color}>{ECN_STATUS[n.status].label}</Tag>
+                  {!n.executed_at && <Tag>未執行</Tag>}
+                </Space>
+              ),
+            },
+            { title: "開立人", width: 110, render: (_, n) => n.created_by.display_name },
+            { title: "建立時間", dataIndex: "created_at", width: 150, render: fmt },
+          ]}
+        />
+      )}
+
+      <Modal
+        title={creating === "ecr" ? "提出 ECR（工程變更申請）" : "開立 ECN（不經 ECR）"}
+        open={!!creating}
+        onOk={create}
+        confirmLoading={saving}
+        onCancel={() => setCreating(null)}
+        destroyOnHidden
+        width={640}
+      >
+        <Form form={form} layout="vertical" initialValues={{ priority: "normal" }} preserve={false}>
+          <Form.Item name="title" label="標題" rules={[{ required: true, message: "請輸入標題" }]}>
+            <Input maxLength={255} />
+          </Form.Item>
+          {creating === "ecr" && (
+            <>
+              <Form.Item name="reason" label="變更原因">
+                <Input.TextArea rows={2} placeholder="例如：組裝干涉、客戶要求、降低成本" />
+              </Form.Item>
+              <Space style={{ width: "100%" }} styles={{ item: { flex: 1 } }}>
+                <Form.Item name="priority" label="優先順序">
+                  <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
+                </Form.Item>
+                <Form.Item name="project_id" label="專案" extra="決定使用哪個審核流程">
+                  <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+                </Form.Item>
+              </Space>
+            </>
+          )}
+          <Form.Item name="description" label="變更內容說明">
+            <Input.TextArea rows={3} />
+          </Form.Item>
+          <Form.Item
+            name="document_ids"
+            label="受影響的文件"
+            rules={creating === "ecn" ? [{ required: true, message: "請選擇文件" }] : []}
+          >
+            <DocPicker />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}
+
+export default function ChangesPage() {
+  return (
+    <Suspense>
+      <Changes />
+    </Suspense>
+  );
+}
