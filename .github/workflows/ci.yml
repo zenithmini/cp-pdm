@@ -35,7 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # 與 runner 內建的 pg_dump 版本一致（正式環境的 backup 映像與資料庫都是 16 版）
+        image: postgres:17
         env:
           POSTGRES_USER: pdm
           POSTGRES_PASSWORD: pdm
