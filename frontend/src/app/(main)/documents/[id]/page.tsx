@@ -2,8 +2,11 @@
 
 import {
   ArrowLeftOutlined,
+  BranchesOutlined,
+  CheckCircleOutlined,
   CloudUploadOutlined,
   DownloadOutlined,
+  StopOutlined,
   EditOutlined,
   EyeOutlined,
   LockOutlined,
@@ -87,6 +90,8 @@ export default function DocumentPage() {
   const editable = canEdit(user) && doc.state === "in_work";
   const mine = doc.checkout?.user.id === user.id;
   const lockedByOther = !!doc.checkout && !mine;
+  const released = doc.latest_released_version;
+  const isAdmin = user.role === "admin";
 
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
@@ -132,9 +137,41 @@ export default function DocumentPage() {
                 編輯資料
               </Button>
             )}
+            {isAdmin && doc.state === "in_work" && !doc.checkout && (
+              <Popconfirm
+                title={`發行 ${latest.label} 為正式 ${latest.revision} 版？`}
+                description="發行後唯讀，要修改必須開新版次"
+                onConfirm={() => act("release", `已發行 ${latest.revision} 版`)}
+              >
+                <Button type="primary" icon={<CheckCircleOutlined />}>
+                  發行
+                </Button>
+              </Popconfirm>
+            )}
+            {canEdit(user) && doc.state === "released" && (
+              <Popconfirm
+                title="開新版次？"
+                description={`會以 ${released?.revision} 版內容建立新版次，狀態回到工作中`}
+                onConfirm={() => act("revise", "已開新版次")}
+              >
+                <Button icon={<BranchesOutlined />}>開新版次</Button>
+              </Popconfirm>
+            )}
+            {released && released.id !== latest.id && (
+              <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, released.id, "download")}>
+                下載發行版（{released.revision}）
+              </Button>
+            )}
             <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, latest.id, "download")}>
               下載最新版
             </Button>
+            {isAdmin && doc.state !== "obsolete" && !doc.checkout && (
+              <Popconfirm title="作廢這份文件？" description="保留所有歷史，但不能再修改或開新版次" onConfirm={() => act("obsolete", "已作廢")}>
+                <Button danger icon={<StopOutlined />}>
+                  作廢
+                </Button>
+              </Popconfirm>
+            )}
           </Space>
         }
       >
@@ -155,6 +192,22 @@ export default function DocumentPage() {
           <Descriptions.Item label="建立">
             {doc.created_by.display_name}・{fmt(doc.created_at)}
           </Descriptions.Item>
+          <Descriptions.Item label="最新發行版">
+            {released ? `${released.revision}（${released.label}）・${released.released_by?.display_name ?? ""} ${fmt(released.released_at!)}` : "尚未發行"}
+          </Descriptions.Item>
+          {doc.parts.length > 0 && (
+            <Descriptions.Item label="使用的外購件" span={2}>
+              <Space wrap size={4}>
+                {doc.parts.map((p) => (
+                  <Link key={p.id} href={`/parts/${p.id}`}>
+                    <Tag>
+                      {p.part_number} {p.name}
+                    </Tag>
+                  </Link>
+                ))}
+              </Space>
+            </Descriptions.Item>
+          )}
           {doc.description && (
             <Descriptions.Item label="說明" span={3}>
               {doc.description}
@@ -191,8 +244,13 @@ export default function DocumentPage() {
                     {
                       title: "版本",
                       dataIndex: "label",
-                      width: 80,
-                      render: (v, r) => (r.id === latest.id ? <Tag color="blue">{v} 最新</Tag> : v),
+                      width: 150,
+                      render: (v, r) => (
+                        <Space size={4}>
+                          {r.id === latest.id ? <Tag color="blue">{v} 最新</Tag> : v}
+                          {r.released_at && <Tag color="green">發行</Tag>}
+                        </Space>
+                      ),
                     },
                     { title: "檔名", dataIndex: "filename" },
                     { title: "大小", dataIndex: "size", width: 100, render: formatSize },

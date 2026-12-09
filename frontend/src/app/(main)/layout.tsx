@@ -1,6 +1,17 @@
 "use client";
 
-import { FileSearchOutlined, FolderOutlined, LockOutlined, LogoutOutlined, TeamOutlined } from "@ant-design/icons";
+import {
+  AppstoreOutlined,
+  BookOutlined,
+  FileSearchOutlined,
+  FolderOutlined,
+  FormOutlined,
+  LockOutlined,
+  LogoutOutlined,
+  ShopOutlined,
+  TagsOutlined,
+  TeamOutlined,
+} from "@ant-design/icons";
 import { Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -30,22 +41,44 @@ function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const sections = ["standards", "forms", "parts", "vendors", "part-classes", "projects", "users"];
   const selected =
     pathname === "/documents" && search.get("mine") === "1"
       ? "mine"
-      : pathname.startsWith("/projects")
-        ? "projects"
-        : pathname.startsWith("/users")
-          ? "users"
-          : "documents";
+      : (sections.find((s) => pathname.startsWith(`/${s}`)) ?? "documents");
 
   const items = [
-    { key: "documents", icon: <FileSearchOutlined />, label: <Link href="/documents">文件庫</Link> },
-    { key: "mine", icon: <LockOutlined />, label: <Link href="/documents?mine=1">我簽出的文件</Link> },
-    { key: "projects", icon: <FolderOutlined />, label: <Link href="/projects">專案與分類</Link> },
-    ...(user.role === "admin"
-      ? [{ key: "users", icon: <TeamOutlined />, label: <Link href="/users">使用者管理</Link> }]
-      : []),
+    {
+      type: "group" as const,
+      label: "文件",
+      children: [
+        { key: "documents", icon: <FileSearchOutlined />, label: <Link href="/documents">文件庫</Link> },
+        { key: "mine", icon: <LockOutlined />, label: <Link href="/documents?mine=1">我簽出的文件</Link> },
+        { key: "standards", icon: <BookOutlined />, label: <Link href="/standards">設計規範</Link> },
+        { key: "forms", icon: <FormOutlined />, label: <Link href="/forms">表單範本</Link> },
+      ],
+    },
+    {
+      type: "group" as const,
+      label: "外購件",
+      children: [
+        { key: "parts", icon: <AppstoreOutlined />, label: <Link href="/parts">外購件庫</Link> },
+        { key: "vendors", icon: <ShopOutlined />, label: <Link href="/vendors">供應商</Link> },
+        ...(user.role === "admin"
+          ? [{ key: "part-classes", icon: <TagsOutlined />, label: <Link href="/part-classes">外購件分類</Link> }]
+          : []),
+      ],
+    },
+    {
+      type: "group" as const,
+      label: "設定",
+      children: [
+        { key: "projects", icon: <FolderOutlined />, label: <Link href="/projects">專案與分類</Link> },
+        ...(user.role === "admin"
+          ? [{ key: "users", icon: <TeamOutlined />, label: <Link href="/users">使用者管理</Link> }]
+          : []),
+      ],
+    },
   ];
 
   return (

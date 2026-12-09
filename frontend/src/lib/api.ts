@@ -37,6 +37,8 @@ export interface Version {
   has_thumbnail: boolean;
   preview_status: string;
   restored_from_id: number | null;
+  released_at: string | null;
+  released_by: UserBrief | null;
   created_by: UserBrief;
   created_at: string;
 }
@@ -54,6 +56,8 @@ export interface Doc {
   created_at: string;
   updated_at: string;
   latest_version: Version | null;
+  latest_released_version: Version | null;
+  parts: PartBrief[];
   checkout: { user: UserBrief; note: string; checked_out_at: string } | null;
 }
 export interface AuditEntry {
@@ -92,6 +96,11 @@ export const ACTIONS: Record<string, string> = {
   restore: "還原",
   download: "下載",
   preview: "預覽",
+  release: "發行",
+  revise: "開新版次",
+  obsolete: "作廢",
+  attach: "掛上文件",
+  detach: "移除文件",
 };
 
 const TOKEN_KEY = "pdm_token";
@@ -160,4 +169,77 @@ export function formatSize(bytes: number) {
 export function extOf(filename: string) {
   const i = filename.lastIndexOf(".");
   return i < 0 ? "" : filename.slice(i + 1).toLowerCase();
+}
+
+// ---------------------------------------------------------------- P2：外購件
+
+export interface Vendor {
+  id: number;
+  code: string;
+  name: string;
+  contact: string;
+  phone: string;
+  email: string;
+  website: string;
+  notes: string;
+  is_active: boolean;
+}
+
+export type SpecFieldType = "number" | "text" | "select";
+export interface SpecField {
+  key: string;
+  label: string;
+  type: SpecFieldType;
+  unit: string;
+  options: string[];
+}
+export interface PartClass {
+  id: number;
+  name: string;
+  description: string;
+  spec_fields: SpecField[];
+}
+
+export type PartStatus = "active" | "discontinued";
+export type PartDocRole = "datasheet" | "model" | "drawing" | "other";
+
+export interface PartBrief {
+  id: number;
+  part_number: string;
+  name: string;
+}
+export interface Part extends PartBrief {
+  manufacturer: string;
+  model_no: string;
+  part_class: PartClass | null;
+  vendor: { id: number; code: string; name: string } | null;
+  specs: Record<string, string | number>;
+  unit_price: number | null;
+  currency: string;
+  lead_time_days: number | null;
+  status: PartStatus;
+  notes: string;
+  created_by: UserBrief;
+  created_at: string;
+  updated_at: string;
+  documents: { role: PartDocRole; document: Doc }[];
+}
+
+export const PART_STATUS: Record<PartStatus, { label: string; color: string }> = {
+  active: { label: "使用中", color: "green" },
+  discontinued: { label: "停產／停用", color: "default" },
+};
+
+export const PART_DOC_ROLES: Record<PartDocRole, string> = {
+  datasheet: "規格書",
+  model: "3D 模型",
+  drawing: "圖面",
+  other: "其他",
+};
+
+export const SPEC_TYPES: Record<SpecFieldType, string> = { number: "數字", text: "文字", select: "選項" };
+
+export function formatSpec(field: SpecField, value: string | number | undefined) {
+  if (value === undefined || value === null || value === "") return "—";
+  return field.unit ? `${value} ${field.unit}` : String(value);
 }

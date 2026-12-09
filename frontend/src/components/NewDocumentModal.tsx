@@ -4,7 +4,7 @@ import { InboxOutlined } from "@ant-design/icons";
 import { App, Form, Input, Modal, Select, Upload } from "antd";
 import type { UploadFile } from "antd";
 import { useState } from "react";
-import { api, DOC_TYPES, type Category, type Doc, type Project } from "@/lib/api";
+import { api, DOC_TYPES, type Category, type Doc, type DocType, type Project } from "@/lib/api";
 import AttributesInput, { attrsToObject } from "./AttributesInput";
 
 interface Props {
@@ -13,9 +13,10 @@ interface Props {
   categories: Category[];
   onClose: () => void;
   onCreated: (doc: Doc) => void;
+  defaultType?: DocType;
 }
 
-export default function NewDocumentModal({ open, projects, categories, onClose, onCreated }: Props) {
+export default function NewDocumentModal({ open, projects, categories, onClose, onCreated, defaultType }: Props) {
   const [form] = Form.useForm();
   const { message } = App.useApp();
   const [files, setFiles] = useState<UploadFile[]>([]);
@@ -54,7 +55,7 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
 
   return (
     <Modal title="新增文件" open={open} onCancel={onClose} onOk={submit} okText="上傳" confirmLoading={saving} width={640} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ doc_type: "model_3d" }}>
+      <Form form={form} layout="vertical" initialValues={{ doc_type: defaultType ?? "model_3d" }}>
         <Form.Item label="檔案" required>
           <Upload.Dragger
             fileList={files}

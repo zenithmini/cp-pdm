@@ -1,0 +1,104 @@
+"use client";
+
+import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
+import { App, Button, Card, Descriptions, Space, Spin, Tag } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import PartDocuments from "@/components/PartDocuments";
+import PartFormModal from "@/components/PartFormModal";
+import { api, formatSpec, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+export default function PartPage() {
+  const { id } = useParams<{ id: string }>();
+  const user = useCurrentUser();
+  const { message } = App.useApp();
+  const [part, setPart] = useState<Part | null>(null);
+  const [classes, setClasses] = useState<PartClass[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [editing, setEditing] = useState(false);
+
+  const load = useCallback(async () => setPart(await api<Part>(`/api/parts/${id}`)), [id]);
+
+  useEffect(() => {
+    load().catch((e) => message.error(e.message));
+    api<PartClass[]>("/api/part-classes").then(setClasses);
+    api<Vendor[]>("/api/vendors").then(setVendors);
+  }, [load, message]);
+
+  if (!part) return <Spin />;
+  const editable = canEdit(user);
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Link href="/parts">
+        <ArrowLeftOutlined /> 回外購件庫
+      </Link>
+      <Card
+        title={
+          <Space>
+            <span>{part.part_number}</span>
+            <span>{part.name}</span>
+            <Tag color={PART_STATUS[part.status].color}>{PART_STATUS[part.status].label}</Tag>
+          </Space>
+        }
+        extra={
+          editable && (
+            <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>
+              編輯
+            </Button>
+          )
+        }
+      >
+        <Descriptions column={{ xs: 1, md: 2, xl: 3 }} size="small">
+          <Descriptions.Item label="廠牌">{part.manufacturer || "—"}</Descriptions.Item>
+          <Descriptions.Item label="型號">{part.model_no || "—"}</Descriptions.Item>
+          <Descriptions.Item label="分類">{part.part_class?.name ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label="主要供應商">{part.vendor ? `${part.vendor.code} ${part.vendor.name}` : "—"}</Descriptions.Item>
+          <Descriptions.Item label="參考單價">
+            {part.unit_price != null ? `${part.unit_price.toLocaleString()} ${part.currency}` : "—"}
+          </Descriptions.Item>
+          <Descriptions.Item label="交期">{part.lead_time_days != null ? `${part.lead_time_days} 天` : "—"}</Descriptions.Item>
+          <Descriptions.Item label="建立">
+            {part.created_by.display_name}・{dayjs(part.created_at).format("YYYY-MM-DD")}
+          </Descriptions.Item>
+          {part.notes && (
+            <Descriptions.Item label="備註" span={3}>
+              {part.notes}
+            </Descriptions.Item>
+          )}
+        </Descriptions>
+      </Card>
+
+      {part.part_class && part.part_class.spec_fields.length > 0 && (
+        <Card title="規格">
+          <Descriptions column={{ xs: 1, md: 2, xl: 4 }} size="small" bordered>
+            {part.part_class.spec_fields.map((f) => (
+              <Descriptions.Item key={f.key} label={f.label}>
+                {formatSpec(f, part.specs[f.key])}
+              </Descriptions.Item>
+            ))}
+          </Descriptions>
+        </Card>
+      )}
+
+      <Card title="相關文件（規格書、3D 模型）">
+        <PartDocuments part={part} editable={editable} onChange={setPart} />
+      </Card>
+
+      <PartFormModal
+        part={part}
+        open={editing}
+        classes={classes}
+        vendors={vendors}
+        onClose={() => setEditing(false)}
+        onSaved={(p) => {
+          setEditing(false);
+          setPart(p);
+        }}
+      />
+    </Space>
+  );
+}
