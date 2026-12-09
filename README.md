@@ -1,13 +1,13 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
 | P1 基礎文件庫 | 帳號權限、專案分類、上傳下載、簽入簽出、版本歷史與還原、縮圖、STEP/STL/glTF/PDF 線上檢視、搜尋、NAS 批次匯入 | ✅ 完成 |
 | P2 外購件庫＋規範表單 | 供應商、外購件分類與自訂規格欄位、規格範圍搜尋、規格書／3D 模型掛載、文件發行與開新版次、設計規範與表單範本頁 | ✅ 完成 |
 | P3 發行流程 | 群組與審核流程範本（可依專案指定）、審核單與我的待辦、數字版次與圖號綁定、ECR/ECN、系統內通知與 Email、稽核紀錄查詢 | ✅ 完成 |
-| P4 CAD 整合與 BOM | SW/Inventor 參照解析、BOM、Where-used、ERP 串接 API | 規劃中 |
+| P4 BOM 與 ERP 介面 | BOM（手動編輯、Excel 匯入、組立 STEP 解析）、多階展開、Where-used、BOM 匯出 Excel、打包下載、ERP API 金鑰與 webhook、CAD Worker 介面 | ✅ 完成（CAD Worker 程式待接） |
 | P5 AI 輔助 | 規範問答、metadata 擷取、相似件搜尋 | 規劃中 |
 
 ## 架構
@@ -137,6 +137,66 @@ docker compose exec backend python -m app.import_nas /import --user admin --fold
 
 通知時機：輪到某一關 → 該群組成員；核准或退回 → 送審人；ECN 執行與結案 → 文件建立者與 ECR 提出人。
 
+### BOM（物料清單）
+
+3D 模型與 2D 圖面的明細頁有「BOM」與「被引用」兩個分頁；外購件明細頁也有「被引用」。
+
+- **BOM 屬於版本**：發行版的 BOM 跟著凍結；簽入新工作版本、開新版次時自動複製上一版的 BOM。只有「工作中」的文件能改 BOM。
+- **三種建立方式**（都會先預覽對應結果，確認才寫入，並取代現有 BOM）：
+  1. **編輯 BOM**：搜尋文件或外購件，或直接輸入料號（儲存時自動對應）
+  2. **匯入 Excel**：SolidWorks／Inventor 匯出的 BOM（.xlsx）。系統自動找表頭：
+     | 欄位 | 可辨識的表頭 |
+     | --- | --- |
+     | 項次 | 項次、序號、ITEM NO.、ITEM |
+     | 料號 | 料號、圖號、品號、PART NUMBER、PART NO. |
+     | 名稱 | 名稱、品名、描述、DESCRIPTION |
+     | 數量 | 數量、用量、QTY.、QUANTITY（沒有就以 1 計） |
+     | 單位／備註 | 單位、UNIT／備註、REMARK、NOTE |
+
+     只匯入第一階，項次含「.」的子階行略過；子組立請在各自的文件匯入。表頭前可以有標題列。
+  3. **從 STEP 產生**：解析組立 STEP（AP203／AP214／AP242）的產品結構，取頂層組立的直接子件，同一子件出現幾次就是數量。文件本身是 STEP 時可直接使用，否則另外上傳。
+- **料號對應**：料號取名稱開頭（`PDM_BOM_NUMBER_REGEX`，預設 `^([A-Za-z0-9][A-Za-z0-9._-]*)`，「RSH320AB0003 主殼」→ RSH320AB0003）。先找文件（完整圖號或圖號主體都可以，同號時優先 3D 模型），再找外購件料號。找不到的行標成「未對應」（紅色），可以點「對應」手動指定；送審時會提醒但不阻擋。
+- **多階展開**：子組立用它最新發行版的 BOM（沒有發行版就用最新版本），顯示累計數量；循環參照會標示並停止展開。
+- **匯出 Excel**：單階或多階（項次以 1.2.3 表示階層）。單階匯出的檔案可以直接再匯入。
+- **打包下載**：整個 BOM 樹的檔案（含同圖號的 2D 圖面）打包成 zip，每份取最新發行版，沒有發行版的用最新版本；附 `BOM.xlsx`（多階 BOM 與檔案清單，標示未發行的檔案）。
+- **被引用（Where-used）**：列出用到這份文件／外購件的組立（只看各組立的最新版本），可往上展開到頂層。
+
+### ERP 串接
+
+預設用「BOM 匯出 Excel」交換資料。需要系統直接串接時，管理員在「API 金鑰（ERP）」建立金鑰（完整金鑰只顯示一次，資料庫只存 SHA-256），呼叫時 Header 帶 `X-API-Key`：
+
+| 介面 | 說明 |
+| --- | --- |
+| `GET /api/erp/bom/{圖號}?levels=1` | 只回傳**已發行**的 BOM。完整圖號（RSH320AA0001）指定版次；圖號主體（RSH320AA00）取最新發行版；`levels=0` 展開到底，子組立只展開發行版 |
+| `GET /api/erp/items/{料號}` | 圖號的最新發行版次，或外購件的廠牌、型號、供應商、單價、交期 |
+
+```bash
+curl -H "X-API-Key: pdm_xxxxxxxx_..." http://pdm.example.local:3000/api/erp/bom/RSH320AA0000?levels=0
+```
+
+**Webhook（選用）**：設定 `PDM_WEBHOOK_URL`（與 `PDM_WEBHOOK_SECRET`）後，有 BOM 的文件發行時系統會 POST：
+
+```json
+{"event": "bom.released", "number": "RSH320AA0001", "base_number": "RSH320AA00", "title": "主機組立",
+ "doc_type": "model_3d", "revision": "01", "released_at": "…", "lines": [{"find_no": "1", "kind": "document",
+ "number": "RSH320AB0003", "name": "主殼", "revision": "03", "quantity": 1, "unit": "PCS", "children": []}]}
+```
+
+Header `X-PDM-Signature: sha256=<HMAC-SHA256(PDM_WEBHOOK_SECRET, 原始 body)>`，接收端請用同一把密鑰驗證。通知在資料庫寫入後由背景 Worker 送出，失敗只記錄在日誌，不影響發行。
+
+### CAD Worker 介面（待接）
+
+SolidWorks／Inventor 原檔的組立結構，日後由 Windows 主機上的 CAD Worker（SolidWorks Document Manager API 等）讀取後回寫：
+
+```
+POST /api/documents/{文件ID}/bom/cad?commit=true
+X-API-Key: pdm_xxxxxxxx_...
+{"filename": "RSH320AA0000 主機組立.SLDASM",
+ "lines": [{"find_no": "1", "number": "RSH320AB0003", "name": "主殼", "quantity": 1, "unit": "PCS", "note": ""}]}
+```
+
+每行也可以直接給 `child_document_id` 或 `child_part_id`。回傳格式與 Excel 預覽相同；`commit=false` 只預覽。寫入者記為建立金鑰的管理員，BOM 來源標示為 CAD Worker。
+
 ### 稽核紀錄
 
 管理員在「稽核紀錄」可以依使用者、對象、動作、日期篩選，並匯出 CSV（Excel 可直接開啟）。每份文件的「操作紀錄」分頁列出這份文件的所有操作。
@@ -186,7 +246,9 @@ cd backend && .venv/bin/python -m pytest -q
 
 ## 已知限制
 
-- SolidWorks、Inventor、DWG 原檔目前只能下載，不能線上檢視（P4 由 CAD 轉檔 Worker 處理）；可以另外上傳 STEP / PDF 版本
+- SolidWorks、Inventor、DWG 原檔目前只能下載，不能線上檢視，也不能直接解析組立結構（等 Windows CAD Worker）；可以另外上傳 STEP / PDF 版本，BOM 用 Excel 或 STEP 建立
+- BOM Excel 只匯入第一階；子組立要各自匯入
+- 打包下載在伺服器先產生 zip 再下載，BOM 樹很大時需要等待
 - 下載與預覽連結用網址帶登入憑證，只適合在內網使用；對外開放前要改成短效簽章網址
 - 大檔經由前端轉發；檔案量大時建議在前面加 Nginx 直接轉發 `/api` 到後端
 - 審核流程是依序關卡；平行會簽、條件分支、代理簽核尚未支援

@@ -26,6 +26,9 @@ x-backend-env: &backend-env
   PDM_SMTP_FROM: ${PDM_SMTP_FROM:-}
   PDM_SMTP_STARTTLS: ${PDM_SMTP_STARTTLS:-true}
   PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-http://localhost:3000}
+  # ERP webhook（選用）
+  PDM_WEBHOOK_URL: ${PDM_WEBHOOK_URL:-}
+  PDM_WEBHOOK_SECRET: ${PDM_WEBHOOK_SECRET:-}
 
 services:
   postgres:
