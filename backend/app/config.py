@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     app_base_url: str = "http://localhost:3000"  # 信件裡的連結
 
+    # BOM：從 STEP 零件名稱、Excel 料號欄擷取料號（第一個群組）。「RSH320AB0003 主殼」→ RSH320AB0003
+    bom_number_regex: str = r"^([A-Za-z0-9][A-Za-z0-9._-]*)"
+
+    # ERP webhook（選用）：組立件發行後 POST 通知，附 HMAC-SHA256 簽章
+    webhook_url: str = ""
+    webhook_secret: str = ""
+
     @property
     def revision_in_number_set(self) -> set[str]:
         return {t.strip() for t in self.revision_in_number_types.split(",") if t.strip()}

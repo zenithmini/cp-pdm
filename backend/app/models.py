@@ -191,6 +191,12 @@ class DocumentVersion(Base):
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
     released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
     ecn: Mapped["ChangeNotice | None"] = relationship(foreign_keys=[ecn_id])
+    # BOM 掛在版本上：發行版的 BOM 跟著發行版凍結
+    bom_source: Mapped[str] = mapped_column(String(16), default="")  # manual / excel / step / cad
+    bom_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bom_lines: Mapped[list["BomLine"]] = relationship(
+        back_populates="version", order_by="BomLine.line_no", cascade="all, delete-orphan"
+    )
 
     @property
     def label(self) -> str:
@@ -571,3 +577,47 @@ class Notification(Base):
     link: Mapped[str] = mapped_column(String(255), default="")
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+# ---------------------------------------------------------------- P4：BOM 與 ERP API
+
+
+class BomLine(Base):
+    """組立某個版本的 BOM 行。子件指向文件或外購件（不指定版本，查詢時取最新發行版）；
+    都對應不到時保留原始料號與名稱，標成「未對應」。"""
+
+    __tablename__ = "bom_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    line_no: Mapped[int] = mapped_column(Integer)
+    find_no: Mapped[str] = mapped_column(String(20), default="")  # 項次
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    unit: Mapped[str] = mapped_column(String(16), default="PCS")
+    child_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), index=True)
+    child_part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id"), index=True)
+    raw_number: Mapped[str] = mapped_column(String(64), default="")
+    raw_name: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+
+    version: Mapped[DocumentVersion] = relationship(back_populates="bom_lines")
+    child_document: Mapped[Document | None] = relationship(foreign_keys=[child_document_id])
+    child_part: Mapped[PurchasedPart | None] = relationship()
+
+
+class ApiKey(Base):
+    """給 ERP 等外部系統使用的唯讀 API 金鑰；資料庫只存 SHA-256。"""
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    prefix: Mapped[str] = mapped_column(String(16), index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_by: Mapped[User] = relationship()
