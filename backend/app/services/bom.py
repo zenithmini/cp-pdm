@@ -1,0 +1,897 @@
+"""BOM（物料清單）。
+
+- BOM 掛在組立文件的「版本」上：發行版的 BOM 跟著凍結；簽入新工作版本、開新版次時自動複製上一版的 BOM
+- BOM 行指向文件或外購件（不指向特定版本）；找不到的保留原始料號與名稱，標成「未對應」
+- 料號對應：先找文件（完整圖號或圖號主體，同號優先 3D 模型），再找外購件料號
+- 多階展開：子組立用最新發行版的 BOM，沒有發行版就用最新版本；偵測循環參照
+"""
+
+import io
+import re
+import tempfile
+import zipfile
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import BinaryIO
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.config import get_settings
+from app.models import (
+    BomLine,
+    Document,
+    DocState,
+    DocType,
+    DocumentVersion,
+    PurchasedPart,
+    User,
+    number_with_revision,
+    utcnow,
+)
+from app.services import audit
+from app.services.versioning import VersioningError, find_by_number
+
+# 同一個號碼有多種文件時的優先順序：3D 模型（組立／零件本體）優先
+DOC_TYPE_PRIORITY = [DocType.model_3d, DocType.drawing_2d, DocType.standard, DocType.form, DocType.catalog, DocType.other]
+
+CAD_EXTENSIONS = re.compile(r"\.(sldprt|sldasm|slddrw|ipt|iam|idw|step|stp|prt|asm|x_t|igs|iges)$", re.IGNORECASE)
+
+
+# ---------------------------------------------------------------- 料號對應
+
+
+@dataclass
+class Resolved:
+    document: Document | None
+    part: PurchasedPart | None
+    number: str
+    name: str
+
+
+def split_number_name(text: str) -> tuple[str, str]:
+    """「RSH320AB0003 主殼」→（RSH320AB0003, 主殼）；擷取不到料號時回傳（"", 原文）。"""
+    text = CAD_EXTENSIONS.sub("", (text or "").strip())
+    m = re.match(get_settings().bom_number_regex, text)
+    if not m:
+        return "", text
+    number = m.group(1).rstrip("._-")
+    rest = text[m.start(1) + len(number) :].strip(" ._-\t")
+    return number, rest
+
+
+def find_document(db: Session, number: str) -> Document | None:
+    for t in DOC_TYPE_PRIORITY:
+        doc = find_by_number(db, number, t)
+        if doc:
+            return doc
+    return None
+
+
+def find_part(db: Session, number: str) -> PurchasedPart | None:
+    return db.scalar(select(PurchasedPart).where(PurchasedPart.part_number == number)) or db.scalar(
+        select(PurchasedPart).where(PurchasedPart.part_number == number.upper())
+    )
+
+
+def resolve_number(db: Session, number: str, name: str = "") -> Resolved:
+    """用料號（或「料號 名稱」字串）找文件或外購件。"""
+    number = (number or "").strip()
+    if not number and name:
+        number, rest = split_number_name(name)
+        name = rest or name
+    elif number and " " in number:
+        number, rest = split_number_name(number)
+        name = name or rest
+    number = CAD_EXTENSIONS.sub("", number)
+    if not number:
+        return Resolved(None, None, "", name)
+    doc = find_document(db, number)
+    if doc:
+        return Resolved(doc, None, number, name or doc.title)
+    part = find_part(db, number)
+    if part:
+        return Resolved(None, part, number, name or part.name)
+    return Resolved(None, None, number, name)
+
+
+def _ref(db: Session, doc_id: int | None, part_id: int | None) -> tuple[Document | None, PurchasedPart | None]:
+    doc = db.get(Document, doc_id) if doc_id else None
+    part = db.get(PurchasedPart, part_id) if part_id else None
+    if doc_id and not doc:
+        raise VersioningError(404, f"找不到文件 #{doc_id}")
+    if part_id and not part:
+        raise VersioningError(404, f"找不到外購件 #{part_id}")
+    if doc and part:
+        raise VersioningError(422, "一行 BOM 只能指向文件或外購件其中之一")
+    return doc, part
+
+
+def doc_brief(doc: Document | None) -> dict | None:
+    if not doc:
+        return None
+    rel = doc.latest_released_version
+    return {
+        "id": doc.id,
+        "number": doc.full_number,
+        "title": doc.title,
+        "doc_type": doc.doc_type.value,
+        "state": doc.state.value,
+        "revision": doc.revision,
+        "released_revision": rel.revision if rel else None,
+    }
+
+
+def part_brief(part: PurchasedPart | None) -> dict | None:
+    if not part:
+        return None
+    return {
+        "id": part.id,
+        "number": part.part_number,
+        "title": part.name,
+        "status": part.status.value,
+        "manufacturer": part.manufacturer,
+        "model_no": part.model_no,
+        "vendor": part.vendor.name if part.vendor else "",
+    }
+
+
+def preview_rows(db: Session, rows: list[dict]) -> list[dict]:
+    """匯入資料（Excel／STEP／CAD）逐行對應，回傳預覽。"""
+    out = []
+    for r in rows:
+        res = resolve_number(db, str(r.get("number") or ""), str(r.get("name") or ""))
+        out.append(
+            {
+                "find_no": str(r.get("find_no") or ""),
+                "number": res.number,
+                "name": res.name,
+                "quantity": r.get("quantity", 1),
+                "unit": r.get("unit") or "PCS",
+                "note": r.get("note") or "",
+                "document": doc_brief(res.document),
+                "part": part_brief(res.part),
+            }
+        )
+    return out
+
+
+# ---------------------------------------------------------------- 寫入、複製
+
+
+def bom_version(doc: Document, version_id: int | None = None) -> DocumentVersion:
+    if version_id is None:
+        v = doc.latest_version
+    else:
+        v = next((x for x in doc.versions if x.id == version_id), None)
+    if not v:
+        raise VersioningError(404, "找不到版本")
+    return v
+
+
+def _would_cycle(db: Session, root: Document, child: Document) -> bool:
+    """child 的 BOM（往下所有階）是否含有 root。"""
+    seen: set[int] = set()
+    stack = [child]
+    while stack:
+        d = stack.pop()
+        if d.id == root.id:
+            return True
+        if d.id in seen:
+            continue
+        seen.add(d.id)
+        v = structure_version(d)
+        if v:
+            stack.extend(ln.child_document for ln in v.bom_lines if ln.child_document)
+    return False
+
+
+def set_lines(db: Session, doc: Document, lines: list[dict], user: User, source: str = "manual") -> DocumentVersion:
+    """整份取代最新版本的 BOM。只有「工作中」的文件可以修改。
+
+    每行：find_no, quantity, unit, note, 以及 child_document_id / child_part_id 擇一；
+    兩者都沒給時用 number（與 name）自動對應，找不到就是未對應行。
+    """
+    if doc.state != DocState.in_work:
+        raise VersioningError(409, "文件不是「工作中」狀態，不能修改 BOM（已發行請先開新版次）")
+    if doc.checkout and doc.checkout.user_id != user.id:
+        raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，不能修改 BOM")
+    v = doc.latest_version
+    new_lines: list[BomLine] = []
+    for i, ln in enumerate(lines):
+        child_doc, child_part = _ref(db, ln.get("child_document_id"), ln.get("child_part_id"))
+        raw_number = str(ln.get("number") or ln.get("raw_number") or "").strip()
+        raw_name = str(ln.get("name") or ln.get("raw_name") or "").strip()
+        if not child_doc and not child_part and (raw_number or raw_name):
+            res = resolve_number(db, raw_number, raw_name)
+            child_doc, child_part = res.document, res.part
+            raw_number, raw_name = res.number or raw_number, res.name or raw_name
+        if not child_doc and not child_part and not raw_number and not raw_name:
+            continue  # 空白行
+        if child_doc and child_doc.id == doc.id:
+            raise VersioningError(422, f"第 {i + 1} 行：不能把文件自己加進 BOM")
+        if child_doc and _would_cycle(db, doc, child_doc):
+            raise VersioningError(422, f"第 {i + 1} 行：{child_doc.full_number} 的 BOM 已經包含這份文件，會造成循環參照")
+        try:
+            qty = float(ln.get("quantity", 1) if ln.get("quantity") not in (None, "") else 1)
+        except (TypeError, ValueError):
+            raise VersioningError(422, f"第 {i + 1} 行：數量必須是數字")
+        if qty <= 0:
+            raise VersioningError(422, f"第 {i + 1} 行：數量必須大於 0")
+        if child_doc:
+            raw_number = raw_number or child_doc.full_number
+            raw_name = raw_name or child_doc.title
+        elif child_part:
+            raw_number = raw_number or child_part.part_number
+            raw_name = raw_name or child_part.name
+        new_lines.append(
+            BomLine(
+                line_no=len(new_lines) + 1,
+                find_no=str(ln.get("find_no") or "")[:20],
+                quantity=qty,
+                unit=(str(ln.get("unit") or "PCS"))[:16],
+                child_document=child_doc,
+                child_part=child_part,
+                raw_number=raw_number[:64],
+                raw_name=raw_name[:255],
+                note=str(ln.get("note") or ""),
+                source=source,
+            )
+        )
+    v.bom_lines = new_lines
+    v.bom_source = source if new_lines else ""
+    v.bom_updated_at = utcnow()
+    db.flush()
+    unresolved = sum(1 for x in new_lines if not x.child_document_id and not x.child_part_id)
+    audit.log(
+        db, user, "bom_update", "document", doc.id, version=v.label, source=source, lines=len(new_lines), unresolved=unresolved
+    )
+    return v
+
+
+def copy_bom(src: DocumentVersion | None, dst: DocumentVersion) -> None:
+    if not src or not src.bom_lines:
+        return
+    dst.bom_lines = [
+        BomLine(
+            line_no=ln.line_no,
+            find_no=ln.find_no,
+            quantity=ln.quantity,
+            unit=ln.unit,
+            child_document_id=ln.child_document_id,
+            child_part_id=ln.child_part_id,
+            raw_number=ln.raw_number,
+            raw_name=ln.raw_name,
+            note=ln.note,
+            source=ln.source,
+        )
+        for ln in src.bom_lines
+    ]
+    dst.bom_source = src.bom_source
+    dst.bom_updated_at = src.bom_updated_at
+
+
+# ---------------------------------------------------------------- 展開、Where-used
+
+
+def structure_version(doc: Document, released_only: bool = False) -> DocumentVersion | None:
+    """子組立展開時用的版本：最新發行版；沒有發行版時用最新版本（released_only 時不展開）。"""
+    rel = doc.latest_released_version
+    if rel or released_only:
+        return rel
+    return doc.latest_version
+
+
+def _node(ln: BomLine, level: int, parent_qty: float, path: str) -> dict:
+    doc, part = ln.child_document, ln.child_part
+    node = {
+        "line_id": ln.id,
+        "level": level,
+        "path": path,
+        "find_no": ln.find_no,
+        "quantity": ln.quantity,
+        "total_quantity": round(ln.quantity * parent_qty, 6),
+        "unit": ln.unit,
+        "note": ln.note,
+        "source": ln.source,
+        "kind": "document" if doc else "part" if part else "unresolved",
+        "number": doc.full_number if doc else part.part_number if part else ln.raw_number,
+        "name": doc.title if doc else part.name if part else ln.raw_name,
+        "raw_number": ln.raw_number,
+        "raw_name": ln.raw_name,
+        "document": doc_brief(doc),
+        "part": part_brief(part),
+        "revision": None,
+        "released": None,
+        "vendor": part.vendor.name if part and part.vendor else "",
+        "cycle": False,
+        "has_bom": False,
+        "children": [],
+    }
+    return node
+
+
+def expand(
+    db: Session,
+    doc: Document,
+    version: DocumentVersion | None = None,
+    levels: int = 0,
+    released_only: bool = False,
+) -> dict:
+    """多階展開。levels=0 表示展開到底；released_only 時子組立只看發行版（給 ERP）。"""
+    version = version or doc.latest_version
+
+    def walk(v: DocumentVersion, level: int, parent_qty: float, ancestors: tuple[int, ...], prefix: str) -> list[dict]:
+        out = []
+        for i, ln in enumerate(v.bom_lines, start=1):
+            seg = ln.find_no or str(i)
+            node = _node(ln, level, parent_qty, f"{prefix}.{seg}" if prefix else seg)
+            child = ln.child_document
+            if child:
+                sv = structure_version(child, released_only)
+                node["revision"] = sv.revision if sv else (None if released_only else child.revision)
+                node["released"] = bool(sv and sv.released_at)
+                node["has_bom"] = bool(sv and sv.bom_lines)
+                if child.id in ancestors:
+                    node["cycle"] = True
+                elif sv and sv.bom_lines and (levels == 0 or level < levels):
+                    node["children"] = walk(sv, level + 1, node["total_quantity"], ancestors + (child.id,), node["path"])
+            out.append(node)
+        return out
+
+    lines = walk(version, 1, 1.0, (doc.id,), "")
+    return {
+        "document": doc_brief(doc),
+        "version_id": version.id,
+        "version_label": version.label,
+        "revision": version.revision,
+        "number": number_with_revision(doc, version.revision),
+        "released": bool(version.released_at),
+        "editable": doc.state == DocState.in_work and version.id == doc.latest_version.id,
+        "bom_source": version.bom_source,
+        "bom_updated_at": version.bom_updated_at.isoformat() if version.bom_updated_at else None,
+        "unresolved": sum(1 for n in iter_nodes(lines) if n["kind"] == "unresolved"),
+        "lines": lines,
+    }
+
+
+def iter_nodes(lines: list[dict]):
+    for n in lines:
+        yield n
+        yield from iter_nodes(n["children"])
+
+
+def where_used(
+    db: Session, document: Document | None = None, part: PurchasedPart | None = None, recursive: bool = True
+) -> list[dict]:
+    """哪些組立用到這份文件／外購件。只看每份組立的最新版本；recursive 時往上追到頂層。"""
+
+    def parents(cond) -> list[dict]:
+        rows = db.execute(
+            select(BomLine, DocumentVersion)
+            .join(DocumentVersion, BomLine.version_id == DocumentVersion.id)
+            .where(cond)
+            .options(selectinload(DocumentVersion.document).selectinload(Document.versions))
+        ).all()
+        found: "OrderedDict[int, dict]" = OrderedDict()
+        for ln, v in rows:
+            parent = v.document
+            if parent.latest_version.id != v.id:
+                continue
+            entry = found.get(parent.id)
+            if entry:
+                entry["quantity"] += ln.quantity
+                continue
+            found[parent.id] = {
+                **doc_brief(parent),
+                "version_label": v.label,
+                "version_released": bool(v.released_at),
+                "quantity": ln.quantity,
+                "unit": ln.unit,
+                "used_in": [],
+                "cycle": False,
+            }
+        return list(found.values())
+
+    def climb(doc_id: int, ancestors: tuple[int, ...]) -> list[dict]:
+        result = parents(BomLine.child_document_id == doc_id)
+        for e in result:
+            if e["id"] in ancestors:
+                e["cycle"] = True
+            elif recursive:
+                e["used_in"] = climb(e["id"], ancestors + (e["id"],))
+        return result
+
+    if document is not None:
+        return climb(document.id, (document.id,))
+    if part is not None:
+        result = parents(BomLine.child_part_id == part.id)
+        if recursive:
+            for e in result:
+                e["used_in"] = climb(e["id"], (e["id"],))
+        return result
+    return []
+
+
+# ---------------------------------------------------------------- Excel 匯入
+
+
+HEADER_ALIASES = {
+    "find_no": ["ITEMNO", "ITEM", "ITEMNUMBER", "項次", "項目", "序號", "NO", "FINDNO"],
+    "number": ["PARTNUMBER", "PARTNO", "PN", "料號", "圖號", "品號", "零件號碼", "零件編號", "NUMBER"],
+    "name": ["DESCRIPTION", "名稱", "描述", "品名", "說明", "PARTNAME", "NAME", "TITLE"],
+    "quantity": ["QTY", "QUANTITY", "數量", "用量"],
+    "unit": ["單位", "UNIT", "UOM"],
+    "note": ["備註", "REMARK", "REMARKS", "NOTE", "NOTES", "COMMENT"],
+}
+
+
+def _norm(h) -> str:
+    return re.sub(r"[\s._:：。]", "", str(h or "")).upper()
+
+
+def _match_header(cell) -> str | None:
+    text = str(cell or "")
+    parts = [text] + re.split(r"[/／、]", text)
+    for p in parts:
+        n = _norm(p)
+        if not n:
+            continue
+        for key, aliases in HEADER_ALIASES.items():
+            if n in aliases:
+                return key
+    return None
+
+
+@dataclass
+class ParseResult:
+    rows: list[dict] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    subassemblies: list[dict] = field(default_factory=list)
+    top: str = ""
+
+
+def _cell_text(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def parse_excel(fp: BinaryIO | Path | str) -> ParseResult:
+    """讀 SolidWorks／Inventor 匯出的 BOM Excel（第一個工作表）。只取第一階，子階行（項次含「.」）略過。"""
+    from openpyxl import load_workbook
+
+    try:
+        wb = load_workbook(fp, read_only=True, data_only=True)
+    except Exception:  # noqa: BLE001
+        raise VersioningError(422, "無法讀取 Excel 檔（請使用 .xlsx 格式）")
+    ws = wb.worksheets[0]
+    result = ParseResult()
+    cols: dict[str, int] = {}
+    header_row = None
+    all_rows = list(ws.iter_rows(values_only=True))
+    wb.close()
+    for idx, row in enumerate(all_rows[:30]):
+        found = {}
+        for ci, cell in enumerate(row):
+            key = _match_header(cell)
+            if key and key not in found:
+                found[key] = ci
+        if ("number" in found or "name" in found) and len(found) >= 2:
+            cols, header_row = found, idx
+            break
+    if header_row is None:
+        raise VersioningError(422, "找不到表頭：需要「料號／PART NUMBER」或「名稱／DESCRIPTION」欄位，以及數量等欄位")
+
+    def get(row, key):
+        ci = cols.get(key)
+        return _cell_text(row[ci]) if ci is not None and ci < len(row) else ""
+
+    skipped_sub = 0
+    for row in all_rows[header_row + 1 :]:
+        if not row or all(c is None or str(c).strip() == "" for c in row):
+            continue
+        find_no, number, name = get(row, "find_no"), get(row, "number"), get(row, "name")
+        if not number and not name:
+            continue
+        if "." in find_no:
+            skipped_sub += 1
+            continue
+        qty_text = get(row, "quantity")
+        try:
+            qty = float(qty_text) if qty_text else 1.0
+        except ValueError:
+            result.notes.append(f"項次 {find_no or '?'} 的數量「{qty_text}」不是數字，以 1 計")
+            qty = 1.0
+        if qty.is_integer():
+            qty = int(qty)
+        result.rows.append(
+            {
+                "find_no": find_no,
+                "number": number,
+                "name": name,
+                "quantity": qty,
+                "unit": get(row, "unit") or "PCS",
+                "note": get(row, "note"),
+            }
+        )
+    if skipped_sub:
+        result.notes.append(f"略過 {skipped_sub} 行子階（項次含「.」）；子組立請在各自的文件匯入 BOM")
+    if "quantity" not in cols:
+        result.notes.append("沒有數量欄，數量一律以 1 計")
+    return result
+
+
+# ---------------------------------------------------------------- STEP 解析
+
+
+def _decode_step_string(s: str) -> str:
+    """STEP 字串：'' 代表單引號，\\X2\\…\\X0\\ 是 UTF-16 十六進位，\\X\\hh 是 ISO-8859-1。"""
+
+    def x2(m):
+        h = m.group(1)
+        return "".join(chr(int(h[i : i + 4], 16)) for i in range(0, len(h) - len(h) % 4, 4))
+
+    s = re.sub(r"\\X2\\([0-9A-Fa-f]*)\\X0\\", x2, s)
+    s = re.sub(r"\\X4\\([0-9A-Fa-f]*)\\X0\\", lambda m: "".join(chr(int(m.group(1)[i : i + 8], 16)) for i in range(0, len(m.group(1)), 8)), s)
+    s = re.sub(r"\\X\\([0-9A-Fa-f]{2})", lambda m: chr(int(m.group(1), 16)), s)
+    s = s.replace("\\S\\", "").replace("''", "'")
+    return s
+
+
+def _split_args(text: str) -> list:
+    """拆開 STEP 參數（只處理到第一層；巢狀括號整段保留為字串）。"""
+    args, buf, depth, in_str, i = [], [], 0, False, 0
+    while i < len(text):
+        c = text[i]
+        if in_str:
+            if c == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    buf.append("''")
+                    i += 2
+                    continue
+                in_str = False
+            buf.append(c)
+        elif c == "'":
+            in_str = True
+            buf.append(c)
+        elif c == "(":
+            depth += 1
+            buf.append(c)
+        elif c == ")":
+            depth -= 1
+            buf.append(c)
+        elif c == "," and depth == 0:
+            args.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(c)
+        i += 1
+    args.append("".join(buf).strip())
+    return args
+
+
+def _arg_str(a: str) -> str:
+    if len(a) >= 2 and a[0] == "'" and a[-1] == "'":
+        return _decode_step_string(a[1:-1])
+    return ""
+
+
+def _arg_ref(a: str) -> int | None:
+    m = re.fullmatch(r"#(\d+)", a.strip())
+    return int(m.group(1)) if m else None
+
+
+def _step_entities(text: str):
+    """逐一取出 DATA 區段的 #id=TYPE(args); 。字串裡的分號不會被誤判。"""
+    m = re.search(r"\bDATA\s*;", text)
+    if m:
+        text = text[m.end() :]
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    buf, in_str = [], False
+    for c in text:
+        if c == "'":
+            in_str = not in_str  # '' 會切換兩次，結果正確
+        if c == ";" and not in_str:
+            stmt = "".join(buf).strip()
+            buf = []
+            em = re.match(r"#(\d+)\s*=\s*([A-Z_][A-Z0-9_]*)\s*\((.*)\)\s*$", stmt, re.DOTALL)
+            if em:
+                yield int(em.group(1)), em.group(2), em.group(3)
+            elif stmt.startswith("ENDSEC"):
+                return
+            continue
+        buf.append(c)
+
+
+def parse_step(data: bytes) -> ParseResult:
+    """從組立 STEP（AP203／AP214／AP242）解析產品結構。
+
+    PRODUCT → PRODUCT_DEFINITION_FORMATION → PRODUCT_DEFINITION 建立零件表，
+    NEXT_ASSEMBLY_USAGE_OCCURRENCE 建立父子關係；同一子件出現幾次就是數量。
+    """
+    text = data.decode("utf-8", errors="replace")
+    if "ISO-10303-21" not in text[:200]:
+        raise VersioningError(422, "不是 STEP 檔（缺少 ISO-10303-21 檔頭）")
+    products: dict[int, str] = {}
+    formations: dict[int, int] = {}
+    definitions: dict[int, int] = {}
+    nauo: list[tuple[int, int]] = []
+    for eid, etype, body in _step_entities(text):
+        if etype == "PRODUCT":
+            a = _split_args(body)
+            pid, name = _arg_str(a[0]) if a else "", _arg_str(a[1]) if len(a) > 1 else ""
+            products[eid] = (name or pid).strip()
+        elif etype.startswith("PRODUCT_DEFINITION_FORMATION"):
+            a = _split_args(body)
+            ref = _arg_ref(a[2]) if len(a) > 2 else None
+            if ref:
+                formations[eid] = ref
+        elif etype in ("PRODUCT_DEFINITION", "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"):
+            a = _split_args(body)
+            ref = _arg_ref(a[2]) if len(a) > 2 else None
+            if ref:
+                definitions[eid] = ref
+        elif etype == "NEXT_ASSEMBLY_USAGE_OCCURRENCE":
+            a = _split_args(body)
+            parent, child = (_arg_ref(a[3]), _arg_ref(a[4])) if len(a) > 4 else (None, None)
+            if parent and child:
+                nauo.append((parent, child))
+
+    def name_of(pd: int) -> str:
+        return products.get(formations.get(definitions.get(pd, -1), -1), "") or f"#{pd}"
+
+    result = ParseResult()
+    if not nauo:
+        if products:
+            result.top = next(iter(products.values()))
+        result.notes.append("STEP 檔沒有組立結構（可能是單一零件）")
+        return result
+
+    children_of: "OrderedDict[int, OrderedDict[int, int]]" = OrderedDict()
+    child_set = set()
+    for parent, child in nauo:
+        children_of.setdefault(parent, OrderedDict())
+        children_of[parent][child] = children_of[parent].get(child, 0) + 1
+        child_set.add(child)
+    tops = [p for p in children_of if p not in child_set]
+    if not tops:
+        raise VersioningError(422, "STEP 組立結構有循環，無法判斷頂層組立")
+    top = tops[0]
+    if len(tops) > 1:
+        result.notes.append(f"檔案有 {len(tops)} 個頂層組立，只取第一個：{name_of(top)}")
+    result.top = name_of(top)
+
+    def rows_for(parent: int) -> list[dict]:
+        rows = []
+        for i, (child, count) in enumerate(children_of[parent].items(), start=1):
+            number, name = split_number_name(name_of(child))
+            rows.append(
+                {
+                    "find_no": str(i),
+                    "number": number,
+                    "name": name or name_of(child),
+                    "quantity": count,
+                    "unit": "PCS",
+                    "note": "",
+                    "is_assembly": child in children_of,
+                }
+            )
+        return rows
+
+    result.rows = rows_for(top)
+    seen = {top}
+    queue = [c for c in children_of[top] if c in children_of]
+    while queue:
+        sub = queue.pop(0)
+        if sub in seen:
+            continue
+        seen.add(sub)
+        number, name = split_number_name(name_of(sub))
+        result.subassemblies.append({"number": number, "name": name or name_of(sub), "rows": rows_for(sub)})
+        queue.extend(c for c in children_of[sub] if c in children_of)
+    if result.subassemblies:
+        result.notes.append(f"含 {len(result.subassemblies)} 個子組立，子組立的 BOM 請在各自的文件產生")
+    return result
+
+
+# ---------------------------------------------------------------- 匯出 Excel、打包
+
+
+KIND_LABEL = {"document": "文件", "part": "外購件", "unresolved": "未對應"}
+DOC_TYPE_LABEL = {
+    "model_3d": "3D 模型",
+    "drawing_2d": "2D 圖面",
+    "standard": "設計規範",
+    "form": "文書表單",
+    "catalog": "型錄",
+    "other": "其他",
+}
+
+
+def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = None) -> bytes:
+    """BOM 樹輸出成 Excel。single 只輸出第一階；multi 輸出所有階（項次用 1.2.3 表示階層）。"""
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "BOM"
+    doc = tree["document"]
+    ws.append([f"BOM：{tree['number']} {doc['title']}", None, None, f"版次 {tree['revision']}", "已發行" if tree["released"] else "未發行"])
+    ws["A1"].font = Font(bold=True, size=13)
+    ws.append([])
+    headers = ["階層", "項次", "圖號／料號", "名稱", "類型", "版次", "狀態", "數量", "累計數量", "單位", "供應商", "備註"]
+    ws.append(headers)
+    for c in ws[3]:
+        c.font = Font(bold=True)
+        c.fill = PatternFill("solid", fgColor="DDEBF7")
+    red = Font(color="C00000")
+    nodes = list(iter_nodes(tree["lines"])) if mode == "multi" else tree["lines"]
+    for n in nodes:
+        if n["kind"] == "document":
+            kind = DOC_TYPE_LABEL.get(n["document"]["doc_type"], "文件")
+            state = "已發行" if n["released"] else "未發行"
+        elif n["kind"] == "part":
+            kind, state = "外購件", ""
+        else:
+            kind, state = "未對應", ""
+        qty = n["quantity"]
+        total = n["total_quantity"]
+        ws.append(
+            [
+                n["level"],
+                n["path"] if mode == "multi" else (n["find_no"] or n["path"]),
+                n["number"],
+                n["name"],
+                kind,
+                n["revision"] or "",
+                state,
+                int(qty) if float(qty).is_integer() else qty,
+                int(total) if float(total).is_integer() else total,
+                n["unit"],
+                n["vendor"],
+                n["note"] + (" （循環參照）" if n["cycle"] else ""),
+            ]
+        )
+        row = ws[ws.max_row]
+        if mode == "multi" and n["level"] > 1:
+            row[2].alignment = Alignment(indent=(n["level"] - 1) * 2)
+        if n["kind"] == "unresolved":
+            for c in row:
+                c.font = red
+    for col, width in zip("ABCDEFGHIJKL", [6, 10, 22, 30, 10, 6, 8, 8, 10, 6, 16, 24]):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A4"
+    if files is not None:
+        fs = wb.create_sheet("檔案清單")
+        fs.append(["圖號", "名稱", "類型", "版次", "狀態", "檔名（壓縮檔內）"])
+        for c in fs[1]:
+            c.font = Font(bold=True)
+        for f in files:
+            fs.append([f["number"], f["title"], DOC_TYPE_LABEL.get(f["doc_type"], ""), f["revision"], f["status"], f["path"]])
+        for col, width in zip("ABCDEF", [22, 30, 10, 6, 14, 50]):
+            fs.column_dimensions[col].width = width
+    buf = io.BytesIO()
+    wb.save(buf)
+    data = buf.getvalue()
+    load_workbook(io.BytesIO(data)).close()  # 確認輸出的檔案可以開啟
+    return data
+
+
+def _safe(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "file"
+
+
+def pack(db: Session, doc: Document) -> tuple[Path, str]:
+    """把整個 BOM 樹（含同號的 2D 圖面）的檔案打包成 zip，附 BOM.xlsx。回傳（暫存檔路徑, 下載檔名）。
+
+    每份文件取最新發行版；沒有發行版的用最新版本，並在檔案清單標示「未發行」。
+    """
+    from app.storage import get_storage
+
+    tree = expand(db, doc)
+    docs: "OrderedDict[int, Document]" = OrderedDict([(doc.id, doc)])
+    for n in iter_nodes(tree["lines"]):
+        if n["document"] and n["document"]["id"] not in docs:
+            docs[n["document"]["id"]] = db.get(Document, n["document"]["id"])
+    # 同圖號的 2D 圖面一起打包
+    bases = {d.doc_number for d in docs.values() if d.doc_type == DocType.model_3d and d.doc_number}
+    if bases:
+        for d in db.scalars(
+            select(Document).where(Document.doc_type == DocType.drawing_2d, Document.doc_number.in_(bases))
+        ).all():
+            docs.setdefault(d.id, d)
+
+    storage = get_storage()
+    files: list[dict] = []
+    used: set[str] = set()
+    tmp = tempfile.NamedTemporaryFile(prefix="pdm-pack-", suffix=".zip", delete=False)
+    tmp.close()
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+        for d in docs.values():
+            v = d.latest_released_version
+            status = "已發行" if v else "未發行（最新版本）"
+            v = v or d.latest_version
+            if d.state == DocState.obsolete:
+                status = "作廢"
+            number = number_with_revision(d, v.revision)
+            fname = v.filename if not number or v.filename.startswith(number) else f"{number}_{v.filename}"
+            path = _safe(fname)
+            stem, suffix = Path(path).stem, Path(path).suffix
+            k = 2
+            while path in used:
+                path = f"{stem}({k}){suffix}"
+                k += 1
+            used.add(path)
+            with zf.open(path, "w", force_zip64=True) as out:
+                for chunk in storage.open_stream(v.file.storage_key):
+                    out.write(chunk)
+            files.append(
+                {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision, "status": status, "path": path}
+            )
+        zf.writestr("BOM.xlsx", export_excel(tree, "multi", files))
+    return Path(tmp.name), f"{tree['number'] or doc.title}_pack.zip"
+
+
+# ---------------------------------------------------------------- ERP 用的扁平結構
+
+
+def erp_lines(tree: dict) -> list[dict]:
+    def conv(n):
+        return {
+            "find_no": n["find_no"],
+            "level": n["level"],
+            "kind": n["kind"],
+            "number": n["number"],
+            "name": n["name"],
+            "revision": n["revision"],
+            "released": n["released"],
+            "quantity": n["quantity"],
+            "total_quantity": n["total_quantity"],
+            "unit": n["unit"],
+            "vendor": n["vendor"],
+            "note": n["note"],
+            "children": [conv(c) for c in n["children"]],
+        }
+
+    return [conv(n) for n in tree["lines"]]
+
+
+def search_items(db: Session, q: str, limit: int = 20) -> list[dict]:
+    """BOM 編輯用：同時搜尋文件與外購件。"""
+    q = q.strip()
+    if not q:
+        return []
+    like = f"%{q}%"
+    docs = db.scalars(
+        select(Document)
+        .where(
+            or_(Document.doc_number.ilike(like), Document.title.ilike(like)),
+            Document.doc_type.in_([DocType.model_3d, DocType.drawing_2d]),
+            Document.state != DocState.obsolete,
+        )
+        .options(selectinload(Document.versions))
+        .order_by(Document.doc_number)
+        .limit(limit)
+    ).all()
+    parts = db.scalars(
+        select(PurchasedPart)
+        .where(or_(PurchasedPart.part_number.ilike(like), PurchasedPart.name.ilike(like), PurchasedPart.model_no.ilike(like)))
+        .order_by(PurchasedPart.part_number)
+        .limit(limit)
+    ).all()
+    # 同號的 3D 與 2D 只列 3D
+    seen: set[str] = set()
+    items = []
+    for d in sorted(docs, key=lambda d: DOC_TYPE_PRIORITY.index(d.doc_type)):
+        if d.doc_number in seen:
+            continue
+        seen.add(d.doc_number)
+        items.append({"kind": "document", **doc_brief(d)})
+    items.sort(key=lambda x: x["number"])
+    items += [{"kind": "part", **part_brief(p)} for p in parts]
+    return items

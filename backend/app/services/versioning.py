@@ -86,6 +86,10 @@ def _new_version(
         ecn_id=same[-1].ecn_id if same else None,
     )
     db.add(v)
+    # 新的工作版本沿用上一版的 BOM（BOM 屬於版本，發行版的 BOM 因此凍結）
+    from app.services import bom
+
+    bom.copy_bom(latest, v)
     db.flush()
     return v
 
@@ -333,6 +337,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
     from app.services import changes  # 避免循環匯入
 
     changes.on_released(db, doc, user)
+    from app.services import erp
+
+    erp.on_released(db, doc, v)
     return v
 
 
@@ -358,6 +365,9 @@ def revise(db: Session, doc: Document, user: User, comment: str = "", ecn=None) 
         ecn_id=ecn.id if ecn else None,
     )
     db.add(v)
+    from app.services import bom
+
+    bom.copy_bom(base, v)
     doc.state = DocState.in_work
     db.flush()
     audit.log(

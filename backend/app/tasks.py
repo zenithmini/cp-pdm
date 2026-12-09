@@ -38,3 +38,20 @@ def schedule_email(to: str, subject: str, body: str, link: str = "") -> None:
         send_email(to, subject, body, link)
     else:
         email_task.delay(to, subject, body, link)
+
+
+@celery_app.task(name="pdm.webhook")
+def webhook_task(payload: dict) -> bool:
+    from app.services.erp import send_webhook
+
+    return send_webhook(payload)
+
+
+def schedule_webhook(payload: dict) -> None:
+    """在資料庫 commit 之後呼叫（由 services.erp 自動處理）。"""
+    if settings.task_mode == "inline":
+        from app.services.erp import send_webhook
+
+        send_webhook(payload)
+    else:
+        webhook_task.delay(payload)

@@ -1,0 +1,239 @@
+"""BOM 匯入（Excel、STEP、CAD Worker）、匯出 Excel 與打包下載。"""
+
+import io
+import zipfile
+
+from openpyxl import Workbook, load_workbook
+
+from app.services.bom import parse_step
+from tests.bom_helpers import get_bom, part, purchased, put_bom, release
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def xlsx(rows) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def setup_parts(client, admin):
+    shell = part(client, admin, "RSH320AB0003", "主殼")
+    cover = part(client, admin, "RSH320AB0100", "蓋板")
+    bearing = purchased(client, admin)
+    asm = part(client, admin, "RSH320AA0000", "主機組立")
+    return shell, cover, bearing, asm
+
+
+def import_excel(client, headers, doc_id, data, commit=False):
+    return client.post(
+        f"/api/documents/{doc_id}/bom/import-excel",
+        headers=headers,
+        files={"file": ("bom.xlsx", data, XLSX)},
+        data={"commit": "true" if commit else "false"},
+    )
+
+
+def test_import_solidworks_excel_preview_then_commit(client, admin):
+    shell, cover, bearing, asm = setup_parts(client, admin)
+    data = xlsx(
+        [
+            ["主機組立 BOM"],  # 表頭前的標題列
+            [],
+            ["ITEM NO.", "PART NUMBER", "DESCRIPTION", "QTY."],
+            [1, "RSH320AB0003", "主殼", 1],
+            [2, "RSH320AB0100", "蓋板", 2],
+            ["2.1", "RSH320AB0200", "蓋板子件", 1],  # 子階行略過
+            [3, "BRG-6204ZZ", "軸承", 4],
+            [4, "ZZZ-0001", "未建檔零件", "兩"],
+        ]
+    )
+    r = import_excel(client, admin, asm["id"], data)
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert not p["committed"] and len(p["rows"]) == 4 and p["unresolved"] == 1
+    assert p["rows"][0]["document"]["id"] == shell["id"]
+    assert p["rows"][1]["document"]["id"] == cover["id"] and p["rows"][1]["quantity"] == 2
+    assert p["rows"][2]["part"]["id"] == bearing["id"]
+    assert any("子階" in n for n in p["notes"]) and any("不是數字" in n for n in p["notes"])
+    assert get_bom(client, admin, asm["id"])["lines"] == []  # 預覽不寫入
+
+    r = import_excel(client, admin, asm["id"], data, commit=True)
+    assert r.json()["committed"]
+    tree = get_bom(client, admin, asm["id"])
+    assert [ln["find_no"] for ln in tree["lines"]] == ["1", "2", "3", "4"]
+    assert tree["bom_source"] == "excel" and tree["unresolved"] == 1
+
+
+def test_import_chinese_headers(client, admin):
+    shell, cover, bearing, asm = setup_parts(client, admin)
+    data = xlsx(
+        [
+            ["項次", "圖號／料號", "名稱", "數量", "單位", "備註"],
+            ["1", "RSH320AB0003", "主殼", 1, "PCS", ""],
+            ["2", "BRG-6204ZZ", "軸承", 2, "EA", "NSK"],
+        ]
+    )
+    p = import_excel(client, admin, asm["id"], data).json()
+    assert p["rows"][1]["unit"] == "EA" and p["rows"][1]["note"] == "NSK"
+    assert p["unresolved"] == 0
+
+    bad = xlsx([["甲", "乙"], [1, 2]])
+    r = import_excel(client, admin, asm["id"], bad)
+    assert r.status_code == 422 and "表頭" in r.json()["detail"]
+    r = import_excel(client, admin, asm["id"], b"not excel")
+    assert r.status_code == 422
+
+
+# 最小的 AP214 組立：主機組立含主殼 x1、軸承 x2（同一子件出現兩次）、子組立 x1（子組立含蓋板）
+STEP = """ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('asm.step','2026-01-01T00:00:00',(''),(''),'','','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1=PRODUCT('RSH320AA0000','RSH320AA0000 \\X2\\4E3B6A5F7D447ACB\\X0\\','',(#100));
+#2=PRODUCT('RSH320AB0003','RSH320AB0003_\\X2\\4E3B6BBC\\X0\\.SLDPRT','',(#100));
+#3=PRODUCT('BRG-6204ZZ','BRG-6204ZZ','',(#100));
+#4=PRODUCT('SUB','RSH320AA0100 sub; assy','',(#100));
+#5=PRODUCT('RSH320AB0100','RSH320AB0100','',(#100));
+#11=PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('','',#1,.NOT_KNOWN.);
+#12=PRODUCT_DEFINITION_FORMATION('','',#2);
+#13=PRODUCT_DEFINITION_FORMATION('','',#3);
+#14=PRODUCT_DEFINITION_FORMATION('','',#4);
+#15=PRODUCT_DEFINITION_FORMATION('','',#5);
+#21=PRODUCT_DEFINITION('design','',#11,#200);
+#22=PRODUCT_DEFINITION('design','',#12,#200);
+#23=PRODUCT_DEFINITION('design','',#13,#200);
+#24=PRODUCT_DEFINITION('design','',#14,#200);
+#25=PRODUCT_DEFINITION('design','',#15,#200);
+/* comment; with semicolon */
+#31=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#21,#22,$);
+#32=NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','','',#21,#23,$);
+#33=NEXT_ASSEMBLY_USAGE_OCCURRENCE('3','','',#21,#23,$);
+#34=NEXT_ASSEMBLY_USAGE_OCCURRENCE('4','','',#21,#24,$);
+#35=NEXT_ASSEMBLY_USAGE_OCCURRENCE('5','','',#24,#25,$);
+#40=(GEOMETRIC_REPRESENTATION_CONTEXT(3) REPRESENTATION_CONTEXT('',''));
+ENDSEC;
+END-ISO-10303-21;
+"""
+
+
+def test_parse_step():
+    r = parse_step(STEP.encode())
+    assert r.top == "RSH320AA0000 主機組立"
+    assert [(x["number"], x["name"], x["quantity"]) for x in r.rows] == [
+        ("RSH320AB0003", "主殼", 1),
+        ("BRG-6204ZZ", "BRG-6204ZZ", 2),
+        ("RSH320AA0100", "sub; assy", 1),
+    ]
+    assert r.rows[2]["is_assembly"]
+    assert r.subassemblies[0]["number"] == "RSH320AA0100" and r.subassemblies[0]["rows"][0]["number"] == "RSH320AB0100"
+
+
+def test_bom_from_step_upload_and_document_file(client, admin):
+    shell, cover, bearing, asm = setup_parts(client, admin)
+    r = client.post(
+        f"/api/documents/{asm['id']}/bom/from-step",
+        headers=admin,
+        files={"file": ("asm.step", STEP.encode(), "model/step")},
+        data={"commit": "true"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["subassemblies"][0]["number"] == "RSH320AA0100"
+    tree = get_bom(client, admin, asm["id"])
+    assert tree["bom_source"] == "step"
+    assert [(ln["kind"], ln["quantity"]) for ln in tree["lines"]] == [("document", 1), ("part", 2), ("unresolved", 1)]
+
+    # 文件本身的檔案不是 STEP
+    r = client.post(f"/api/documents/{asm['id']}/bom/from-step", headers=admin)
+    assert r.status_code == 422
+    # 文件本身就是 STEP：直接解析
+    r = client.post(
+        "/api/documents",
+        headers=admin,
+        data={"title": "組立 STEP", "doc_type": "model_3d", "doc_number": "RSH320AA0300"},
+        files={"file": ("RSH320AA0300.step", STEP.encode(), "model/step")},
+    )
+    step_doc = r.json()
+    r = client.post(f"/api/documents/{step_doc['id']}/bom/from-step", headers=admin)
+    assert r.status_code == 200 and len(r.json()["rows"]) == 3 and not r.json()["committed"]
+
+    bad = client.post(
+        f"/api/documents/{asm['id']}/bom/from-step", headers=admin, files={"file": ("x.step", b"hello", "model/step")}
+    )
+    assert bad.status_code == 422
+
+
+def test_export_excel_single_and_multi(client, admin):
+    screw = purchased(client, admin, "SCR-M3X8", "螺絲")
+    plate = part(client, admin, "RSH320AB0000", "板")
+    sub = part(client, admin, "RSH320AA0100", "子組立")
+    top = part(client, admin, "RSH320AA0000", "主機")
+    put_bom(client, admin, sub["id"], [{"find_no": "1", "child_document_id": plate["id"], "quantity": 2}])
+    put_bom(client, admin, top["id"], [
+        {"find_no": "1", "child_document_id": sub["id"], "quantity": 3},
+        {"find_no": "2", "child_part_id": screw["id"], "quantity": 2},
+        {"find_no": "3", "number": "??", "name": "未知"},
+    ])
+
+    r = client.get(f"/api/documents/{top['id']}/bom/export", headers=admin, params={"mode": "multi"})
+    assert r.status_code == 200 and r.headers["content-type"] == XLSX
+    ws = load_workbook(io.BytesIO(r.content)).active
+    rows = [list(row) for row in ws.iter_rows(min_row=4, values_only=True)]
+    assert [(x[0], x[1], x[2], x[7], x[8]) for x in rows] == [
+        (1, "1", "RSH320AA0100", 3, 3),
+        (2, "1.1", "RSH320AB0000", 2, 6),
+        (1, "2", "SCR-M3X8", 2, 2),
+        (1, "3", "??", 1, 1),
+    ]
+    assert ws["C3"].value == "圖號／料號" and rows[3][4] == "未對應"
+
+    r = client.get(f"/api/documents/{top['id']}/bom/export", headers=admin)
+    ws = load_workbook(io.BytesIO(r.content)).active
+    assert ws.max_row == 6
+    # 匯出的單階 Excel 可以再匯入
+    other = part(client, admin, "RSH320AA0200", "複製組立")
+    p = import_excel(client, admin, other["id"], r.content).json()
+    assert [x["number"] for x in p["rows"]] == ["RSH320AA0100", "SCR-M3X8", "??"]
+    assert client.get(f"/api/documents/{top['id']}/bom/export", headers=admin, params={"mode": "x"}).status_code == 422
+
+
+def test_pack_zip(client, admin):
+    plate = part(client, admin, "RSH320AB0000", "板")
+    part(client, admin, "RSH320AB0000", "板圖", doc_type="drawing_2d")
+    sub = part(client, admin, "RSH320AA0100", "子組立")
+    top = part(client, admin, "RSH320AA0000", "主機")
+    put_bom(client, admin, sub["id"], [{"child_document_id": plate["id"], "quantity": 2}])
+    put_bom(client, admin, top["id"], [{"child_document_id": sub["id"]}])
+    release(client, admin, plate["id"])
+
+    r = client.get(f"/api/documents/{top['id']}/pack", headers=admin)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    zf = zipfile.ZipFile(io.BytesIO(r.content))
+    names = zf.namelist()
+    assert "BOM.xlsx" in names and len(names) == 5
+    assert all(n.startswith("RSH320A") for n in names if n != "BOM.xlsx")
+    assert len({n for n in names}) == 5
+    wb = load_workbook(io.BytesIO(zf.read("BOM.xlsx")))
+    files = [list(r) for r in wb["檔案清單"].iter_rows(min_row=2, values_only=True)]
+    status = {(f[0], f[2]): f[4] for f in files}
+    assert status[("RSH320AB0000", "3D 模型")] == "已發行"
+    assert status[("RSH320AA0000", "3D 模型")].startswith("未發行")
+    assert ("RSH320AB0000", "2D 圖面") in status
+
+
+def test_cad_worker_endpoint(client, admin):
+    shell, cover, bearing, asm = setup_parts(client, admin)
+    body = {"filename": "RSH320AA0000.SLDASM", "lines": [{"number": "RSH320AB0003", "quantity": 1}, {"number": "BRG-6204ZZ", "quantity": 2}]}
+    assert client.post(f"/api/documents/{asm['id']}/bom/cad", json=body).status_code == 401
+    key = client.post("/api/api-keys", headers=admin, json={"name": "CAD Worker"}).json()["key"]
+    r = client.post(f"/api/documents/{asm['id']}/bom/cad", json=body, headers={"X-API-Key": key})
+    assert r.status_code == 200, r.text
+    tree = get_bom(client, admin, asm["id"])
+    assert tree["bom_source"] == "cad" and len(tree["lines"]) == 2
