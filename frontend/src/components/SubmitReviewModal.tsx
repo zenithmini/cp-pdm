@@ -1,9 +1,9 @@
 "use client";
 
-import { App, Form, Input, List, Modal, Tag } from "antd";
+import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { api, DOC_TYPES, type Review } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { api, DOC_TYPES, type BomTree, type Review } from "@/lib/api";
 
 export interface SubmitDoc {
   id: number;
@@ -27,6 +27,22 @@ export default function SubmitReviewModal({
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const [unresolved, setUnresolved] = useState<string[]>([]);
+
+  // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
+  const docKey = docs.map((d) => d.id).join(",");
+  useEffect(() => {
+    if (!open) return;
+    const targets = docs.filter((d) => d.doc_type === "model_3d" || d.doc_type === "drawing_2d");
+    Promise.all(
+      targets.map((d) =>
+        api<BomTree>(`/api/documents/${d.id}/bom`)
+          .then((t) => (t.unresolved ? `${d.doc_number}（${t.unresolved} 行）` : null))
+          .catch(() => null),
+      ),
+    ).then((r) => setUnresolved(r.filter((x): x is string => !!x)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, docKey]);
 
   async function submit() {
     const v = await form.validateFields();
@@ -66,6 +82,15 @@ export default function SubmitReviewModal({
           </List.Item>
         )}
       />
+      {unresolved.length > 0 && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="warning"
+          showIcon
+          message="BOM 有未對應的行"
+          description={`${unresolved.join("、")} 的 BOM 有料號找不到對應的文件或外購件。仍可送審，但建議先在 BOM 分頁處理。`}
+        />
+      )}
       <Form form={form} layout="vertical">
         <Form.Item name="title" label="審核單標題" extra="留空則用第一份文件的圖號與名稱">
           <Input maxLength={255} />

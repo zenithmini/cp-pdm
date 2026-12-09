@@ -19,10 +19,12 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import BomPanel from "@/components/BomPanel";
 import CheckinModal from "@/components/CheckinModal";
 import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
+import WhereUsed from "@/components/WhereUsed";
 import {
   ACTIONS,
   api,
@@ -253,6 +255,23 @@ export default function DocumentPage() {
               label: `預覽（${versionText(preview)}）`,
               children: <FileViewer key={preview.id} docId={doc.id} version={preview} />,
             },
+            ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
+              ? [
+                  {
+                    key: "bom",
+                    label: "BOM",
+                    children: (
+                      <BomPanel
+                        key={`${latest.id}-${doc.state}`}
+                        docId={doc.id}
+                        editable={editable && !lockedByOther}
+                        ownFileIsStep={/\.(step|stp)$/i.test(latest.filename)}
+                      />
+                    ),
+                  },
+                  { key: "where-used", label: "被引用", children: <WhereUsed docId={doc.id} /> },
+                ]
+              : []),
             {
               key: "versions",
               label: `版本歷史（${versions.length}）`,

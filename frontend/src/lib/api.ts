@@ -128,6 +128,11 @@ export const ACTIONS: Record<string, string> = {
   execute: "執行",
   close: "結案",
   delete: "刪除",
+  bom_update: "修改 BOM",
+  bom_export: "匯出 BOM",
+  pack: "打包下載",
+  api_key_create: "建立 API 金鑰",
+  api_key_revoke: "停用 API 金鑰",
 };
 
 export const ENTITY_TYPES: Record<string, string> = {
@@ -143,6 +148,7 @@ export const ENTITY_TYPES: Record<string, string> = {
   part: "外購件",
   part_class: "外購件分類",
   vendor: "供應商",
+  api_key: "API 金鑰",
 };
 
 /** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */
@@ -433,3 +439,132 @@ export const PRIORITIES: Record<string, { label: string; color: string }> = {
   high: { label: "高", color: "orange" },
   urgent: { label: "緊急", color: "red" },
 };
+
+// ---------------------------------------------------------------- P4：BOM、ERP
+
+export interface BomDocBrief {
+  id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  revision: string;
+  released_revision: string | null;
+}
+export interface BomPartBrief {
+  id: number;
+  number: string;
+  title: string;
+  status: PartStatus;
+  manufacturer: string;
+  model_no: string;
+  vendor: string;
+}
+export type BomKind = "document" | "part" | "unresolved";
+export interface BomNode {
+  line_id: number;
+  level: number;
+  path: string;
+  find_no: string;
+  quantity: number;
+  total_quantity: number;
+  unit: string;
+  note: string;
+  source: string;
+  kind: BomKind;
+  number: string;
+  name: string;
+  raw_number: string;
+  raw_name: string;
+  document: BomDocBrief | null;
+  part: BomPartBrief | null;
+  revision: string | null;
+  released: boolean | null;
+  vendor: string;
+  cycle: boolean;
+  has_bom: boolean;
+  children: BomNode[];
+}
+export interface BomTree {
+  document: BomDocBrief;
+  version_id: number;
+  version_label: string;
+  revision: string;
+  number: string;
+  released: boolean;
+  editable: boolean;
+  bom_source: string;
+  bom_updated_at: string | null;
+  unresolved: number;
+  lines: BomNode[];
+}
+export interface BomLineInput {
+  find_no: string;
+  quantity: number;
+  unit: string;
+  note: string;
+  child_document_id: number | null;
+  child_part_id: number | null;
+  number: string;
+  name: string;
+}
+export interface BomPreviewRow {
+  find_no: string;
+  number: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  note: string;
+  document: BomDocBrief | null;
+  part: BomPartBrief | null;
+}
+export interface BomImportResult {
+  committed: boolean;
+  top: string;
+  notes: string[];
+  rows: BomPreviewRow[];
+  unresolved: number;
+  subassemblies: { number: string; name: string; rows: number }[];
+}
+export type BomSearchItem = ({ kind: "document" } & BomDocBrief) | ({ kind: "part" } & BomPartBrief);
+export interface WhereUsedEntry extends BomDocBrief {
+  version_label: string;
+  version_released: boolean;
+  quantity: number;
+  unit: string;
+  cycle: boolean;
+  used_in: WhereUsedEntry[];
+}
+export interface ApiKey {
+  id: number;
+  name: string;
+  prefix: string;
+  is_active: boolean;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  key?: string;
+}
+
+export const BOM_KINDS: Record<BomKind, { label: string; color: string }> = {
+  document: { label: "文件", color: "blue" },
+  part: { label: "外購件", color: "cyan" },
+  unresolved: { label: "未對應", color: "red" },
+};
+export const BOM_SOURCES: Record<string, string> = {
+  manual: "手動編輯",
+  excel: "Excel 匯入",
+  step: "STEP 解析",
+  cad: "CAD Worker",
+};
+
+/** 需要登入的下載網址（可放在 <a href>） */
+export function authUrl(path: string) {
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}access_token=${encodeURIComponent(auth.token ?? "")}`;
+}
+
+/** 上傳表單（multipart） */
+export async function apiForm<T>(path: string, form: FormData): Promise<T> {
+  return api<T>(path, { method: "POST", body: form });
+}

@@ -1,0 +1,285 @@
+"use client";
+
+import {
+  DownloadOutlined,
+  EditOutlined,
+  FileExcelOutlined,
+  FileZipOutlined,
+  LinkOutlined,
+  ReloadOutlined,
+  ShareAltOutlined,
+} from "@ant-design/icons";
+import { Alert, App, Button, Dropdown, Empty, Modal, Space, Spin, Table, Tag, Typography } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import BomEditor, { nodeToRow, rowToLine } from "@/components/BomEditor";
+import BomImportModal from "@/components/BomImportModal";
+import ItemPicker from "@/components/ItemPicker";
+import { api, authUrl, BOM_KINDS, BOM_SOURCES, DOC_TYPES, type BomNode, type BomSearchItem, type BomTree } from "@/lib/api";
+
+type Row = Omit<BomNode, "children"> & { key: string; children?: Row[] };
+
+function toRows(nodes: BomNode[], prefix = ""): Row[] {
+  return nodes.map((n, i) => {
+    const key = `${prefix}${i}`;
+    return { ...n, key, children: n.children.length ? toRows(n.children, `${key}.`) : undefined };
+  });
+}
+
+/** 文件明細頁的 BOM 分頁：多階樹狀表格、編輯、匯入、匯出、打包下載。 */
+export default function BomPanel({
+  docId,
+  editable,
+  ownFileIsStep,
+  versionId,
+}: {
+  docId: number;
+  editable: boolean;
+  ownFileIsStep: boolean;
+  versionId?: number;
+}) {
+  const { message } = App.useApp();
+  const [tree, setTree] = useState<BomTree | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [importMode, setImportMode] = useState<"excel" | "step" | null>(null);
+  const [mapping, setMapping] = useState<BomNode | null>(null);
+  const [mapItem, setMapItem] = useState<BomSearchItem | null>(null);
+  const [expanded, setExpanded] = useState<React.Key[]>([]);
+
+  const load = useCallback(async () => {
+    const sp = new URLSearchParams({ levels: "0" });
+    if (versionId) sp.set("version_id", String(versionId));
+    const t = await api<BomTree>(`/api/documents/${docId}/bom?${sp}`);
+    setTree(t);
+  }, [docId, versionId]);
+
+  useEffect(() => {
+    load().catch((e) => message.error(e.message));
+  }, [load, message]);
+
+  if (!tree) return <Spin />;
+  const canEdit = editable && tree.editable;
+  const rows = toRows(tree.lines);
+  const allKeys: string[] = [];
+  const collect = (rs: Row[]) =>
+    rs.forEach((r) => {
+      if (r.children) {
+        allKeys.push(r.key);
+        collect(r.children);
+      }
+    });
+  collect(rows);
+
+  async function saveMapping() {
+    if (!tree || !mapping || !mapItem) return;
+    const lines = tree.lines.map((n) => {
+      const r = nodeToRow(n);
+      if (n.line_id === mapping.line_id) r.item = mapItem;
+      return rowToLine(r);
+    });
+    try {
+      const t = await api<BomTree>(`/api/documents/${docId}/bom`, { method: "PUT", json: { lines } });
+      message.success(`已對應到 ${mapItem.number}`);
+      setMapping(null);
+      setMapItem(null);
+      setTree(t);
+      await load();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
+
+  const exportUrl = (mode: string) =>
+    authUrl(`/api/documents/${docId}/bom/export?mode=${mode}${versionId ? `&version_id=${versionId}` : ""}`);
+
+  return (
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Space wrap style={{ justifyContent: "space-between", width: "100%" }}>
+        <Space wrap>
+          {canEdit && (
+            <>
+              <Button type="primary" icon={<EditOutlined />} onClick={() => setEditing(true)}>
+                編輯 BOM
+              </Button>
+              <Button icon={<FileExcelOutlined />} onClick={() => setImportMode("excel")}>
+                匯入 Excel
+              </Button>
+              <Button icon={<ShareAltOutlined />} onClick={() => setImportMode("step")}>
+                從 STEP 產生
+              </Button>
+            </>
+          )}
+          <Dropdown
+            menu={{
+              items: [
+                { key: "single", label: <a href={exportUrl("single")}>單階 BOM</a> },
+                { key: "multi", label: <a href={exportUrl("multi")}>多階 BOM（含子組立）</a> },
+              ],
+            }}
+          >
+            <Button icon={<DownloadOutlined />}>匯出 Excel</Button>
+          </Dropdown>
+          <Button icon={<FileZipOutlined />} href={authUrl(`/api/documents/${docId}/pack`)}>
+            打包下載
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={() => load()} aria-label="重新整理" />
+        </Space>
+        <Typography.Text type="secondary">
+          {tree.version_label}
+          {tree.released ? "（發行版，BOM 已凍結）" : ""}
+          {tree.bom_source && `・${BOM_SOURCES[tree.bom_source] ?? tree.bom_source}`}
+          {tree.bom_updated_at && `・${dayjs(tree.bom_updated_at).format("YYYY-MM-DD HH:mm")}`}
+        </Typography.Text>
+      </Space>
+
+      {tree.unresolved > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          message={`有 ${tree.unresolved} 行未對應到文件或外購件${canEdit ? "，請點該行的「對應」或編輯 BOM" : ""}`}
+        />
+      )}
+
+      {rows.length === 0 ? (
+        <Empty
+          description={
+            canEdit ? "還沒有 BOM，可以手動編輯、匯入 Excel 或從組立 STEP 產生" : "沒有 BOM"
+          }
+        />
+      ) : (
+        <>
+          <Space>
+            <Button size="small" onClick={() => setExpanded(allKeys)} disabled={!allKeys.length}>
+              全部展開
+            </Button>
+            <Button size="small" onClick={() => setExpanded([])} disabled={!allKeys.length}>
+              全部收合
+            </Button>
+          </Space>
+          <Table<Row>
+            rowKey="key"
+            size="small"
+            pagination={false}
+            dataSource={rows}
+            expandable={{ expandedRowKeys: expanded, onExpandedRowsChange: (k) => setExpanded([...k]) }}
+            rowClassName={(r) => (r.kind === "unresolved" ? "bom-unresolved" : "")}
+            columns={[
+              { title: "項次", width: 110, render: (_, r) => r.path },
+              {
+                title: "圖號／料號",
+                width: 200,
+                render: (_, r) =>
+                  r.document ? (
+                    <Link href={`/documents/${r.document.id}`}>{r.number}</Link>
+                  ) : r.part ? (
+                    <Link href={`/parts/${r.part.id}`}>{r.number}</Link>
+                  ) : (
+                    <Typography.Text type="danger">{r.number || "（無料號）"}</Typography.Text>
+                  ),
+              },
+              {
+                title: "名稱",
+                render: (_, r) => (
+                  <span>
+                    {r.name}
+                    {r.cycle && (
+                      <Tag color="red" style={{ marginLeft: 6 }}>
+                        循環參照
+                      </Tag>
+                    )}
+                  </span>
+                ),
+              },
+              {
+                title: "類型",
+                width: 100,
+                render: (_, r) =>
+                  r.document ? (
+                    <Tag color="blue">{DOC_TYPES[r.document.doc_type]}</Tag>
+                  ) : (
+                    <Tag color={BOM_KINDS[r.kind].color}>{BOM_KINDS[r.kind].label}</Tag>
+                  ),
+              },
+              {
+                title: "版次",
+                width: 110,
+                render: (_, r) =>
+                  r.document ? (
+                    <span>
+                      {r.revision ?? "—"} {r.released ? <Tag color="green">發行</Tag> : <Tag>未發行</Tag>}
+                    </span>
+                  ) : (
+                    r.part?.vendor ?? ""
+                  ),
+              },
+              { title: "數量", width: 70, render: (_, r) => r.quantity },
+              { title: "累計", width: 70, render: (_, r) => (r.level > 1 ? r.total_quantity : "") },
+              { title: "單位", dataIndex: "unit", width: 60 },
+              { title: "備註", dataIndex: "note", width: 160 },
+              ...(canEdit
+                ? [
+                    {
+                      title: "",
+                      width: 80,
+                      render: (_: unknown, r: Row) =>
+                        r.level === 1 && r.kind === "unresolved" ? (
+                          <Button
+                            size="small"
+                            type="link"
+                            icon={<LinkOutlined />}
+                            onClick={() => {
+                              setMapping(r as unknown as BomNode);
+                              setMapItem(null);
+                            }}
+                          >
+                            對應
+                          </Button>
+                        ) : null,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </>
+      )}
+
+      <BomEditor
+        docId={docId}
+        tree={tree}
+        open={editing}
+        onClose={() => setEditing(false)}
+        onSaved={async () => {
+          setEditing(false);
+          await load();
+        }}
+      />
+      {importMode && (
+        <BomImportModal
+          docId={docId}
+          mode={importMode}
+          ownFileIsStep={ownFileIsStep}
+          hasBom={tree.lines.length > 0}
+          open
+          onClose={() => setImportMode(null)}
+          onDone={async () => {
+            setImportMode(null);
+            await load();
+          }}
+        />
+      )}
+      <Modal
+        title={`對應：${mapping?.raw_number ?? ""} ${mapping?.raw_name ?? ""}`}
+        open={!!mapping}
+        onCancel={() => setMapping(null)}
+        onOk={saveMapping}
+        okButtonProps={{ disabled: !mapItem }}
+        okText="對應"
+        destroyOnHidden
+      >
+        <ItemPicker value={mapItem} onSelect={setMapItem} style={{ width: "100%" }} />
+      </Modal>
+      <style>{`.bom-unresolved td { background: #fff1f0 !important; }`}</style>
+    </Space>
+  );
+}

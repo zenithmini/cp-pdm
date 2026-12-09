@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import PartDocuments from "@/components/PartDocuments";
+import WhereUsed from "@/components/WhereUsed";
 import PartFormModal from "@/components/PartFormModal";
 import { api, formatSpec, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -86,6 +87,10 @@ export default function PartPage() {
 
       <Card title="相關文件（規格書、3D 模型）">
         <PartDocuments part={part} editable={editable} onChange={setPart} />
+      </Card>
+
+      <Card title="被引用（用到這個外購件的組立）">
+        <WhereUsed partId={part.id} />
       </Card>
 
       <PartFormModal
