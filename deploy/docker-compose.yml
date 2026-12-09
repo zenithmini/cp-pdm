@@ -29,6 +29,12 @@ x-backend-env: &backend-env
   # ERP webhook（選用）
   PDM_WEBHOOK_URL: ${PDM_WEBHOOK_URL:-}
   PDM_WEBHOOK_SECRET: ${PDM_WEBHOOK_SECRET:-}
+  # AI 輔助（選用；金鑰只放這裡，不存資料庫。供應者在網頁「AI 設定」選擇）
+  PDM_ANTHROPIC_API_KEY: ${PDM_ANTHROPIC_API_KEY:-}
+  PDM_OPENAI_API_KEY: ${PDM_OPENAI_API_KEY:-}
+  PDM_GEMINI_API_KEY: ${PDM_GEMINI_API_KEY:-}
+  PDM_XAI_API_KEY: ${PDM_XAI_API_KEY:-}
+  PDM_OLLAMA_URL: ${PDM_OLLAMA_URL:-http://ollama:11434}
 
 services:
   postgres:
@@ -94,7 +100,22 @@ services:
     depends_on:
       - backend
 
+  # 公司內部本機模型（選用）：docker compose --profile ai-local up -d
+  # 第一次使用先下載模型：docker compose exec ollama ollama pull qwen3 ; docker compose exec ollama ollama pull bge-m3
+  # 有 NVIDIA GPU 時，安裝 nvidia-container-toolkit 後取消下面 deploy 區段的註解
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    profiles: ["ai-local"]
+    volumes:
+      - ollamadata:/root/.ollama
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
 volumes:
+  ollamadata:
   pgdata:
   miniodata:
   redisdata:
