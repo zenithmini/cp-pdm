@@ -1,10 +1,10 @@
 "use client";
 
-import { CheckCircleFilled, CloseCircleFilled, MailOutlined, ReloadOutlined, WarningFilled } from "@ant-design/icons";
-import { Alert, App, Button, Card, List, Space, Spin, Tag, Typography } from "antd";
+import { CheckCircleFilled, CloseCircleFilled, MailOutlined, ReloadOutlined, SyncOutlined, WarningFilled } from "@ant-design/icons";
+import { Alert, App, Button, Card, Descriptions, Input, List, Space, Spin, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 type Level = "ok" | "warn" | "error";
@@ -26,6 +26,102 @@ const LEVEL: Record<Level, { icon: React.ReactNode; color: string; text: string 
   warn: { icon: <WarningFilled style={{ color: "#faad14" }} />, color: "warning", text: "注意" },
   error: { icon: <CloseCircleFilled style={{ color: "#ff4d4f" }} />, color: "error", text: "異常" },
 };
+
+interface LdapTest {
+  service_bind: boolean;
+  found: boolean;
+  error?: string;
+  dn?: string;
+  display_name?: string;
+  email?: string;
+  disabled?: boolean;
+  groups?: string[];
+  role?: Role | null;
+}
+
+/** AD 設定排查：測試帳號、立即同步 */
+function LdapTools({ onSynced }: { onSynced: () => void }) {
+  const { message } = App.useApp();
+  const [username, setUsername] = useState("");
+  const [result, setResult] = useState<LdapTest | null>(null);
+  const [busy, setBusy] = useState<"test" | "sync" | null>(null);
+
+  async function test() {
+    setBusy("test");
+    try {
+      setResult(await api<LdapTest>("/api/system/test-ldap", { method: "POST", json: { username } }));
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sync() {
+    setBusy("sync");
+    try {
+      const r = await api<{ created: number; updated: number; disabled: number }>("/api/system/ldap-sync", { method: "POST" });
+      message.success(`同步完成：新增 ${r.created}、更新 ${r.updated}、停用 ${r.disabled} 人`);
+      onSynced();
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card
+      title="AD 登入"
+      extra={
+        <Button icon={<SyncOutlined />} loading={busy === "sync"} onClick={sync}>
+          立即同步
+        </Button>
+      }
+    >
+      <Space.Compact style={{ width: 420 }}>
+        <Input
+          placeholder="輸入 AD 帳號測試，例 wang.xm"
+          aria-label="測試 AD 帳號"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          onPressEnter={test}
+        />
+        <Button type="primary" loading={busy === "test"} onClick={test}>
+          測試 AD 帳號
+        </Button>
+      </Space.Compact>
+      {result && (
+        <div style={{ marginTop: 16 }} data-testid="ldap-test-result">
+          {!result.service_bind ? (
+            <Alert type="error" showIcon message="服務帳號無法連線 AD" description={result.error} />
+          ) : !result.found ? (
+            <Alert type="warning" showIcon message="服務帳號正常，但找不到這個帳號" description="確認帳號名稱與 PDM_LDAP_USER_FILTER、PDM_LDAP_BASE_DN" />
+          ) : (
+            <Descriptions size="small" column={1} bordered>
+              <Descriptions.Item label="DN">{result.dn}</Descriptions.Item>
+              <Descriptions.Item label="姓名／Email">
+                {result.display_name}　{result.email || "（AD 沒有 Email）"}
+              </Descriptions.Item>
+              <Descriptions.Item label="PDM 角色">
+                {result.disabled ? (
+                  <Tag color="red">AD 帳號已停用</Tag>
+                ) : result.role ? (
+                  <Tag color="green">{ROLES[result.role]}</Tag>
+                ) : (
+                  <Tag color="red">不在任何 PDM 角色群組，不能登入</Tag>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="所屬群組（含巢狀）">
+                {result.groups?.length ? result.groups.map((g) => <div key={g}>{g}</div>) : "—"}
+              </Descriptions.Item>
+            </Descriptions>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 /** 系統狀態：資料庫、檔案儲存、背景工作、Email、備份、CAD Worker、AI */
 export default function SystemPage() {
@@ -104,6 +200,7 @@ export default function SystemPage() {
           )}
         />
       </Card>
+      {data.items.some((i) => i.key === "ldap" && !i.message.startsWith("未啟用")) && <LdapTools onSynced={load} />}
     </Space>
   );
 }

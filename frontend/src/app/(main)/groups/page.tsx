@@ -11,6 +11,8 @@ export default function GroupsPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [editing, setEditing] = useState<Group | "new" | null>(null);
   const [form] = Form.useForm();
+  const [ldap, setLdap] = useState(false);
+  const mapped = (Form.useWatch("ldap_group", form) ?? "").trim() !== "";
 
   const load = useCallback(async () => {
     const [g, u] = await Promise.all([api<Group[]>("/api/groups"), api<User[]>("/api/users")]);
@@ -19,11 +21,17 @@ export default function GroupsPage() {
   }, []);
   useEffect(() => {
     load();
+    api<{ ldap_enabled: boolean }>("/api/auth/config").then((c) => setLdap(c.ldap_enabled));
   }, [load]);
 
   async function save() {
     const v = await form.validateFields();
-    const json = { name: v.name, description: v.description ?? "", member_ids: v.member_ids ?? [] };
+    const json = {
+      name: v.name,
+      description: v.description ?? "",
+      member_ids: v.member_ids ?? [],
+      ldap_group: (v.ldap_group ?? "").trim() || null,
+    };
     try {
       if (editing === "new") await api("/api/groups", { method: "POST", json });
       else if (editing) await api(`/api/groups/${editing.id}`, { method: "PUT", json });
@@ -62,14 +70,28 @@ export default function GroupsPage() {
       }
     >
       <Typography.Paragraph type="secondary">
-        審核流程的每一關指定一個群組（例如設計主管、品保）。人員異動時只要調整群組成員，不用改流程。
+        審核流程的每一關指定群組（例如設計主管、品保）。人員異動時只要調整群組成員，不用改流程；啟用 AD 登入時，群組也可以對應 AD 群組自動同步成員。
       </Typography.Paragraph>
       <Table<Group>
         rowKey="id"
         dataSource={groups}
         pagination={false}
         columns={[
-          { title: "群組", dataIndex: "name", width: 160 },
+          {
+            title: "群組",
+            dataIndex: "name",
+            width: 180,
+            render: (n, g) => (
+              <Space direction="vertical" size={0}>
+                <span>{n}</span>
+                {g.ldap_group && (
+                  <Tag color="blue" title={g.ldap_group}>
+                    AD 同步
+                  </Tag>
+                )}
+              </Space>
+            ),
+          },
           { title: "說明", dataIndex: "description" },
           {
             title: "成員",
@@ -117,8 +139,18 @@ export default function GroupsPage() {
           <Form.Item name="description" label="說明">
             <Input />
           </Form.Item>
-          <Form.Item name="member_ids" label="成員">
+          {ldap && (
+            <Form.Item
+              name="ldap_group"
+              label="對應 AD 群組（選填）"
+              extra="填 AD 群組的 DN，例：CN=QA-Team,OU=Groups,DC=company,DC=local。設定後成員由 AD 自動同步（登入時與每天一次），不能手動修改。"
+            >
+              <Input allowClear placeholder="不填＝手動管理成員" />
+            </Form.Item>
+          )}
+          <Form.Item name="member_ids" label="成員" extra={mapped ? "由 AD 群組同步" : undefined}>
             <Select
+              disabled={mapped}
               mode="multiple"
               optionFilterProp="label"
               options={users
