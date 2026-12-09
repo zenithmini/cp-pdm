@@ -1,0 +1,170 @@
+"use client";
+
+import { FileOutlined, LockOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Input, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import dayjs from "dayjs";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import NewDocumentModal from "@/components/NewDocumentModal";
+import { api, DOC_STATES, DOC_TYPES, fileUrl, type Category, type Doc, type DocType, type Project } from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+const PAGE_SIZE = 20;
+
+function Thumb({ doc }: { doc: Doc }) {
+  const v = doc.latest_version;
+  if (v?.has_thumbnail) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={fileUrl(doc.id, v.id, "thumbnail")} alt="" style={{ width: 48, height: 48, objectFit: "contain" }} />;
+  }
+  return <FileOutlined style={{ fontSize: 28, color: "#bbb", width: 48, textAlign: "center" }} />;
+}
+
+export default function DocumentsPage() {
+  const user = useCurrentUser();
+  const router = useRouter();
+  const params = useSearchParams();
+  const mine = params.get("mine") === "1";
+  const { message } = App.useApp();
+
+  const [q, setQ] = useState("");
+  const [docType, setDocType] = useState<DocType | undefined>();
+  const [projectId, setProjectId] = useState<number | undefined>();
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ total: number; items: Doc[] }>({ total: 0, items: [] });
+  const [loading, setLoading] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    api<Project[]>("/api/projects").then(setProjects);
+    api<Category[]>("/api/categories").then(setCategories);
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const sp = new URLSearchParams({ offset: String((page - 1) * PAGE_SIZE), limit: String(PAGE_SIZE) });
+    if (q) sp.set("q", q);
+    if (docType) sp.set("doc_type", docType);
+    if (projectId) sp.set("project_id", String(projectId));
+    if (mine) sp.set("checked_out_by_me", "true");
+    try {
+      setData(await api(`/api/documents?${sp}`));
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [q, docType, projectId, page, mine, message]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <Card
+      title={mine ? "我簽出的文件" : "文件庫"}
+      extra={
+        canEdit(user) && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+            新增文件
+          </Button>
+        )
+      }
+    >
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Input.Search
+          placeholder="搜尋文件編號、名稱、說明、檔名"
+          allowClear
+          style={{ width: 320 }}
+          onSearch={(v) => {
+            setPage(1);
+            setQ(v);
+          }}
+        />
+        <Select
+          placeholder="類型"
+          allowClear
+          style={{ width: 140 }}
+          value={docType}
+          onChange={(v) => {
+            setPage(1);
+            setDocType(v);
+          }}
+          options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))}
+        />
+        <Select
+          placeholder="專案"
+          allowClear
+          style={{ width: 200 }}
+          value={projectId}
+          onChange={(v) => {
+            setPage(1);
+            setProjectId(v);
+          }}
+          options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+        />
+      </Space>
+      <Table<Doc>
+        rowKey="id"
+        loading={loading}
+        dataSource={data.items}
+        onRow={(doc) => ({ onClick: () => router.push(`/documents/${doc.id}`), style: { cursor: "pointer" } })}
+        pagination={{ current: page, pageSize: PAGE_SIZE, total: data.total, onChange: setPage, showTotal: (t) => `共 ${t} 筆` }}
+        columns={[
+          { title: "", width: 64, render: (_, d) => <Thumb doc={d} /> },
+          {
+            title: "文件編號",
+            dataIndex: "doc_number",
+            width: 130,
+            render: (v, d) => <Link href={`/documents/${d.id}`} onClick={(e) => e.stopPropagation()}>{v}</Link>,
+          },
+          {
+            title: "名稱",
+            render: (_, d) => (
+              <>
+                <Typography.Text strong>{d.title}</Typography.Text>
+                <br />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {d.latest_version?.filename}
+                </Typography.Text>
+              </>
+            ),
+          },
+          { title: "類型", dataIndex: "doc_type", width: 110, render: (t: DocType) => DOC_TYPES[t] },
+          { title: "專案", width: 140, render: (_, d) => d.project?.code ?? "—" },
+          { title: "版本", width: 70, render: (_, d) => d.latest_version?.label },
+          {
+            title: "狀態",
+            width: 150,
+            render: (_, d) => (
+              <Space size={4}>
+                <Tag color={DOC_STATES[d.state].color}>{DOC_STATES[d.state].label}</Tag>
+                {d.checkout && (
+                  <Tooltip title={`${d.checkout.user.display_name} 於 ${dayjs(d.checkout.checked_out_at).format("YYYY-MM-DD HH:mm")} 簽出`}>
+                    <Tag icon={<LockOutlined />} color={d.checkout.user.id === user.id ? "gold" : "red"}>
+                      {d.checkout.user.display_name}
+                    </Tag>
+                  </Tooltip>
+                )}
+              </Space>
+            ),
+          },
+          { title: "更新時間", dataIndex: "updated_at", width: 150, render: (v) => dayjs(v).format("YYYY-MM-DD HH:mm") },
+        ]}
+      />
+      <NewDocumentModal
+        open={creating}
+        projects={projects}
+        categories={categories}
+        onClose={() => setCreating(false)}
+        onCreated={(doc) => {
+          setCreating(false);
+          router.push(`/documents/${doc.id}`);
+        }}
+      />
+    </Card>
+  );
+}

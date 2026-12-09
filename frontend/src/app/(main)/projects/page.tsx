@@ -1,0 +1,138 @@
+"use client";
+
+import { PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Col, Form, Input, Modal, Row, Select, Table } from "antd";
+import { useCallback, useEffect, useState } from "react";
+import { api, type Category, type Project } from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+export default function ProjectsPage() {
+  const user = useCurrentUser();
+  const { message } = App.useApp();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [editing, setEditing] = useState<Project | "new" | null>(null);
+  const [catOpen, setCatOpen] = useState(false);
+  const [projectForm] = Form.useForm();
+  const [catForm] = Form.useForm();
+
+  const load = useCallback(async () => {
+    setProjects(await api("/api/projects"));
+    setCategories(await api("/api/categories"));
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function saveProject() {
+    const v = await projectForm.validateFields();
+    try {
+      if (editing === "new") await api("/api/projects", { method: "POST", json: v });
+      else if (editing) await api(`/api/projects/${editing.id}`, { method: "PUT", json: v });
+      message.success("已儲存");
+      setEditing(null);
+      load();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
+
+  async function saveCategory() {
+    const v = await catForm.validateFields();
+    try {
+      await api("/api/categories", { method: "POST", json: { name: v.name, parent_id: v.parent_id ?? null } });
+      message.success("已新增分類");
+      setCatOpen(false);
+      catForm.resetFields();
+      load();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
+
+  const catName = (id: number | null) => categories.find((c) => c.id === id)?.name ?? "—";
+  const editable = canEdit(user);
+
+  return (
+    <Row gutter={16}>
+      <Col xs={24} xl={14}>
+        <Card
+          title="專案"
+          extra={
+            editable && (
+              <Button
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  projectForm.resetFields();
+                  setEditing("new");
+                }}
+              >
+                新增專案
+              </Button>
+            )
+          }
+        >
+          <Table<Project>
+            rowKey="id"
+            dataSource={projects}
+            pagination={false}
+            onRow={(p) =>
+              editable
+                ? {
+                    onClick: () => {
+                      projectForm.setFieldsValue(p);
+                      setEditing(p);
+                    },
+                    style: { cursor: "pointer" },
+                  }
+                : {}
+            }
+            columns={[
+              { title: "代號", dataIndex: "code", width: 140 },
+              { title: "名稱", dataIndex: "name" },
+              { title: "說明", dataIndex: "description" },
+            ]}
+          />
+        </Card>
+      </Col>
+      <Col xs={24} xl={10}>
+        <Card title="分類" extra={editable && <Button icon={<PlusOutlined />} onClick={() => setCatOpen(true)}>新增分類</Button>}>
+          <Table<Category>
+            rowKey="id"
+            dataSource={categories}
+            pagination={false}
+            columns={[
+              { title: "名稱", dataIndex: "name" },
+              { title: "上層分類", dataIndex: "parent_id", render: catName },
+            ]}
+          />
+        </Card>
+      </Col>
+
+      <Modal title={editing === "new" ? "新增專案" : "編輯專案"} open={!!editing} onOk={saveProject} onCancel={() => setEditing(null)}>
+        <Form form={projectForm} layout="vertical">
+          <Form.Item name="code" label="專案代號" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="name" label="名稱" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="description" label="說明" initialValue="">
+            <Input.TextArea rows={3} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="新增分類" open={catOpen} onOk={saveCategory} onCancel={() => setCatOpen(false)}>
+        <Form form={catForm} layout="vertical">
+          <Form.Item name="name" label="名稱" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="parent_id" label="上層分類">
+            <Select allowClear options={categories.map((c) => ({ value: c.id, label: c.name }))} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Row>
+  );
+}

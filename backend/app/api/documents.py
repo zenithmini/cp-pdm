@@ -1,0 +1,292 @@
+import json
+import mimetypes
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import selectinload
+
+from app.config import get_settings
+from app.deps import DB, CurrentUser, Editor
+from app.models import AuditLog, Category, CheckOut, Document, DocType, DocumentVersion, Project
+from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
+from app.services import audit, versioning
+from app.services.versioning import Upload, VersioningError
+from app.storage import get_storage, spool_upload
+from app.tasks import schedule_thumbnail
+
+router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+# 補上 CAD 相關的 MIME 類型，讓瀏覽器與檢視器能辨識
+for _ext, _type in {
+    ".step": "model/step",
+    ".stp": "model/step",
+    ".stl": "model/stl",
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".dwg": "image/vnd.dwg",
+    ".dxf": "image/vnd.dxf",
+    ".sldprt": "application/x-sldprt",
+    ".sldasm": "application/x-sldasm",
+    ".slddrw": "application/x-slddrw",
+    ".ipt": "application/x-inventor-part",
+    ".iam": "application/x-inventor-assembly",
+    ".idw": "application/x-inventor-drawing",
+}.items():
+    mimetypes.add_type(_type, _ext)
+
+
+def _load(db, doc_id: int) -> Document:
+    doc = db.scalar(
+        select(Document)
+        .where(Document.id == doc_id)
+        .options(
+            selectinload(Document.versions).selectinload(DocumentVersion.file),
+            selectinload(Document.versions).selectinload(DocumentVersion.created_by),
+            selectinload(Document.checkout).selectinload(CheckOut.user),
+        )
+    )
+    if not doc:
+        raise HTTPException(404, "找不到文件")
+    return doc
+
+
+def _version(doc: Document, version_id: int) -> DocumentVersion:
+    for v in doc.versions:
+        if v.id == version_id:
+            return v
+    raise HTTPException(404, "找不到版本")
+
+
+def _receive(file: UploadFile) -> Upload:
+    filename = (file.filename or "unnamed").replace("\\", "/").rsplit("/", 1)[-1]
+    try:
+        path, sha, size = spool_upload(file.file, get_settings().max_upload_mb * 1024 * 1024)
+    except ValueError:
+        raise HTTPException(413, "檔案超過大小上限")
+    content_type = file.content_type or ""
+    if not content_type or content_type == "application/octet-stream":
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    return Upload(path=path, sha256=sha, size=size, filename=filename, content_type=content_type)
+
+
+def _check_refs(db, project_id: int | None, category_id: int | None) -> None:
+    if project_id is not None and not db.get(Project, project_id):
+        raise HTTPException(404, "找不到專案")
+    if category_id is not None and not db.get(Category, category_id):
+        raise HTTPException(404, "找不到分類")
+
+
+def _after_commit(v: DocumentVersion) -> None:
+    if v.file.preview_status == "pending":
+        schedule_thumbnail(v.file.id, v.filename)
+
+
+@router.get("", response_model=DocumentPage)
+def search_documents(
+    db: DB,
+    user: CurrentUser,
+    q: str | None = None,
+    doc_type: DocType | None = None,
+    project_id: int | None = None,
+    category_id: int | None = None,
+    checked_out_by_me: bool = False,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    stmt = select(Document)
+    if q:
+        like = f"%{q.strip()}%"
+        filename_hit = select(DocumentVersion.id).where(
+            DocumentVersion.document_id == Document.id, DocumentVersion.filename.ilike(like)
+        )
+        stmt = stmt.where(
+            or_(
+                Document.doc_number.ilike(like),
+                Document.title.ilike(like),
+                Document.description.ilike(like),
+                filename_hit.exists(),
+            )
+        )
+    if doc_type:
+        stmt = stmt.where(Document.doc_type == doc_type)
+    if project_id:
+        stmt = stmt.where(Document.project_id == project_id)
+    if category_id:
+        stmt = stmt.where(Document.category_id == category_id)
+    if checked_out_by_me:
+        stmt = stmt.join(CheckOut).where(CheckOut.user_id == user.id)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    docs = db.scalars(
+        stmt.options(
+            selectinload(Document.versions).selectinload(DocumentVersion.file),
+            selectinload(Document.versions).selectinload(DocumentVersion.created_by),
+            selectinload(Document.checkout).selectinload(CheckOut.user),
+            selectinload(Document.project),
+            selectinload(Document.category),
+            selectinload(Document.created_by),
+        )
+        .order_by(Document.updated_at.desc(), Document.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return DocumentPage(total=total, items=[DocumentOut.build(d) for d in docs])
+
+
+@router.post("", response_model=DocumentOut, status_code=201)
+def create_document(
+    db: DB,
+    user: Editor,
+    file: Annotated[UploadFile, File()],
+    title: Annotated[str, Form(min_length=1, max_length=255)],
+    doc_type: Annotated[DocType, Form()],
+    description: Annotated[str, Form()] = "",
+    project_id: Annotated[int | None, Form()] = None,
+    category_id: Annotated[int | None, Form()] = None,
+    attributes: Annotated[str, Form(description="JSON 物件")] = "{}",
+    comment: Annotated[str, Form()] = "",
+    doc_number: Annotated[str, Form(max_length=32, description="留空則自動編號")] = "",
+):
+    try:
+        attrs = json.loads(attributes or "{}")
+        if not isinstance(attrs, dict):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "attributes 必須是 JSON 物件")
+    _check_refs(db, project_id, category_id)
+    upload = _receive(file)
+    try:
+        doc = versioning.create_document(
+            db,
+            user,
+            title=title,
+            doc_type=doc_type,
+            upload=upload,
+            description=description,
+            project_id=project_id,
+            category_id=category_id,
+            attributes=attrs,
+            comment=comment,
+            doc_number=doc_number or None,
+        )
+        db.commit()
+    finally:
+        upload.path.unlink(missing_ok=True)
+    _after_commit(doc.latest_version)
+    db.expire_all()
+    return DocumentOut.build(_load(db, doc.id))
+
+
+@router.get("/{doc_id}", response_model=DocumentOut)
+def get_document(db: DB, _: CurrentUser, doc_id: int):
+    return DocumentOut.build(_load(db, doc_id))
+
+
+@router.patch("/{doc_id}", response_model=DocumentOut)
+def update_document(db: DB, user: Editor, doc_id: int, body: DocumentUpdate):
+    doc = _load(db, doc_id)
+    if doc.checkout and doc.checkout.user_id != user.id:
+        raise HTTPException(409, f"文件已被 {doc.checkout.user.display_name} 簽出")
+    data = body.model_dump(exclude_unset=True)
+    _check_refs(db, data.get("project_id"), data.get("category_id"))
+    for k, v in data.items():
+        setattr(doc, k, v)
+    audit.log(db, user, "update", "document", doc.id, fields=sorted(data))
+    db.commit()
+    return DocumentOut.build(_load(db, doc_id))
+
+
+@router.get("/{doc_id}/versions", response_model=list[VersionOut])
+def list_versions(db: DB, _: CurrentUser, doc_id: int):
+    doc = _load(db, doc_id)
+    return [VersionOut.build(v) for v in reversed(doc.versions)]
+
+
+@router.post("/{doc_id}/checkout", response_model=DocumentOut)
+def checkout(db: DB, user: Editor, doc_id: int, body: CheckOutIn | None = None):
+    doc = _load(db, doc_id)
+    versioning.checkout(db, doc, user, body.note if body else "")
+    db.commit()
+    return DocumentOut.build(_load(db, doc_id))
+
+
+@router.post("/{doc_id}/undo-checkout", response_model=DocumentOut)
+def undo_checkout(db: DB, user: Editor, doc_id: int):
+    doc = _load(db, doc_id)
+    versioning.undo_checkout(db, doc, user)
+    db.commit()
+    db.expire_all()
+    return DocumentOut.build(_load(db, doc_id))
+
+
+@router.post("/{doc_id}/checkin", response_model=VersionOut, status_code=201)
+def checkin(
+    db: DB,
+    user: Editor,
+    doc_id: int,
+    file: Annotated[UploadFile, File()],
+    comment: Annotated[str, Form()] = "",
+    keep_checked_out: Annotated[bool, Form()] = False,
+):
+    doc = _load(db, doc_id)
+    # 先檢查鎖定再接收檔案，避免白白上傳大檔
+    if not doc.checkout or doc.checkout.user_id != user.id:
+        raise HTTPException(409, "請先簽出文件再簽入")
+    upload = _receive(file)
+    try:
+        v = versioning.checkin(db, doc, user, upload, comment, keep_checked_out)
+        db.commit()
+    finally:
+        upload.path.unlink(missing_ok=True)
+    _after_commit(v)
+    db.expire_all()
+    return VersionOut.build(_version(_load(db, doc_id), v.id))
+
+
+@router.post("/{doc_id}/versions/{version_id}/restore", response_model=VersionOut, status_code=201)
+def restore(db: DB, user: Editor, doc_id: int, version_id: int, body: RestoreIn | None = None):
+    doc = _load(db, doc_id)
+    v = versioning.restore(db, doc, _version(doc, version_id), user, body.comment if body else "")
+    db.commit()
+    return VersionOut.build(v)
+
+
+def _stream(key: str, filename: str, content_type: str, inline: bool) -> StreamingResponse:
+    disposition = "inline" if inline else "attachment"
+    ascii_name = filename.encode("ascii", "ignore").decode() or "file"
+    headers = {
+        "Content-Disposition": f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "private, max-age=3600",
+    }
+    return StreamingResponse(get_storage().open_stream(key), media_type=content_type, headers=headers)
+
+
+@router.get("/{doc_id}/versions/{version_id}/download")
+def download(db: DB, user: CurrentUser, doc_id: int, version_id: int, inline: bool = False):
+    doc = _load(db, doc_id)
+    v = _version(doc, version_id)
+    audit.log(db, user, "preview" if inline else "download", "document", doc.id, version=v.label)
+    db.commit()
+    return _stream(v.file.storage_key, v.filename, v.content_type, inline)
+
+
+@router.get("/{doc_id}/versions/{version_id}/thumbnail")
+def thumbnail(db: DB, _: CurrentUser, doc_id: int, version_id: int):
+    v = _version(_load(db, doc_id), version_id)
+    if not v.file.thumbnail_key:
+        raise HTTPException(404, "沒有縮圖")
+    return _stream(v.file.thumbnail_key, "thumbnail.png", "image/png", True)
+
+
+@router.get("/{doc_id}/history", response_model=list[AuditOut])
+def history(db: DB, _: CurrentUser, doc_id: int):
+    _load(db, doc_id)
+    return db.scalars(
+        select(AuditLog)
+        .where(AuditLog.entity_type == "document", AuditLog.entity_id == doc_id)
+        .options(selectinload(AuditLog.user))
+        .order_by(AuditLog.id.desc())
+        .limit(200)
+    ).all()

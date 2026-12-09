@@ -1,0 +1,60 @@
+import os
+import tempfile
+
+# 必須在匯入 app 之前設定：測試用 SQLite、本機檔案儲存、同步產生縮圖
+_tmp = tempfile.mkdtemp(prefix="pdm-test-")
+os.environ.update(
+    PDM_DATABASE_URL=f"sqlite:///{_tmp}/test.db",
+    PDM_STORAGE_BACKEND="local",
+    PDM_LOCAL_STORAGE_DIR=f"{_tmp}/files",
+    PDM_TASK_MODE="inline",
+    PDM_ADMIN_USERNAME="admin",
+    PDM_ADMIN_PASSWORD="admin123",
+)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.db import Base, engine  # noqa: E402
+from app.main import app, init_db  # noqa: E402
+from app.storage import LocalStorage, set_storage  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_db(tmp_path):
+    Base.metadata.drop_all(engine)
+    init_db()
+    set_storage(LocalStorage(str(tmp_path / "files")))
+    yield
+    set_storage(None)
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def login(client, username="admin", password="admin123") -> dict:
+    r = client.post("/api/auth/login", data={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture
+def admin(client):
+    return login(client)
+
+
+@pytest.fixture
+def make_user(client, admin):
+    def _make(username, role="engineer"):
+        r = client.post(
+            "/api/users",
+            headers=admin,
+            json={"username": username, "display_name": username.title(), "password": "password123", "role": role},
+        )
+        assert r.status_code == 201, r.text
+        return login(client, username, "password123")
+
+    return _make

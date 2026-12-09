@@ -1,0 +1,84 @@
+# PDM P1 部署：docker compose --env-file .env up -d --build
+# 服務：PostgreSQL（含 pgvector，供日後 AI 搜尋）、MinIO、Redis、後端 API、背景 Worker、前端
+
+x-backend-env: &backend-env
+  PDM_DATABASE_URL: postgresql+psycopg://pdm:${POSTGRES_PASSWORD}@postgres:5432/pdm
+  PDM_SECRET_KEY: ${PDM_SECRET_KEY}
+  PDM_ADMIN_USERNAME: ${PDM_ADMIN_USERNAME:-admin}
+  PDM_ADMIN_PASSWORD: ${PDM_ADMIN_PASSWORD}
+  PDM_STORAGE_BACKEND: s3
+  PDM_S3_ENDPOINT_URL: http://minio:9000
+  PDM_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+  PDM_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  PDM_S3_BUCKET: pdm-files
+  PDM_TASK_MODE: celery
+  PDM_REDIS_URL: redis://redis:6379/0
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pdm
+      POSTGRES_USER: pdm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pdm -d pdm"]
+      interval: 5s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - miniodata:/data
+    ports:
+      - "9001:9001" # MinIO 管理介面（只在內網開放）
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ../backend
+    restart: unless-stopped
+    command: celery -A app.tasks worker -l info --concurrency 2
+    environment: *backend-env
+    depends_on:
+      - backend
+
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${PDM_HTTP_PORT:-3000}:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  miniodata:
+  redisdata:
