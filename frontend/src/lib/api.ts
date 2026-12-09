@@ -650,6 +650,28 @@ export interface BomPreviewRow {
   note: string;
   document: BomDocBrief | null;
   part: BomPartBrief | null;
+  is_assembly: boolean;
+}
+export type BomSubStatus = "missing" | "self" | "locked" | "new" | "same" | "diff";
+export const BOM_SUB_STATUS: Record<BomSubStatus, { label: string; color?: string }> = {
+  new: { label: "新增", color: "green" },
+  same: { label: "相同" },
+  diff: { label: "有差異", color: "orange" },
+  locked: { label: "不能修改", color: "default" },
+  missing: { label: "找不到文件", color: "red" },
+  self: { label: "略過" },
+};
+export interface BomSubassemblyPlan {
+  number: string;
+  name: string;
+  path: string;
+  status: BomSubStatus;
+  reason: string;
+  document: BomDocBrief | null;
+  rows: BomPreviewRow[];
+  unresolved: number;
+  diff: { added: number; removed: number; changed: number } | null;
+  default_selected: boolean;
 }
 export interface BomImportResult {
   committed: boolean;
@@ -657,7 +679,9 @@ export interface BomImportResult {
   notes: string[];
   rows: BomPreviewRow[];
   unresolved: number;
-  subassemblies: { number: string; name: string; rows: number }[];
+  subassemblies: BomSubassemblyPlan[];
+  missing: number;
+  written: string[];
 }
 export type BomSearchItem = ({ kind: "document" } & BomDocBrief) | ({ kind: "part" } & BomPartBrief);
 export interface WhereUsedEntry extends BomDocBrief {
