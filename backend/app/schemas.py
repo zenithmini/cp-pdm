@@ -612,6 +612,7 @@ class ReviewStepOut(BaseModel):
 class ReviewItemOut(BaseModel):
     document: DocRef
     version: VersionRef
+    base_version_id: int | None = None  # 圖面比對的預設舊版（P15）
 
 
 class ReviewBrief(BaseModel):
@@ -770,6 +771,7 @@ class ECNIn(BaseModel):
 class ECNItemOut(BaseModel):
     document: DocRef
     from_revision: str
+    from_version_id: int | None = None  # 圖面比對用：原版次最後一個發行版（P15）
     to_version: VersionRef | None
     done: bool
 

@@ -20,7 +20,7 @@ from app.schemas import (
     ReviewOut,
     VersionRef,
 )
-from app.services import audit, changes, workflow
+from app.services import audit, changes, visual_compare, workflow
 from app.api.reviews import load_review, review_out
 
 router = APIRouter(prefix="/api/changes", tags=["changes"])
@@ -62,6 +62,7 @@ def _ecn_out(db, n: ChangeNotice) -> ECNOut:
             ECNItemOut(
                 document=DocRef.build(i.document),
                 from_revision=i.from_revision,
+                from_version_id=(b.id if (b := visual_compare.ecn_base(i)) else None),
                 to_version=VersionRef.build(i.to_version) if i.to_version else None,
                 done=changes.item_done(i),
             )

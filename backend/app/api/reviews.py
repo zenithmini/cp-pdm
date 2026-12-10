@@ -34,7 +34,7 @@ from app.schemas import (
     UserBrief,
     VersionRef,
 )
-from app.services import workflow
+from app.services import visual_compare, workflow
 
 router = APIRouter(prefix="/api/reviews", tags=["workflow"])
 
@@ -100,7 +100,14 @@ def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
         **brief.model_dump(),
         comment=r.comment,
         steps=[step_out(s) for s in r.steps],
-        items=[ReviewItemOut(document=DocRef.build(i.document), version=VersionRef.build(i.version)) for i in r.items],
+        items=[
+            ReviewItemOut(
+                document=DocRef.build(i.document),
+                version=VersionRef.build(i.version),
+                base_version_id=(b.id if (b := visual_compare.default_base(i.document, i.version)) else None),
+            )
+            for i in r.items
+        ],
         ecr=ECRBrief.build(r.ecr) if r.ecr else None,
         ecn=ECNRef(id=r.ecn.id, number=r.ecn.number) if r.ecn else None,
         can_decide=bool(options),
