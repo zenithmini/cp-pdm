@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Response, Uploa
 from pydantic import BaseModel, Field
 
 from app.api.bom import CadWorkerKey
-from app.api.documents import _load, _stream, _version
+from app.api.documents import _load, _stream, _version, deliver
 from app.deps import DB, Admin, CurrentUser
 from app.models import CadJob, FileObject
 from app.services import audit, cad
@@ -169,14 +169,15 @@ def put_settings(db: DB, user: Admin, body: dict):
 
 
 @router.get("/api/documents/{doc_id}/versions/{version_id}/rendition/{kind}")
-def rendition(db: DB, user: CurrentUser, doc_id: int, version_id: int, kind: str, download: bool = Query(False)):
+def rendition(
+    db: DB, user: CurrentUser, doc_id: int, version_id: int, kind: str, download: bool = Query(False), original: bool = Query(False)
+):
     doc = _load(db, doc_id)
     v = _version(doc, version_id)
     row = next((r for r in v.file.renditions if r.kind == kind), None)
     if not row:
         raise HTTPException(404, "沒有這個預覽檔")
     stem = v.filename.rsplit(".", 1)[0]
-    audit.log(db, user, "download" if download else "preview", "document", doc.id, version=v.label, rendition=kind)
-    db.commit()
-    return _stream(row.rendition_file.storage_key, f"{stem}.{kind}", cad.RENDITION_KINDS[kind], not download)
+    # PDF 依設定蓋浮水印；STEP／STL／PNG 只能預覽，用附件下載限工程師以上（P13）
+    return deliver(db, user, doc, v, row.rendition_file.storage_key, f"{stem}.{kind}", cad.RENDITION_KINDS[kind], not download, original, rendition=kind)
 

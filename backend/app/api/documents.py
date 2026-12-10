@@ -1,6 +1,8 @@
 import json
+import logging
 import mimetypes
 from typing import Annotated
+from pathlib import PurePath
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -14,11 +16,13 @@ from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
 from app.services import audit, versioning, workflow
 from app.services import content as content_svc
+from app.services import watermark
 from app.services.versioning import Upload
 from app.storage import get_storage, spool_upload
 from app.tasks import schedule_thumbnail
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+log = logging.getLogger("pdm.documents")
 
 # 補上 CAD 相關的 MIME 類型，讓瀏覽器與檢視器能辨識
 for _ext, _type in {
@@ -338,13 +342,60 @@ def _stream(key: str, filename: str, content_type: str, inline: bool) -> Streami
     return StreamingResponse(get_storage().open_stream(key), media_type=content_type, headers=headers)
 
 
+# 檢視者可以在網頁預覽（inline）的非 PDF 格式：3D 模型與圖片；其他原檔（DWG、SLDPRT…）只給工程師以上
+PREVIEW_EXTS = {".step", ".stp", ".stl", ".glb", ".gltf", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}
+
+
+def deliver(db, user, doc: Document, v: DocumentVersion, key: str, filename: str, content_type: str, inline: bool, original: bool, **extra):
+    """送出檔案（P13）：PDF 依設定蓋浮水印；original=True 為無浮水印原檔，只限工程師與管理員。"""
+    from fastapi.responses import Response
+
+    mode = "preview" if inline else "download"
+    pdf = watermark.is_pdf(filename) or content_type == "application/pdf"
+    allowed = watermark.can_download_original(user)
+    if original:
+        if not allowed:
+            raise HTTPException(403, "只有工程師與管理員可以下載原檔")
+        audit.log(db, user, "download_original", "document", doc.id, version=v.label, **extra)
+        db.commit()
+        return _stream(key, filename, content_type, inline)
+    if not pdf:
+        if not allowed and not (inline and PurePath(filename).suffix.lower() in PREVIEW_EXTS):
+            raise HTTPException(403, "沒有權限下載原檔；請下載 PDF（有浮水印）")
+        audit.log(db, user, mode, "document", doc.id, version=v.label, **extra)
+        db.commit()
+        return _stream(key, filename, content_type, inline)
+    cfg = watermark.get(db)
+    if cfg["enabled"] and cfg["apply"].get(mode):
+        try:
+            data = watermark.apply_to(cfg, mode, doc, v, user, get_storage().read_bytes(key))
+        except watermark.WatermarkError as e:
+            if not allowed:
+                raise HTTPException(422, f"{e}；請洽工程師或管理員")
+            log.warning("浮水印失敗，改送原檔：%s %s", doc.full_number, e)
+        else:
+            audit.log(db, user, mode, "document", doc.id, version=v.label, watermark=True, **extra)
+            db.commit()
+            ascii_name = filename.encode("ascii", "ignore").decode() or "file"
+            disposition = "inline" if inline else "attachment"
+            return Response(
+                data,
+                media_type="application/pdf",
+                headers={
+                    "Content-Disposition": f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}",
+                    "Cache-Control": "no-store",
+                },
+            )
+    audit.log(db, user, mode, "document", doc.id, version=v.label, **extra)
+    db.commit()
+    return _stream(key, filename, content_type, inline)
+
+
 @router.get("/{doc_id}/versions/{version_id}/download")
-def download(db: DB, user: CurrentUser, doc_id: int, version_id: int, inline: bool = False):
+def download(db: DB, user: CurrentUser, doc_id: int, version_id: int, inline: bool = False, original: bool = False):
     doc = _load(db, doc_id)
     v = _version(doc, version_id)
-    audit.log(db, user, "preview" if inline else "download", "document", doc.id, version=v.label)
-    db.commit()
-    return _stream(v.file.storage_key, v.filename, v.content_type, inline)
+    return deliver(db, user, doc, v, v.file.storage_key, v.filename, v.content_type, inline, original)
 
 
 @router.get("/{doc_id}/versions/{version_id}/thumbnail")
