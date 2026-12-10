@@ -29,13 +29,24 @@ def _settings_out(db) -> dict:
     providers = []
     for name in ai_settings.provider_names():
         ok, reason = ai_settings.availability(name)
-        meta = ai_settings.PROVIDERS.get(name, {"label": "測試用假模型", "pdf": True, "citations": False})
-        providers.append({"name": name, "label": meta["label"], "available": ok, "reason": reason, "reads_pdf": meta["pdf"], "citations": meta["citations"]})
+        meta = ai_settings.PROVIDERS.get(name, {"label": "測試用假模型", "pdf": True, "citations": False, "vision": True})
+        providers.append(
+            {
+                "name": name,
+                "label": meta["label"],
+                "available": ok,
+                "reason": reason,
+                "reads_pdf": meta["pdf"],
+                "citations": meta["citations"],
+                "vision": meta["vision"],
+            }
+        )
     return {
         "config": cfg,
         "providers": providers,
         "features": ai_settings.FEATURES,
         "embed_providers": ai_settings.EMBED_PROVIDERS,
+        "ocr_engines": ai_settings.OCR_ENGINES,
         "default_ollama_url": get_settings().ollama_url,
     }
 

@@ -84,3 +84,25 @@ def backup_report(db: DB, body: BackupReport, x_backup_token: Annotated[str, Hea
     out = system.record_backup(db, body.model_dump())
     db.commit()
     return out
+
+
+class ContentIndexIn(BaseModel):
+    only_missing: bool = True
+
+
+@router.post("/api/system/content-index")
+def content_index(db: DB, user: Admin, body: ContentIndexIn):
+    """建立檔案內容索引（含掃描文字辨識）：only_missing 只補未處理與失敗的文件；否則全部重做。"""
+    from app.services import content
+
+    n = content.schedule_all(db, body.only_missing)
+    audit.log(db, user, "content_index", "system", None, only_missing=body.only_missing, count=n)
+    db.commit()
+    return {"scheduled": n}
+
+
+@router.get("/api/system/content-index")
+def content_index_status(db: DB, _: Admin):
+    from app.services import content
+
+    return {"counts": content.status_counts(db), "tesseract": content.tesseract_info()}

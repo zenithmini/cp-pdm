@@ -1,6 +1,7 @@
 """AI 執行期設定：存在 system_settings（key = "ai"），管理員在網頁修改。金鑰不存資料庫。"""
 
 import copy
+import re
 
 from sqlalchemy.orm import Session
 
@@ -11,21 +12,23 @@ from app.services.versioning import VersioningError
 KEY = "ai"
 
 # 供應者：label、需要的金鑰（Settings 欄位）、能不能直接讀 PDF
+# vision：能讀圖片，可以用來做掃描文字辨識（P12）
 PROVIDERS: dict[str, dict] = {
-    "claude": {"label": "Claude（Anthropic）", "key": "anthropic_api_key", "pdf": True, "citations": True},
-    "openai": {"label": "GPT（OpenAI）", "key": "openai_api_key", "pdf": True, "citations": False},
-    "gemini": {"label": "Gemini（Google）", "key": "gemini_api_key", "pdf": True, "citations": False},
-    "grok": {"label": "Grok（xAI）", "key": "xai_api_key", "pdf": False, "citations": False},
-    "ollama": {"label": "本機模型（Ollama）", "key": None, "pdf": False, "citations": False},
-    "manual": {"label": "手動模式（複製到自己的 AI 對話）", "key": None, "pdf": False, "citations": False},
-    "off": {"label": "關閉", "key": None, "pdf": False, "citations": False},
+    "claude": {"label": "Claude（Anthropic）", "key": "anthropic_api_key", "pdf": True, "citations": True, "vision": True},
+    "openai": {"label": "GPT（OpenAI）", "key": "openai_api_key", "pdf": True, "citations": False, "vision": True},
+    "gemini": {"label": "Gemini（Google）", "key": "gemini_api_key", "pdf": True, "citations": False, "vision": True},
+    "grok": {"label": "Grok（xAI）", "key": "xai_api_key", "pdf": False, "citations": False, "vision": True},
+    "ollama": {"label": "本機模型（Ollama）", "key": None, "pdf": False, "citations": False, "vision": False},
+    "manual": {"label": "手動模式（複製到自己的 AI 對話）", "key": None, "pdf": False, "citations": False, "vision": False},
+    "off": {"label": "關閉", "key": None, "pdf": False, "citations": False, "vision": False},
 }
 EMBED_PROVIDERS = {"ollama": "bge-m3", "openai": "text-embedding-3-small", "gemini": "gemini-embedding-001"}
-FEATURES = {"ask": "規範問答", "extract": "資料擷取", "summary": "變更摘要與送審前檢查"}
+FEATURES = {"ask": "規範問答", "extract": "資料擷取", "summary": "變更摘要與送審前檢查", "ocr": "掃描文字辨識（AI 引擎）"}
+OCR_ENGINES = {"local": "本機 Tesseract", "ai": "AI 供應者", "off": "關閉"}
 
 DEFAULTS: dict = {
     "provider": "off",
-    "features": {"ask": "", "extract": "", "summary": ""},  # 空字串 = 跟著預設供應者
+    "features": {"ask": "", "extract": "", "summary": "", "ocr": ""},  # 空字串 = 跟著預設供應者
     # 預設模型名稱可以在設定頁修改；各家推出新模型時請依官方文件更新
     "models": {
         "claude": "claude-opus-5-5",
@@ -38,6 +41,8 @@ DEFAULTS: dict = {
     "embedding": {"enabled": False, "provider": "ollama", "model": ""},
     "auto_extract": False,
     "monthly_token_limit": 0,
+    # 掃描文字辨識（P12）：local = 伺服器上的 Tesseract；ai = features.ocr 的供應者（要能讀圖）
+    "ocr": {"engine": "local", "languages": "chi_tra+eng", "max_pages": 300},
 }
 
 
@@ -89,6 +94,23 @@ def validate(value: dict) -> dict:
     emb = v["embedding"]
     if emb["provider"] not in EMBED_PROVIDERS:
         raise VersioningError(422, "向量來源只能是 ollama、openai、gemini")
+    ocr = v["ocr"]
+    if ocr["engine"] not in OCR_ENGINES:
+        raise VersioningError(422, "文字辨識引擎只能是 local、ai、off")
+    if not re.fullmatch(r"[a-z_]+(\+[a-z_]+)*", str(ocr["languages"] or "")):
+        raise VersioningError(422, "辨識語言格式不正確，例如 chi_tra+eng")
+    try:
+        ocr["max_pages"] = int(ocr["max_pages"])
+    except (TypeError, ValueError):
+        raise VersioningError(422, "每份最多辨識頁數必須是數字")
+    if not 1 <= ocr["max_pages"] <= 2000:
+        raise VersioningError(422, "每份最多辨識頁數必須在 1～2000 之間")
+    if ocr["engine"] == "ai":
+        p = provider_for(v, "ocr")
+        if not PROVIDERS.get(p, {}).get("vision") and p != "fake":
+            raise VersioningError(
+                422, f"{PROVIDERS.get(p, {}).get('label', p)} 不能讀圖片，無法做文字辨識；請選 Claude、GPT、Gemini 或 Grok"
+            )
     for name in {v["provider"], *[p for p in v["features"].values() if p]}:
         ok, reason = availability(name)
         if not ok:

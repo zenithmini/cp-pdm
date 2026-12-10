@@ -157,6 +157,31 @@ def check_ai(db: Session) -> dict:
     return _item("ai", "AI 輔助", "ok", "使用中：" + "、".join(labels))
 
 
+def check_ocr(db: Session) -> dict:
+    """掃描文字辨識（P12）：引擎、Tesseract 是否安裝、各內容狀態的版本數。"""
+    from app.services import content
+    from app.services.ai import settings as ai_settings
+
+    cfg = ai_settings.get(db)["ocr"]
+    counts = content.status_counts(db)
+    detail = {"engine": cfg["engine"], "counts": counts}
+    summary = f"已處理 {sum(n for k, n in counts.items() if k != 'pending')} 份，未處理 {counts.get('pending', 0)}、失敗 {counts.get('failed', 0)}"
+    if cfg["engine"] == "off":
+        return _item("ocr", "掃描文字辨識", "ok", "未啟用；" + summary, detail=detail)
+    if cfg["engine"] == "ai":
+        return _item("ocr", "掃描文字辨識", "warn" if counts.get("failed") else "ok", "使用 AI 供應者；" + summary, detail=detail)
+    info = content.tesseract_info()
+    detail["tesseract"] = info
+    if not info["installed"]:
+        return _item("ocr", "掃描文字辨識", "error", "伺服器沒有安裝 Tesseract", "使用官方 Docker 映像，或安裝 tesseract-ocr 與 tesseract-ocr-chi-tra", detail=detail)
+    missing = [lang for lang in cfg["languages"].split("+") if lang not in info["languages"]]
+    if missing:
+        return _item("ocr", "掃描文字辨識", "error", f"Tesseract 缺少語言：{'、'.join(missing)}", "安裝對應的 tesseract-ocr 語言套件", detail=detail)
+    if counts.get("failed"):
+        return _item("ocr", "掃描文字辨識", "warn", f"{info['version']}；{summary}", "到「AI 設定」按「補做未處理的文件」重試", detail=detail)
+    return _item("ocr", "掃描文字辨識", "ok", f"{info['version']}；{summary}", detail=detail)
+
+
 def check_ldap(db: Session, now: datetime | None = None) -> dict:
     from app.services import ldap_auth
 
@@ -194,6 +219,7 @@ def status(db: Session) -> dict:
         check_backup(db),
         check_cad(db),
         check_ai(db),
+        check_ocr(db),
         check_ldap(db),
         check_security(),
     ]
