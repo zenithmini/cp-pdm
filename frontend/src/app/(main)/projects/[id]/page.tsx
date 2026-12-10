@@ -15,9 +15,7 @@ import {
   App,
   Button,
   Card,
-  Checkbox,
   Col,
-  DatePicker,
   Descriptions,
   Empty,
   Form,
@@ -37,13 +35,13 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import dayjs, { type Dayjs } from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import DeliverableEditModal from "@/components/DeliverableEditModal";
 import DeliverableImportModal from "@/components/DeliverableImportModal";
-import DocPicker from "@/components/DocPicker";
 import DocumentList from "@/components/DocumentList";
+import GanttChart from "@/components/GanttChart";
 import {
   api,
   DELIVERABLE_STATUS,
@@ -60,18 +58,6 @@ import {
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 type Filter = DeliverableStatus | "overdue" | "all";
-
-interface FormValues {
-  title: string;
-  doc_number?: string;
-  doc_type?: DocType | null;
-  milestone?: string;
-  owner_id?: number | null;
-  due_date?: Dayjs | null;
-  document_ids?: number[];
-  waived?: boolean;
-  note?: string;
-}
 
 function StatusTag({ d }: { d: Deliverable }) {
   return (
@@ -99,8 +85,6 @@ function Deliverables({ projectId }: { projectId: number }) {
   const [mineOnly, setMineOnly] = useState(false);
   const [editing, setEditing] = useState<Deliverable | "new" | null>(null);
   const [importing, setImporting] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form] = Form.useForm<FormValues>();
 
   const load = useCallback(() => {
     api<DeliverableList>(`/api/projects/${projectId}/deliverables`)
@@ -123,50 +107,6 @@ function Deliverables({ projectId }: { projectId: number }) {
     if (milestone !== undefined) r = r.filter((d) => d.milestone === milestone);
     return r;
   }, [data, filter, owner, milestone, mineOnly, user.id]);
-
-  function openEdit(d: Deliverable | "new") {
-    form.resetFields();
-    if (d !== "new")
-      form.setFieldsValue({
-        title: d.title,
-        doc_number: d.doc_number,
-        doc_type: d.doc_type,
-        milestone: d.milestone,
-        owner_id: d.owner?.id ?? null,
-        due_date: d.due_date ? dayjs(d.due_date) : null,
-        document_ids: d.document ? [d.document.id] : [],
-        waived: d.waived,
-        note: d.note,
-      });
-    setEditing(d);
-  }
-
-  async function save() {
-    const v = await form.validateFields();
-    const body = {
-      title: v.title,
-      doc_number: v.doc_number ?? "",
-      doc_type: v.doc_type ?? null,
-      milestone: v.milestone ?? "",
-      owner_id: v.owner_id ?? null,
-      due_date: v.due_date ? v.due_date.format("YYYY-MM-DD") : null,
-      document_id: v.document_ids?.[v.document_ids.length - 1] ?? null,
-      waived: !!v.waived,
-      note: v.note ?? "",
-    };
-    setSaving(true);
-    try {
-      if (editing === "new") await api(`/api/projects/${projectId}/deliverables`, { method: "POST", json: body });
-      else if (editing) await api(`/api/deliverables/${editing.id}`, { method: "PUT", json: body });
-      message.success("已儲存");
-      setEditing(null);
-      load();
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function remove(d: Deliverable) {
     try {
@@ -269,7 +209,7 @@ function Deliverables({ projectId }: { projectId: number }) {
         <span style={{ flex: 1 }} />
         {editable && (
           <>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit("new")}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
               新增項目
             </Button>
             <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
@@ -296,13 +236,14 @@ function Deliverables({ projectId }: { projectId: number }) {
           emptyText: data.items.length ? "沒有符合條件的項目" : <Empty description="還沒有交付項目，可以逐項新增或從 Excel 匯入" />,
         }}
         rowClassName={(d) => (d.overdue ? "deliverable-overdue" : "")}
-        scroll={{ x: 1320 }}
+        scroll={{ x: 1420 }}
         columns={[
           { title: "階段", dataIndex: "milestone", width: 100, render: (m: string) => m || "—" },
           { title: "編號", dataIndex: "doc_number", width: 140, render: (n: string) => n || "—" },
           { title: "名稱", dataIndex: "title", width: 160 },
           { title: "類型", dataIndex: "doc_type", width: 90, render: (t: DocType | null) => (t ? DOC_TYPES[t] : "—") },
           { title: "負責人", width: 90, render: (_, d) => d.owner?.display_name ?? "—" },
+          { title: "開始日", dataIndex: "start_date", width: 100, render: (v: string | null) => v ?? "—" },
           {
             title: "預定日",
             dataIndex: "due_date",
@@ -349,7 +290,7 @@ function Deliverables({ projectId }: { projectId: number }) {
                   fixed: "right" as const,
                   render: (_: unknown, d: Deliverable) => (
                     <Space size={0}>
-                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(d)} aria-label="編輯" />
+                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditing(d)} aria-label="編輯" />
                       <Popconfirm title={`刪除「${d.title}」？`} onConfirm={() => remove(d)}>
                         <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label="刪除" />
                       </Popconfirm>
@@ -362,79 +303,28 @@ function Deliverables({ projectId }: { projectId: number }) {
       />
       <style>{`.deliverable-overdue > td { background: #fff1f0 !important; }`}</style>
 
-      <Modal
-        title={editing === "new" ? "新增交付項目" : "編輯交付項目"}
-        open={!!editing}
-        onOk={save}
-        confirmLoading={saving}
-        onCancel={() => setEditing(null)}
-        width={620}
-        destroyOnClose
-      >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item name="doc_number" label="預定編號" extra="文件建立後依編號自動連結">
-                <Input placeholder="例如 RSH320AB0000" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="doc_type" label="類型" extra="不填時依編號找任何類型">
-                <Select allowClear options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="title" label="名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
-            <Input />
-          </Form.Item>
-          <Row gutter={12}>
-            <Col span={8}>
-              <Form.Item name="milestone" label="階段">
-                <Select
-                  showSearch
-                  allowClear
-                  options={milestones.filter(Boolean).map((m) => ({ value: m, label: m }))}
-                  onSearch={(t) => form.setFieldValue("milestone", t)}
-                  placeholder="例如 細部設計"
-                />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="owner_id" label="負責人">
-                <Select
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  options={users.map((u) => ({ value: u.id, label: u.display_name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="due_date" label="預定日期">
-                <DatePicker style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item name="document_ids" label="連結文件" extra="通常自動連結；編號不同時可以手動選">
-            <DocPicker
-              initial={
-                editing && editing !== "new" && editing.document
-                  ? [{ id: editing.document.id, doc_number: editing.document.number, title: editing.document.title } as never]
-                  : []
-              }
-            />
-          </Form.Item>
-          <Form.Item name="note" label="備註">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-          <Form.Item name="waived" valuePropName="checked">
-            <Checkbox>不需交付（不計入完成率與逾期）</Checkbox>
-          </Form.Item>
-        </Form>
-      </Modal>
+      <DeliverableEditModal
+        projectId={projectId}
+        editing={editing}
+        users={users}
+        milestones={milestones}
+        onClose={() => setEditing(null)}
+        onSaved={load}
+      />
       <DeliverableImportModal projectId={projectId} open={importing} onClose={() => setImporting(false)} onDone={load} />
     </Space>
   );
+}
+
+function ScheduleTab({ projectId }: { projectId: number }) {
+  const user = useCurrentUser();
+  const [users, setUsers] = useState<User[]>([]);
+  useEffect(() => {
+    api<User[]>("/api/users")
+      .then((us) => setUsers(us.filter((u) => u.is_active)))
+      .catch(() => {});
+  }, []);
+  return <GanttChart projectId={projectId} editable={canEdit(user)} users={users} />;
 }
 
 function ProjectDetail() {
@@ -493,6 +383,7 @@ function ProjectDetail() {
         onChange={(k) => router.replace(`/projects/${projectId}?tab=${k}`)}
         items={[
           { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} /> },
+          { key: "schedule", label: "時程", children: <ScheduleTab projectId={projectId} /> },
           { key: "documents", label: "專案文件", children: <DocumentList fixedProject={projectId} /> },
           {
             key: "info",

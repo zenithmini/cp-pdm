@@ -114,7 +114,7 @@ export default function DeliverableImportModal({
               rowKey="row"
               dataSource={preview.rows}
               pagination={{ pageSize: 10, hideOnSinglePage: true }}
-              scroll={{ x: 1000 }}
+              scroll={{ x: 1100 }}
               columns={[
                 { title: "列", dataIndex: "row", width: 50 },
                 {
@@ -128,6 +128,7 @@ export default function DeliverableImportModal({
                 { title: "名稱", dataIndex: "title", width: 150 },
                 { title: "類型", dataIndex: "doc_type", width: 90, render: (t) => (t ? DOC_TYPES[t as keyof typeof DOC_TYPES] : "") },
                 { title: "負責人", dataIndex: "owner", width: 90 },
+                { title: "開始日期", dataIndex: "start_date", width: 100 },
                 { title: "預定日期", dataIndex: "due_date", width: 100 },
                 {
                   title: "錯誤",
