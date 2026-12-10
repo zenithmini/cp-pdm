@@ -67,7 +67,7 @@ def create_ecr(
 
 def update_ecr(db: Session, ecr: ChangeRequest, user: User, data: dict) -> ChangeRequest:
     _check_editor(ecr, user)
-    if ecr.status not in (ECRStatus.draft, ECRStatus.rejected):
+    if ecr.status not in (ECRStatus.draft, ECRStatus.rejected, ECRStatus.returned):
         raise VersioningError(409, "只有草稿或被退回的 ECR 可以修改")
     if "priority" in data and data["priority"] not in PRIORITIES:
         raise VersioningError(422, "優先順序不正確")

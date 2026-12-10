@@ -432,6 +432,7 @@ class ReviewStatus(str, enum.Enum):
     approved = "approved"
     rejected = "rejected"
     cancelled = "cancelled"
+    returned = "returned"  # 退回送審人修改，未結案（P11）
 
 
 class StepStatus(str, enum.Enum):
@@ -443,7 +444,9 @@ class StepStatus(str, enum.Enum):
 
 class Decision(str, enum.Enum):
     approve = "approve"
-    reject = "reject"
+    reject = "reject"  # 不同意並結案
+    return_step = "return_step"  # 退回到之前的某一關（P11）
+    return_submitter = "return_submitter"  # 退回送審人修改（P11）
 
 
 class ReviewRequest(Base):
@@ -490,6 +493,8 @@ class ReviewStep(Base):
     order: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(100))
     status: Mapped[StepStatus] = mapped_column(_enum(StepStatus), default=StepStatus.waiting)
+    # 第幾輪：每次啟動這一關加 1，只有本輪的簽核算數（被退回後要重簽，P11）
+    round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     request: Mapped[ReviewRequest] = relationship(back_populates="steps")
     groups: Mapped[list["ReviewStepGroup"]] = relationship(
@@ -538,6 +543,8 @@ class ReviewDecision(Base):
     on_behalf_of_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # 代理簽核時：被代理的人
     decision: Mapped[Decision] = mapped_column(_enum(Decision))
     comment: Mapped[str] = mapped_column(Text, default="")
+    round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    return_to: Mapped[int | None] = mapped_column(Integer)  # 退回到第幾關（關卡的 order）
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     step: Mapped[ReviewStep] = relationship(back_populates="decisions")
@@ -575,6 +582,7 @@ class ECRStatus(str, enum.Enum):
     approved = "approved"  # 核准，可以開 ECN
     rejected = "rejected"  # 退回
     closed = "closed"  # 結案（ECN 已完成）
+    returned = "returned"  # 審核退回修改，改好後在原審核單重新送出（P11）
 
 
 ecr_documents = Table(

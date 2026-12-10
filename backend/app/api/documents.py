@@ -204,6 +204,17 @@ def _full(db, doc_id: int) -> DocumentOut:
     return DocumentOut.build(doc, with_parts=True, review=workflow.active_review_for(db, doc))
 
 
+@router.get("/attribute-keys")
+def attribute_keys(db: DB, _: CurrentUser) -> list[str]:
+    """文件用過的自訂屬性名稱（依使用次數），審核條件編輯時自動完成。"""
+    from collections import Counter
+
+    counts: Counter[str] = Counter()
+    for attrs in db.scalars(select(Document.attributes)):
+        counts.update(k for k in (attrs or {}) if k)
+    return [k for k, _ in counts.most_common(200)]
+
+
 @router.get("/{doc_id}", response_model=DocumentOut)
 def get_document(db: DB, _: CurrentUser, doc_id: int):
     return _full(db, doc_id)

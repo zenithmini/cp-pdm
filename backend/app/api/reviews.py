@@ -59,6 +59,11 @@ def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
     brief = ReviewBrief.build(r)
     active = r.active_step
     options = workflow.acting_options(db, r, user)
+    owner = r.submitted_by_id == user.id or user.role == Role.admin
+    returned = None
+    if r.status == ReviewStatus.returned:
+        decisions = [d for s in r.steps for d in s.decisions if d.decision == workflow.Decision.return_submitter]
+        returned = max(decisions, key=lambda d: d.id, default=None)
 
     def step_out(s: ReviewStep) -> ReviewStepOut:
         members = workflow.approvers(s, r)
@@ -85,6 +90,7 @@ def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
                 for g in s.groups
             ],
             status=s.status,
+            round=s.round,
             approvers=[UserBrief.model_validate(u) for u in members],
             decisions=[ReviewDecisionOut.model_validate(d) for d in s.decisions],
             delegations=delegations,
@@ -99,7 +105,10 @@ def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
         ecn=ECNRef(id=r.ecn.id, number=r.ecn.number) if r.ecn else None,
         can_decide=bool(options),
         acting_options=[UserBrief.model_validate(u) for u in options],
-        can_cancel=r.status == ReviewStatus.in_progress and (r.submitted_by_id == user.id or user.role == Role.admin),
+        can_cancel=r.status in (ReviewStatus.in_progress, ReviewStatus.returned) and owner,
+        can_resubmit=r.status == ReviewStatus.returned and owner,
+        returnable_steps=[{"order": s.order, "name": s.name} for s in workflow.returnable_steps(r)] if options else [],
+        returned=ReviewDecisionOut.model_validate(returned) if returned else None,
     )
 
 
@@ -154,7 +163,7 @@ def list_reviews(
 @router.get("/inbox", response_model=list[ReviewBrief])
 def inbox(db: DB, user: CurrentUser):
     """我的待辦：輪到我簽核的審核單。"""
-    out = []
+    out = [ReviewBrief.build(r) for r in workflow.returned_for(db, user)]
     for r, options in workflow.pending_for(db, user):
         b = ReviewBrief.build(r)
         b.acting_for = [UserBrief.model_validate(u) for u in options if u.id != user.id]
@@ -164,7 +173,7 @@ def inbox(db: DB, user: CurrentUser):
 
 @router.get("/inbox/count")
 def inbox_count(db: DB, user: CurrentUser):
-    return {"count": len(workflow.pending_for(db, user))}
+    return {"count": len(workflow.pending_for(db, user)) + len(workflow.returned_for(db, user))}
 
 
 @router.get("/{review_id}", response_model=ReviewOut)
@@ -177,7 +186,19 @@ def decide(db: DB, user: CurrentUser, review_id: int, body: DecisionIn):
     r = load_review(db, review_id)
     for item in r.items:  # 發行時會用到版本清單
         db.refresh(item.document, ["versions"])
-    workflow.decide(db, r, user, body.decision, body.comment, body.on_behalf_of)
+    workflow.decide(db, r, user, body.decision, body.comment, body.on_behalf_of, body.return_to)
+    db.commit()
+    db.expire_all()
+    return review_out(db, load_review(db, review_id), user)
+
+
+@router.post("/{review_id}/resubmit", response_model=ReviewOut)
+def resubmit(db: DB, user: Editor, review_id: int, body: CommentIn | None = None):
+    """退回修改後重新送出，從退回的關卡接著審。"""
+    r = load_review(db, review_id)
+    for item in r.items:
+        db.refresh(item.document, ["versions"])
+    workflow.resubmit(db, r, user, body.comment if body else "")
     db.commit()
     db.expire_all()
     return review_out(db, load_review(db, review_id), user)
