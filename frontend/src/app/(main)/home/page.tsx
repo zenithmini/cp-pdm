@@ -4,7 +4,7 @@ import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 const OLD_CHECKOUT_DAYS = 14;
@@ -63,6 +63,7 @@ export default function HomePage() {
     { key: "ecrs", title: "我的未結 ECR", value: c.ecrs, href: "/changes?tab=ecr" },
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
+    { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
   ];
 
   return (
@@ -86,7 +87,7 @@ export default function HomePage() {
 
       <Row gutter={[16, 16]}>
         {stats.map((s) => (
-          <Col key={s.key} flex="1 0 150px">
+          <Col key={s.key} flex="1 0 128px">
             <Link href={s.href} data-testid={`stat-${s.key}`}>
               <Card size="small" hoverable>
                 <Statistic
@@ -97,6 +98,10 @@ export default function HomePage() {
                       <Typography.Text type="danger" style={{ fontSize: 14 }}>
                         <ExclamationCircleOutlined /> 逾期 {c.deliverables_overdue}
                       </Typography.Text>
+                    ) : s.key === "transmittals" && c.transmittals_overdue ? (
+                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
+                        <ExclamationCircleOutlined /> 逾期 {c.transmittals_overdue}
+                      </Typography.Text>
                     ) : undefined
                   }
                 />
@@ -104,7 +109,7 @@ export default function HomePage() {
             </Link>
           </Col>
         ))}
-        <Col flex="1 0 150px">
+        <Col flex="1 0 128px">
           <Card size="small">
             <Statistic title="未讀通知" value={c.unread} />
           </Card>
@@ -250,6 +255,38 @@ export default function HomePage() {
             />
           </ListCard>
         </Col>
+        {c.transmittals > 0 && (
+          <Col xs={24}>
+            <ListCard title="我發出待回覆的發圖單" count={c.transmittals} more="/transmittals?flag=pending">
+              <List
+                size="small"
+                data-testid="my-transmittals"
+                dataSource={data.transmittals}
+                renderItem={(t) => (
+                  <List.Item
+                    extra={
+                      t.overdue ? (
+                        <Tag color="red" icon={<ExclamationCircleOutlined />}>
+                          回覆逾期（期望 {t.reply_due}）
+                        </Tag>
+                      ) : (
+                        <Typography.Text type="secondary">{t.reply_due ? `期望回覆 ${t.reply_due}` : "未定回覆日"}</Typography.Text>
+                      )
+                    }
+                  >
+                    <Space wrap>
+                      <Link href={`/transmittals/${t.id}`}>{t.number}</Link>
+                      <span>{t.recipient_name}</span>
+                      {t.subject && <Typography.Text type="secondary">{t.subject}</Typography.Text>}
+                      <Tag>{TRANSMITTAL_PURPOSE[t.purpose]}</Tag>
+                      {t.superseded && <Tag color="purple">已有新版</Tag>}
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
         <Col xs={24}>
           <ListCard title="最近 7 天發行的版本" more="/documents">
             <List

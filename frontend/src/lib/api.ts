@@ -281,7 +281,16 @@ export const ACTIONS: Record<string, string> = {
   deliverable_update: "修改交付項目",
   deliverable_delete: "刪除交付項目",
   deliverable_import: "匯入交付清單",
-  deliverable_reminders: "執行交付提醒",
+  deliverable_reminders: "執行每日提醒",
+  transmittal_create: "建立發圖單",
+  transmittal_delete: "刪除發圖單草稿",
+  transmittal_issue: "發出發圖單",
+  transmittal_reply: "登記發圖回覆",
+  transmittal_cancel: "作廢發圖單",
+  transmittal_download: "下載發圖檔案包",
+  transmittal_export: "匯出發圖登記表",
+  recipient_create: "新增收件單位",
+  recipient_update: "修改收件單位",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
@@ -296,6 +305,8 @@ export const ENTITY_TYPES: Record<string, string> = {
   ecn: "ECN",
   user: "使用者",
   project: "專案",
+  transmittal: "發圖單",
+  recipient: "收件單位",
   category: "分類",
   group: "群組",
   workflow: "審核流程",
@@ -977,8 +988,11 @@ export interface Dashboard {
     unread: number;
     deliverables: number;
     deliverables_overdue: number;
+    transmittals: number;
+    transmittals_overdue: number;
   };
   deliverables: Deliverable[];
+  transmittals: TransmittalBrief[];
   pending: DashReview[];
   returned: DashReview[];
   checkouts: (DashDoc & { checked_out_at: string; days: number; note: string | null })[];
@@ -1096,6 +1110,7 @@ export interface Deliverable {
   overdue_days: number;
   late: boolean;
   days_left: number | null;
+  transmittal?: { id: number; number: string; reply_code: ReplyCode | ""; revision: string; issued_on: string | null } | null;
 }
 export interface DeliverableStats {
   total: number;
@@ -1154,4 +1169,100 @@ export interface DeliverableReport {
     overdue_days: number;
     status: DeliverableStatus;
   }[];
+}
+
+// ---------------------------------------------------------------- P17 發圖單
+export type TransmittalPurpose = "for_approval" | "for_construction" | "for_reference" | "for_quotation";
+export type TransmittalStatus = "draft" | "issued" | "replied" | "cancelled";
+export type ReplyCode = "A" | "B" | "C" | "D";
+export const TRANSMITTAL_PURPOSE: Record<TransmittalPurpose, string> = {
+  for_approval: "送審核可",
+  for_construction: "施工／製造",
+  for_reference: "參考",
+  for_quotation: "報價",
+};
+export const TRANSMITTAL_STATUS: Record<TransmittalStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  issued: { label: "已發出", color: "blue" },
+  replied: { label: "已回覆", color: "green" },
+  cancelled: { label: "作廢", color: "default" },
+};
+export const REPLY_CODES: Record<ReplyCode, { label: string; color: string }> = {
+  A: { label: "A 核可", color: "green" },
+  B: { label: "B 依意見修改後核可", color: "gold" },
+  C: { label: "C 退回修改", color: "red" },
+  D: { label: "D 僅供參考", color: "default" },
+};
+export const TRANSMITTAL_FORMATS: Record<string, string> = { pdf: "PDF", original: "原檔", both: "PDF＋原檔" };
+export interface Recipient {
+  id: number;
+  name: string;
+  contact: string;
+  email: string;
+  phone: string;
+  note: string;
+  is_active: boolean;
+}
+export interface TransmittalBrief {
+  id: number;
+  number: string;
+  project: { id: number; code: string; name: string } | null;
+  recipient_id: number | null;
+  recipient_name: string;
+  recipient_contact: string;
+  purpose: TransmittalPurpose;
+  subject: string;
+  status: TransmittalStatus;
+  issued_at: string | null;
+  issued_on: string | null;
+  issued_by: string | null;
+  reply_due: string | null;
+  reply_code: ReplyCode | "";
+  reply_on: string | null;
+  item_count: number;
+  needs_reply: boolean;
+  overdue: boolean;
+  superseded: boolean;
+  created_by: string;
+  created_at: string;
+}
+export interface TransmittalItem {
+  id: number;
+  document: { id: number; number: string; title: string; doc_type: DocType; state: DocState };
+  version_id: number;
+  number: string;
+  revision: string;
+  released: boolean;
+  filename: string;
+  copies: number;
+  note: string;
+  newer_revision: string | null;
+}
+export interface Transmittal extends TransmittalBrief {
+  note: string;
+  file_format: string;
+  stamp: boolean;
+  reply_note: string;
+  reply_filename: string;
+  replied_by: string | null;
+  cancel_reason: string;
+  items: TransmittalItem[];
+}
+export interface TransmittalList {
+  items: TransmittalBrief[];
+  total: number;
+  counts: Record<TransmittalStatus, number>;
+}
+export interface DocTransmittal {
+  transmittal_id: number;
+  number: string;
+  status: TransmittalStatus;
+  purpose: TransmittalPurpose;
+  recipient_name: string;
+  issued_on: string | null;
+  revision: string;
+  copies: number;
+  reply_code: ReplyCode | "";
+  reply_on: string | null;
+  newer_revision: string | null;
 }

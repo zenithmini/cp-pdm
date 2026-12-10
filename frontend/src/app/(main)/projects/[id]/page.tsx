@@ -1,6 +1,15 @@
 "use client";
 
-import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, PlusOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  ExclamationCircleOutlined,
+  PlusOutlined,
+  SendOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
 import {
   Alert,
   App,
@@ -271,6 +280,11 @@ function Deliverables({ projectId }: { projectId: number }) {
         <Button icon={<DownloadOutlined />} href={`/api/projects/${projectId}/deliverables/export.xlsx`}>
           匯出 Excel
         </Button>
+        {editable && (
+          <Button icon={<SendOutlined />} href={`/transmittals?new=1&project=${projectId}`}>
+            建立發圖單
+          </Button>
+        )}
       </Space>
 
       <Table<Deliverable>
@@ -309,9 +323,17 @@ function Deliverables({ projectId }: { projectId: number }) {
             width: 200,
             render: (_, d) =>
               d.document ? (
-                <Space size={4}>
-                  <Link href={`/documents/${d.document.id}`}>{d.document.number}</Link>
-                  <Tag color={DOC_STATES[d.document.state].color}>{DOC_STATES[d.document.state].label}</Tag>
+                <Space size={4} direction="vertical">
+                  <Space size={4}>
+                    <Link href={`/documents/${d.document.id}`}>{d.document.number}</Link>
+                    <Tag color={DOC_STATES[d.document.state].color}>{DOC_STATES[d.document.state].label}</Tag>
+                  </Space>
+                  {d.transmittal && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      已發 <Link href={`/transmittals/${d.transmittal.id}`}>{d.transmittal.number}</Link>（{d.transmittal.revision} 版
+                      {d.transmittal.reply_code ? `，回覆 ${d.transmittal.reply_code}` : ""}）
+                    </Typography.Text>
+                  )}
                 </Space>
               ) : (
                 <Typography.Text type="secondary">尚未建立</Typography.Text>

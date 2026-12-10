@@ -165,8 +165,12 @@ export default function SystemPage() {
   async function runReminders() {
     setReminding(true);
     try {
-      const r = await api<{ due_soon: number; overdue: number; weekly: number }>("/api/system/deliverable-reminders", { method: "POST" });
-      message.success(`已送出交付提醒：即將到期 ${r.due_soon}、逾期 ${r.overdue}、每週彙整 ${r.weekly}`);
+      const r = await api<{ due_soon: number; overdue: number; weekly: number; transmittal_overdue: number }>("/api/system/deliverable-reminders", {
+        method: "POST",
+      });
+      message.success(
+        `已執行每日提醒：交付即將到期 ${r.due_soon}、交付逾期 ${r.overdue}、每週彙整 ${r.weekly}、發圖逾期未回覆 ${r.transmittal_overdue}`,
+      );
     } catch (e) {
       message.error((e as Error).message);
     } finally {
@@ -189,9 +193,9 @@ export default function SystemPage() {
             <Button icon={<MailOutlined />} loading={mailing} onClick={testEmail}>
               寄測試信給我
             </Button>
-            <Tooltip title="平常每天自動執行一次；同一階段不會重複提醒">
+            <Tooltip title="交付到期／逾期提醒與發圖單逾期未回覆提醒；平常每天自動執行一次，同一階段不會重複提醒">
               <Button icon={<BellOutlined />} loading={reminding} onClick={runReminders}>
-                立即執行交付提醒
+                立即執行每日提醒
               </Button>
             </Tooltip>
             <Button icon={<ReloadOutlined />} loading={loading} onClick={load}>

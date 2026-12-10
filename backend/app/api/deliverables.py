@@ -83,6 +83,11 @@ def list_items(
     now = deliverables.today()
     out = [deliverables.item_out(d, now) for d in items]
     summary = deliverables.summary(out)
+    from app.services import transmittals
+
+    sent = transmittals.latest_for_documents(db, [d.document_id for d in items if d.document_id])
+    for i in out:
+        i["transmittal"] = sent.get(i["document"]["id"]) if i["document"] else None
     if status == "overdue":
         out = [i for i in out if i["overdue"]]
     elif status:
@@ -209,7 +214,10 @@ def template(_: CurrentUser):
 @router.post("/system/deliverable-reminders")
 def run_reminders(db: DB, user: Admin):
     """立即執行交付提醒（平常由背景排程每天執行）。"""
+    from app.services import transmittals
+
     stats = deliverables.send_reminders(db)
+    stats.update(transmittals.send_reminders(db))
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats
