@@ -26,6 +26,7 @@ import CheckinModal from "@/components/CheckinModal";
 import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
+import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
 import AiSuggestions from "@/components/ai/AiSuggestions";
 import SimilarItems from "@/components/ai/SimilarItems";
@@ -445,6 +446,11 @@ export default function DocumentPage() {
               key: "similar",
               label: "相似件",
               children: tab === "similar" ? <SimilarItems kind="document" id={doc.id} /> : null,
+            },
+            {
+              key: "transmittals",
+              label: "發圖紀錄",
+              children: tab === "transmittals" ? <DocTransmittals docId={doc.id} /> : null,
             },
             {
               key: "history",

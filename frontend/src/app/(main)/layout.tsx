@@ -27,6 +27,7 @@ import {
   TeamOutlined,
   UserOutlined,
   UserSwitchOutlined,
+  SendOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -116,6 +117,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "users",
     "reviews",
     "changes",
+    "transmittals",
     "delegations",
     "groups",
     "workflows",
@@ -198,6 +200,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "changes",
           icon: <DiffOutlined />,
           label: <Link href="/changes">變更管理 ECR/ECN</Link>,
+        },
+        {
+          key: "transmittals",
+          icon: <SendOutlined />,
+          label: <Link href="/transmittals">發圖單</Link>,
         },
         {
           key: "reports",
