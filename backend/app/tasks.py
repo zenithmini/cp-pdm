@@ -1,6 +1,7 @@
 """背景工作（Celery）。啟動 worker：celery -A app.tasks worker -l info"""
 
 from celery import Celery
+from celery.schedules import crontab
 
 from app.config import get_settings
 from app.services.previews import generate_thumbnail
@@ -9,13 +10,23 @@ settings = get_settings()
 celery_app = Celery("pdm", broker=settings.redis_url, backend=settings.redis_url)
 celery_app.conf.task_acks_late = True
 celery_app.conf.timezone = settings.timezone
+# worker 以 -B 啟動時的排程：每天送交付提醒；啟用 AD 時另外每天同步人員與群組
+celery_app.conf.beat_schedule = {
+    "deliverable-reminders": {"task": "pdm.deliverable_reminders", "schedule": crontab(hour=settings.deliverable_remind_hour, minute=7)},
+}
 if settings.ldap_enabled:
-    from celery.schedules import crontab
+    celery_app.conf.beat_schedule["ldap-sync"] = {"task": "pdm.ldap_sync", "schedule": crontab(hour=settings.ldap_sync_hour, minute=7)}
 
-    # worker 以 -B 啟動時，每天同步一次 AD 人員與群組
-    celery_app.conf.beat_schedule = {
-        "ldap-sync": {"task": "pdm.ldap_sync", "schedule": crontab(hour=settings.ldap_sync_hour, minute=7)},
-    }
+
+@celery_app.task(name="pdm.deliverable_reminders")
+def deliverable_reminders_task() -> dict:
+    from app.db import SessionLocal
+    from app.services import deliverables
+
+    with SessionLocal() as db:
+        stats = deliverables.send_reminders(db)
+        db.commit()
+        return stats
 
 
 @celery_app.task(name="pdm.ldap_sync")
