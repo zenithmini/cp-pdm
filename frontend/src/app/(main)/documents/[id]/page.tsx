@@ -35,6 +35,7 @@ import {
   CAD_STATUS,
   DOC_STATES,
   CONTENT_STATUS,
+  WATERMARK_COLORS,
   contentText,
   DOC_TYPES,
   fileUrl,
@@ -47,6 +48,8 @@ import {
   type Version,
 } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
+import { useWatermark } from "@/lib/watermark";
+import DownloadButton from "@/components/DownloadButton";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -98,6 +101,8 @@ export default function DocumentPage() {
       setBusy(false);
     }
   }
+
+  const wm = useWatermark();
 
   if (!doc) return <Spin />;
 
@@ -182,13 +187,13 @@ export default function DocumentPage() {
               </Popconfirm>
             )}
             {released && released.id !== latest.id && (
-              <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, released.id, "download")}>
+              <DownloadButton docId={doc.id} version={released}>
                 下載發行版（{released.revision} 版）
-              </Button>
+              </DownloadButton>
             )}
-            <Button icon={<DownloadOutlined />} href={fileUrl(doc.id, latest.id, "download")}>
+            <DownloadButton docId={doc.id} version={latest}>
               下載最新版
-            </Button>
+            </DownloadButton>
             {isAdmin && doc.state !== "obsolete" && !doc.checkout && (
               <Popconfirm title="作廢這份文件？" description="保留所有歷史，但不能再修改或開新版次" onConfirm={() => act("obsolete", "已作廢")}>
                 <Button danger icon={<StopOutlined />}>
@@ -291,6 +296,14 @@ export default function DocumentPage() {
               key: "preview",
               label: `預覽（${versionText(preview)}）`,
               children: (
+                <>
+                {wm?.enabled && (
+                  <div style={{ marginBottom: 8 }}>
+                    <Tooltip title="預覽、下載與列印的 PDF 會蓋上這個浮水印">
+                      <Tag color={WATERMARK_COLORS[preview.watermark_state]}>浮水印：{wm.labels[preview.watermark_state]}</Tag>
+                    </Tooltip>
+                  </div>
+                )}
                 <FileViewer
                   key={preview.id}
                   docId={doc.id}
@@ -299,6 +312,7 @@ export default function DocumentPage() {
                   isAdmin={isAdmin}
                   onChanged={load}
                 />
+                </>
               ),
             },
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
@@ -384,9 +398,7 @@ export default function DocumentPage() {
                           >
                             預覽
                           </Button>
-                          <Button type="link" size="small" icon={<DownloadOutlined />} href={fileUrl(doc.id, r.id, "download")}>
-                            下載
-                          </Button>
+                          <DownloadButton type="link" size="small" docId={doc.id} version={r} />
                           {isAdmin && r.content_status && r.content_status !== "unsupported" && (r.id === latest.id || r.id === doc.latest_released_version?.id) && (
                             <Popconfirm
                               title="重新抽取這個版本的檔案內容？"

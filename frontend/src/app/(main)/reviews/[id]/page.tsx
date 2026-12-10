@@ -28,6 +28,7 @@ import { useCallback, useEffect, useState } from "react";
 import FileViewer from "@/components/FileViewer";
 import { useCurrentUser } from "@/lib/session";
 import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, type Review, type Version } from "@/lib/api";
+import DownloadButton from "@/components/DownloadButton";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -297,9 +298,7 @@ export default function ReviewPage() {
                     <Button type="link" size="small" onClick={() => openPreview(i.document.id, i.version.id)}>
                       預覽
                     </Button>
-                    <Button type="link" size="small" href={fileUrl(i.document.id, i.version.id, "download")}>
-                      下載
-                    </Button>
+                    <DownloadButton type="link" size="small" icon={false} docId={i.document.id} version={i.version} />
                   </Space>
                 ),
               },

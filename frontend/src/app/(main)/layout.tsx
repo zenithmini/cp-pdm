@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
   AuditOutlined,
@@ -100,6 +101,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const sections = [
     "ai-settings",
+    "watermark",
     "ai",
     "standards",
     "forms",
@@ -277,6 +279,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "ai-settings",
                 icon: <SettingOutlined />,
                 label: <Link href="/ai-settings">AI 設定</Link>,
+              },
+              {
+                key: "watermark",
+                icon: <SafetyCertificateOutlined />,
+                label: <Link href="/watermark">浮水印設定</Link>,
               },
             ]
           : []),

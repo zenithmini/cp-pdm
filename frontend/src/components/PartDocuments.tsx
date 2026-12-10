@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useState } from "react";
 import FileViewer from "@/components/FileViewer";
 import { api, DOC_STATES, fileUrl, PART_DOC_ROLES, type Doc, type Part, type PartDocRole } from "@/lib/api";
+import DownloadButton from "@/components/DownloadButton";
 
 interface Props {
   part: Part;
@@ -131,9 +132,7 @@ export default function PartDocuments({ part, editable, onChange }: Props) {
                     <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setPreview(r.document)}>
                       預覽
                     </Button>
-                    <Button type="link" size="small" icon={<DownloadOutlined />} href={fileUrl(r.document.id, v.id, "download")}>
-                      下載
-                    </Button>
+                    <DownloadButton type="link" size="small" docId={r.document.id} version={v} />
                     {editable && (
                       <Popconfirm title="移除這份文件與外購件的關聯？文件本身會保留。" onConfirm={() => unlink(r.document.id)}>
                         <Button type="link" size="small" danger icon={<DisconnectOutlined />}>

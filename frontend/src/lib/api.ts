@@ -59,7 +59,25 @@ export interface Version {
   content_status: ContentStatus;
   content_pages: number;
   ocr_pages: number;
+  /** 浮水印狀態（P13），文字見 /api/watermark/status 的 labels */
+  watermark_state: WatermarkState;
 }
+
+// ---------------------------------------------------------------- 浮水印（P13）
+
+export type WatermarkState = "released" | "unreleased" | "superseded" | "obsolete";
+export interface WatermarkStatus {
+  enabled: boolean;
+  apply: { preview: boolean; download: boolean; pack: boolean };
+  labels: Record<WatermarkState, string>;
+  can_download_original: boolean;
+}
+export const WATERMARK_COLORS: Record<WatermarkState, string> = {
+  released: "green",
+  unreleased: "gold",
+  superseded: "orange",
+  obsolete: "red",
+};
 
 // ---------------------------------------------------------------- 檔案內容與掃描文字辨識（P12）
 
@@ -255,6 +273,8 @@ export const ACTIONS: Record<string, string> = {
   ai_settings: "修改 AI 設定",
   content_index: "建立檔案內容索引",
   content_redo: "重新辨識檔案內容",
+  download_original: "下載原檔（無浮水印）",
+  watermark_settings: "修改浮水印設定",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
@@ -335,9 +355,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 }
 
 /** 可以直接放在 <a href> 或 <iframe src> 的檔案網址（登入靠 HttpOnly Cookie，網址不帶憑證） */
-export function fileUrl(docId: number, versionId: number, kind: "download" | "preview" | "thumbnail") {
+export function fileUrl(docId: number, versionId: number, kind: "download" | "preview" | "thumbnail" | "original") {
   if (kind === "thumbnail") return `/api/documents/${docId}/versions/${versionId}/thumbnail`;
-  return `/api/documents/${docId}/versions/${versionId}/download${kind === "preview" ? "?inline=true" : ""}`;
+  const q = kind === "preview" ? "?inline=true" : kind === "original" ? "?original=true" : "";
+  return `/api/documents/${docId}/versions/${versionId}/download${q}`;
 }
 
 export function formatSize(bytes: number) {

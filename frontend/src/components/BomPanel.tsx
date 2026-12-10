@@ -9,13 +9,14 @@ import {
   ReloadOutlined,
   ShareAltOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Dropdown, Empty, Modal, Space, Spin, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Dropdown, Empty, Modal, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import BomEditor, { nodeToRow, rowToLine } from "@/components/BomEditor";
 import BomImportModal from "@/components/BomImportModal";
 import ItemPicker from "@/components/ItemPicker";
+import { canEdit as canEditUser, useCurrentUser } from "@/lib/session";
 import { api, authUrl, BOM_KINDS, BOM_SOURCES, DOC_TYPES, type BomNode, type BomSearchItem, type BomTree } from "@/lib/api";
 
 type Row = Omit<BomNode, "children"> & { key: string; children?: Row[] };
@@ -40,6 +41,7 @@ export default function BomPanel({
   versionId?: number;
 }) {
   const { message } = App.useApp();
+  const user = useCurrentUser();
   const [tree, setTree] = useState<BomTree | null>(null);
   const [editing, setEditing] = useState(false);
   const [importMode, setImportMode] = useState<"excel" | "step" | null>(null);
@@ -120,9 +122,24 @@ export default function BomPanel({
           >
             <Button icon={<DownloadOutlined />}>匯出 Excel</Button>
           </Dropdown>
-          <Button icon={<FileZipOutlined />} href={authUrl(`/api/documents/${docId}/pack`)}>
-            打包下載
-          </Button>
+          {canEditUser(user) ? (
+            <Dropdown
+              menu={{
+                items: [
+                  { key: "pack", label: <a href={authUrl(`/api/documents/${docId}/pack`)}>PDF 加浮水印</a> },
+                  { key: "originals", label: <a href={authUrl(`/api/documents/${docId}/pack?originals=true`)}>含原檔（無浮水印）</a> },
+                ],
+              }}
+            >
+              <Button icon={<FileZipOutlined />}>打包下載</Button>
+            </Dropdown>
+          ) : (
+            <Tooltip title="PDF 會蓋浮水印；CAD 原檔改放轉出的 PDF">
+              <Button icon={<FileZipOutlined />} href={authUrl(`/api/documents/${docId}/pack`)}>
+                打包下載
+              </Button>
+            </Tooltip>
+          )}
           <Button icon={<ReloadOutlined />} onClick={() => load()} aria-label="重新整理" />
         </Space>
         <Typography.Text type="secondary">
