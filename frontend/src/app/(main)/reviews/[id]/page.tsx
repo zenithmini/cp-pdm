@@ -292,13 +292,20 @@ export default function ReviewPage() {
               },
               {
                 title: "",
-                width: 150,
+                width: 260,
                 render: (_, i) => (
                   <Space size={0}>
                     <Button type="link" size="small" onClick={() => openPreview(i.document.id, i.version.id)}>
                       預覽
                     </Button>
                     <DownloadButton type="link" size="small" icon={false} docId={i.document.id} version={i.version} />
+                    {i.base_version_id && (
+                      <Link href={`/documents/${i.document.id}/compare?from=${i.base_version_id}&to=${i.version.id}`}>
+                        <Button type="link" size="small">
+                          比對前一發行版
+                        </Button>
+                      </Link>
+                    )}
                   </Space>
                 ),
               },

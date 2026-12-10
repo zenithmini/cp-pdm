@@ -276,6 +276,7 @@ export const ACTIONS: Record<string, string> = {
   download_original: "下載原檔（無浮水印）",
   watermark_settings: "修改浮水印設定",
   report_export: "匯出報表",
+  visual_compare: "圖面版本比對",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
@@ -562,7 +563,7 @@ export const DECISIONS: Record<DecisionKind, { label: string; color: string }> =
 export interface Review extends ReviewBrief {
   comment: string;
   steps: ReviewStep[];
-  items: { document: DocRef; version: VersionRef }[];
+  items: { document: DocRef; version: VersionRef; base_version_id: number | null }[];
   ecr: ECRBrief | null;
   ecn: { id: number; number: string } | null;
   can_decide: boolean;
@@ -605,7 +606,7 @@ export interface ECR extends ECRBrief {
 }
 export interface ECN extends ECNBrief {
   description: string;
-  items: { document: DocRef; from_revision: string; to_version: VersionRef | null; done: boolean }[];
+  items: { document: DocRef; from_revision: string; from_version_id: number | null; to_version: VersionRef | null; done: boolean }[];
   reviews: ReviewBrief[];
 }
 export interface Notification {
@@ -1010,4 +1011,40 @@ export interface ReportSummary {
   reviews: ReviewReport;
   changes: ChangeReport;
   trend: { months: string[]; series: Record<"documents" | "releases" | "reviews" | "ecns", number[]> };
+}
+
+// ---------------------------------------------------------------- 圖面版本比對（P15）
+
+export interface CompareRegion {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: "added" | "removed" | "changed";
+  pixels: number;
+}
+export interface ComparePage {
+  index: number;
+  status: "same" | "changed" | "only_a" | "only_b";
+  width: number;
+  height: number;
+  shift: { dx: number; dy: number };
+  regions: CompareRegion[];
+}
+export interface CompareVersion {
+  id: number;
+  label: string;
+  revision: string;
+  filename: string;
+  released_at: string | null;
+}
+export interface VisualCompare {
+  from: CompareVersion;
+  to: CompareVersion;
+  pages_a: number;
+  pages_b: number;
+  truncated: boolean;
+  max_pages: number;
+  pages: ComparePage[];
+  sources: Record<"a" | "b", { name: string; kind: "original" | "rendition" }>;
 }

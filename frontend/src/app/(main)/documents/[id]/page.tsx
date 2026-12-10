@@ -5,6 +5,7 @@ import {
   BranchesOutlined,
   CheckCircleOutlined,
   CloudUploadOutlined,
+  DiffOutlined,
   DownloadOutlined,
   StopOutlined,
   EditOutlined,
@@ -399,6 +400,13 @@ export default function DocumentPage() {
                             預覽
                           </Button>
                           <DownloadButton type="link" size="small" docId={doc.id} version={r} />
+                          {versions.some((v) => v.id < r.id) && (
+                            <Link href={`/documents/${doc.id}/compare?to=${r.id}`}>
+                              <Button type="link" size="small" icon={<DiffOutlined />}>
+                                與前版比對
+                              </Button>
+                            </Link>
+                          )}
                           {isAdmin && r.content_status && r.content_status !== "unsupported" && (r.id === latest.id || r.id === doc.latest_released_version?.id) && (
                             <Popconfirm
                               title="重新抽取這個版本的檔案內容？"

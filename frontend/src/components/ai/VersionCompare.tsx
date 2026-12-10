@@ -1,6 +1,8 @@
 "use client";
 
-import { Alert, Empty, Select, Space, Table, Tag, Typography } from "antd";
+import { DiffOutlined } from "@ant-design/icons";
+import { Alert, Button, Empty, Select, Space, Table, Tag, Typography } from "antd";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, versionText, type BomDiffRow, type Version, type VersionDiff } from "@/lib/api";
 
@@ -79,6 +81,13 @@ export default function VersionCompare({ docId, versions }: { docId: number; ver
         <Select style={{ width: 280 }} value={from} onChange={setFrom} options={options} aria-label="舊版本" />
         <span>→</span>
         <Select style={{ width: 280 }} value={to} onChange={setTo} options={options} aria-label="新版本" />
+        {from && to && from !== to && (
+          <Link href={`/documents/${docId}/compare?from=${from}&to=${to}`}>
+            <Button type="primary" icon={<DiffOutlined />}>
+              圖面比對
+            </Button>
+          </Link>
+        )}
       </Space>
       {error && <Alert type="error" message={error} />}
       {diff && <DiffView diff={diff} />}

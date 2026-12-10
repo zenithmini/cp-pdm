@@ -120,6 +120,14 @@ export default function ECNPage() {
               width: 90,
               render: (_, i) => (i.done ? <Tag color="green">已發行</Tag> : n.executed_at ? <Tag color="orange">修改中</Tag> : "—"),
             },
+            {
+              title: "",
+              width: 80,
+              render: (_, i) =>
+                i.to_version && i.from_version_id && i.from_version_id !== i.to_version.id ? (
+                  <Link href={`/documents/${i.document.id}/compare?from=${i.from_version_id}&to=${i.to_version.id}`}>比對</Link>
+                ) : null,
+            },
           ]}
         />
       </Card>
