@@ -146,6 +146,10 @@ class VersionOut(ORM):
     # CAD Worker（P6）：衍生檔種類（pdf／step／stl／png）與最新轉檔工作狀態
     renditions: list[str] = []
     cad: dict | None = None
+    # 檔案內容（P12）：text／ocr／partial／no_text／failed／unsupported，空字串 = 尚未處理
+    content_status: str = ""
+    content_pages: int = 0
+    ocr_pages: int = 0
 
     @classmethod
     def build(cls, v) -> "VersionOut":
@@ -172,6 +176,9 @@ class VersionOut(ORM):
             created_at=v.created_at,
             renditions=[r.kind for r in v.file.renditions],
             cad=version_status(v),
+            content_status=v.content_status or "",
+            content_pages=v.content_pages or 0,
+            ocr_pages=v.ocr_pages or 0,
         )
 
 
@@ -202,6 +209,7 @@ class DocumentOut(BaseModel):
     checkout: CheckOutOut | None
     parts: list["PartBrief"] = []
     active_review: "ReviewBrief | None" = None
+    content_hit: dict | None = None  # 搜尋檔案內容時：{page, snippet}
 
     @classmethod
     def build(cls, d, with_parts: bool = False, review=None) -> "DocumentOut":

@@ -13,6 +13,7 @@ import {
   RollbackOutlined,
   SendOutlined,
   UnlockOutlined,
+  ScanOutlined,
 } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
@@ -33,6 +34,8 @@ import {
   api,
   CAD_STATUS,
   DOC_STATES,
+  CONTENT_STATUS,
+  contentText,
   DOC_TYPES,
   fileUrl,
   formatSize,
@@ -343,6 +346,11 @@ export default function DocumentPage() {
                               <Tag color="purple">{r.ecn.number}</Tag>
                             </Link>
                           )}
+                          {(r.content_status || r.id === latest.id) && (
+                            <Tooltip title="檔案內容（文件庫內容搜尋、規範問答使用）">
+                              <Tag color={CONTENT_STATUS[r.content_status]?.color}>{contentText(r)}</Tag>
+                            </Tooltip>
+                          )}
                         </Space>
                       ),
                     },
@@ -362,7 +370,7 @@ export default function DocumentPage() {
                     { title: "時間", dataIndex: "created_at", width: 140, render: fmt },
                     {
                       title: "",
-                      width: 230,
+                      width: 320,
                       render: (_, r) => (
                         <Space size={0}>
                           <Button
@@ -379,6 +387,17 @@ export default function DocumentPage() {
                           <Button type="link" size="small" icon={<DownloadOutlined />} href={fileUrl(doc.id, r.id, "download")}>
                             下載
                           </Button>
+                          {isAdmin && r.content_status && r.content_status !== "unsupported" && (r.id === latest.id || r.id === doc.latest_released_version?.id) && (
+                            <Popconfirm
+                              title="重新抽取這個版本的檔案內容？"
+                              description="掃描頁會重新文字辨識，在背景處理"
+                              onConfirm={() => act(`versions/${r.id}/content`, "已排入重新辨識")}
+                            >
+                              <Button type="link" size="small" icon={<ScanOutlined />}>
+                                重新辨識
+                              </Button>
+                            </Popconfirm>
+                          )}
                           {editable && !lockedByOther && r.id !== latest.id && (
                             <Popconfirm
                               title={`以 ${versionText(r)} 的內容建立新的工作版本？`}

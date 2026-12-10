@@ -10,10 +10,11 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
-from app.models import AuditLog, Category, CheckOut, Document, DocState, DocType, DocumentVersion, PartDocument, Project
+from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, PartDocument, Project
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
 from app.services import audit, versioning, workflow
-from app.services.versioning import Upload, VersioningError
+from app.services import content as content_svc
+from app.services.versioning import Upload
 from app.storage import get_storage, spool_upload
 from app.tasks import schedule_thumbnail
 
@@ -102,6 +103,7 @@ def search_documents(
     checked_out_by_me: bool = False,
     released_only: bool = False,
     include_obsolete: bool = True,
+    content: bool = False,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -122,6 +124,8 @@ def search_documents(
         w = versioning.revision_width()
         if versioning.is_numeric_scheme() and len(q) > w and q[-w:].isdigit():
             conds.append(and_(Document.revision_in_number.is_(True), Document.doc_number.ilike(q[:-w])))
+        if content:
+            conds.append(Document.id.in_(content_svc.content_match_doc_ids(q)))
         stmt = stmt.where(or_(*conds))
     if doc_type:
         stmt = stmt.where(Document.doc_type == doc_type)
@@ -152,7 +156,12 @@ def search_documents(
         .offset(offset)
         .limit(limit)
     ).all()
-    return DocumentPage(total=total, items=[DocumentOut.build(d) for d in docs])
+    items = [DocumentOut.build(d) for d in docs]
+    if q and content:
+        hits = content_svc.content_hits(db, [d.id for d in docs], q)
+        for it in items:
+            it.content_hit = hits.get(it.id)
+    return DocumentPage(total=total, items=items)
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
@@ -356,3 +365,17 @@ def history(db: DB, _: CurrentUser, doc_id: int):
         .order_by(AuditLog.id.desc())
         .limit(200)
     ).all()
+
+
+@router.post("/{doc_id}/versions/{version_id}/content", response_model=VersionOut)
+def redo_content(db: DB, user: Admin, doc_id: int, version_id: int):
+    """管理員「重新辨識」：清掉內容狀態，背景工作重新抽取（含 OCR）。"""
+    doc = _load(db, doc_id)
+    v = _version(doc, version_id)
+    if v.id not in {doc.latest_version.id, (doc.latest_released_version or doc.latest_version).id}:
+        raise HTTPException(422, "只有最新版本與最新發行版本會建立檔案內容")
+    v.content_status = ""
+    audit.log(db, user, "content_redo", "document", doc.id, version=v.label)
+    db.commit()
+    db.refresh(v)
+    return VersionOut.build(v)

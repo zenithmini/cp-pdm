@@ -55,6 +55,30 @@ export interface Version {
   created_at: string;
   renditions: RenditionKind[];
   cad: CadVersionStatus | null;
+  /** 檔案內容（P12）；空字串 = 尚未處理 */
+  content_status: ContentStatus;
+  content_pages: number;
+  ocr_pages: number;
+}
+
+// ---------------------------------------------------------------- 檔案內容與掃描文字辨識（P12）
+
+export type ContentStatus = "" | "text" | "ocr" | "partial" | "no_text" | "failed" | "unsupported";
+export const CONTENT_STATUS: Record<string, { label: string; color: string }> = {
+  "": { label: "內容處理中", color: "default" },
+  pending: { label: "未處理", color: "default" },
+  text: { label: "文字層", color: "green" },
+  ocr: { label: "OCR", color: "blue" },
+  partial: { label: "部分辨識", color: "gold" },
+  no_text: { label: "無文字", color: "default" },
+  failed: { label: "辨識失敗", color: "red" },
+  unsupported: { label: "不抽內容", color: "default" },
+};
+export function contentText(v: Pick<Version, "content_status" | "content_pages" | "ocr_pages">) {
+  const s = CONTENT_STATUS[v.content_status] ?? CONTENT_STATUS[""];
+  if (v.content_status === "ocr" || v.content_status === "partial") return `${s.label} ${v.ocr_pages} 頁`;
+  if (v.content_status === "text") return `${s.label} ${v.content_pages || 1} 頁`;
+  return s.label;
 }
 
 // ---------------------------------------------------------------- CAD Worker（P6）
@@ -142,6 +166,8 @@ export interface Doc {
   parts: PartBrief[];
   checkout: { user: UserBrief; note: string; checked_out_at: string } | null;
   active_review: ReviewBrief | null;
+  /** 搜尋檔案內容時：最新版本第一個符合的頁與片段 */
+  content_hit?: { page: number; snippet: string } | null;
 }
 export interface AuditEntry {
   id: number;
@@ -227,6 +253,8 @@ export const ACTIONS: Record<string, string> = {
   ai_accept: "套用 AI 建議",
   ai_reject: "忽略 AI 建議",
   ai_settings: "修改 AI 設定",
+  content_index: "建立檔案內容索引",
+  content_redo: "重新辨識檔案內容",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",

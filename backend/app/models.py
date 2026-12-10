@@ -218,6 +218,15 @@ class DocumentVersion(Base):
     # AI 全文索引狀態（P5）："" 未索引、pending、done、no_text（無文字層）、failed
     index_status: Mapped[str] = mapped_column(String(16), default="")
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 檔案內容（P12）：每頁文字，掃描頁經 OCR。文件庫內容搜尋與 AI 索引共用
+    # "" 未處理、text、ocr、partial（OCR 頁數超過上限）、no_text、failed、unsupported
+    content_status: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    content_pages: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ocr_pages: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    content_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pages: Mapped[list["VersionPage"]] = relationship(
+        back_populates="version", order_by="VersionPage.page", cascade="all, delete-orphan"
+    )
     # CAD Worker 工作（P6）
     cad_jobs: Mapped[list["CadJob"]] = relationship(back_populates="version", order_by="CadJob.id", viewonly=True)
 
@@ -758,6 +767,20 @@ class DocChunk(Base):
 
     document: Mapped[Document] = relationship()
     version: Mapped[DocumentVersion] = relationship()
+
+
+class VersionPage(Base):
+    """版本檔案的每頁文字（P12）。PDF 頁碼從 1 起算，其他格式為 0；ocr 表示這頁是辨識出來的。"""
+
+    __tablename__ = "version_pages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    page: Mapped[int] = mapped_column(Integer, default=0)
+    text: Mapped[str] = mapped_column(Text, default="")
+    ocr: Mapped[bool] = mapped_column(default=False)
+
+    version: Mapped[DocumentVersion] = relationship(back_populates="pages")
 
 
 class SuggestionStatus(str, enum.Enum):

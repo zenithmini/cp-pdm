@@ -11,9 +11,9 @@ import numpy as np
 from sqlalchemy import delete, event, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import DocChunk, Document, DocState, DocType, DocumentVersion, PartDocRole, PartDocument, utcnow
+from app.models import DocChunk, DocState, DocType, Document, DocumentVersion, PartDocRole, PartDocument, utcnow
 from app.services.ai import settings as ai_settings
-from app.services.ai.text import bm25_rank, chunk_pages, extract_pages, query_terms
+from app.services.ai.text import bm25_rank, chunk_pages, query_terms
 
 log = logging.getLogger("pdm.ai.index")
 
@@ -38,24 +38,25 @@ def index_version(doc: Document) -> DocumentVersion | None:
 
 def reindex_document(db: Session, doc_id: int) -> str:
     """重建一份文件的段落，回傳狀態（done／no_text／failed／skipped）。呼叫端負責 commit。"""
-    from app.storage import get_storage
+    from app.services.content import ensure_pages
 
     doc = db.get(Document, doc_id)
     if not doc:
         return "skipped"
+    # 檔案內容（文件庫內容搜尋用）：所有文件的最新版本都抽一次，掃描頁做 OCR
+    if doc.latest_version and doc.state != DocState.obsolete:
+        ensure_pages(db, doc.latest_version)
     db.execute(delete(DocChunk).where(DocChunk.document_id == doc_id))
     if not should_index(db, doc):
         return "skipped"
     v = index_version(doc)
     if not v:
         return "skipped"
-    try:
-        pages = extract_pages(get_storage().read_bytes(v.file.storage_key), v.filename)
-    except Exception:  # noqa: BLE001
-        log.exception("抽取文字失敗：%s", v.filename)
+    if ensure_pages(db, v) == "failed":
         v.index_status = "failed"
         v.indexed_at = utcnow()
         return "failed"
+    pages = [(p.page, p.text) for p in v.pages]
     chunks = [DocChunk(document_id=doc.id, version_id=v.id, page=p, seq=s, text=t) for p, s, t in chunk_pages(pages)]
     db.add_all(chunks)
     v.index_status = "done" if chunks else "no_text"
