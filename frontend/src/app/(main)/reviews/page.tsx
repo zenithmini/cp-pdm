@@ -114,6 +114,11 @@ function ReviewList() {
             render: (v, r) => (
               <>
                 {v}
+                {tab === "inbox" && r.status === "returned" && (
+                  <Tag color="volcano" style={{ marginLeft: 8 }}>
+                    退回修改，請重新送出
+                  </Tag>
+                )}
                 {r.acting_for?.length ? (
                   <Tag color="purple" style={{ marginLeft: 8 }}>
                     代理 {r.acting_for.map((u) => u.display_name).join("、")}

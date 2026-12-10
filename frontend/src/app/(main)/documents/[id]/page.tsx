@@ -150,7 +150,12 @@ export default function DocumentPage() {
                 編輯資料
               </Button>
             )}
-            {canEdit(user) && doc.state === "in_work" && !doc.checkout && (
+            {canEdit(user) && doc.state === "in_work" && !doc.checkout && doc.active_review?.status === "returned" && (
+              <Button type="primary" icon={<SendOutlined />} href={`/reviews/${doc.active_review.id}`}>
+                到審核單重新送出
+              </Button>
+            )}
+            {canEdit(user) && doc.state === "in_work" && !doc.checkout && doc.active_review?.status !== "returned" && (
               <Button type="primary" icon={<SendOutlined />} onClick={() => setSubmitOpen(true)}>
                 送審
               </Button>
@@ -191,18 +196,32 @@ export default function DocumentPage() {
           </Space>
         }
       >
-        {doc.active_review && (
+        {doc.active_review && doc.active_review.status === "returned" ? (
           <Alert
             style={{ marginBottom: 16 }}
-            type="info"
+            type="warning"
             showIcon
             message={
               <span>
-                審核中：<Link href={`/reviews/${doc.active_review.id}`}>{doc.active_review.number}</Link>
-                ，目前在「{doc.active_review.current_step_name}」關卡（{doc.active_review.submitted_by.display_name} 送審）。審核期間文件鎖定。
+                退回修改中：<Link href={`/reviews/${doc.active_review.id}`}>{doc.active_review.number}</Link>
+                在「{doc.active_review.current_step_name}」關卡退回。可以簽出修改，改好簽入後到審核單按「重新送出」。
               </span>
             }
           />
+        ) : (
+          doc.active_review && (
+            <Alert
+              style={{ marginBottom: 16 }}
+              type="info"
+              showIcon
+              message={
+                <span>
+                  審核中：<Link href={`/reviews/${doc.active_review.id}`}>{doc.active_review.number}</Link>
+                  ，目前在「{doc.active_review.current_step_name}」關卡（{doc.active_review.submitted_by.display_name} 送審）。審核期間文件鎖定。
+                </span>
+              }
+            />
+          )
         )}
         {doc.checkout && (
           <Alert

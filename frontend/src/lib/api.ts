@@ -205,7 +205,11 @@ export const ACTIONS: Record<string, string> = {
   submit: "送審",
   submit_review: "送審",
   approve: "核准",
-  reject: "退回",
+  reject: "不同意並結案",
+  return_step: "退回到前面關卡",
+  return_submitter: "退回送審人修改",
+  resubmit: "重新送出",
+  review_returned: "審核退回修改",
   cancel: "撤回",
   review_rejected: "審核退回",
   review_cancelled: "審核撤回",
@@ -397,9 +401,9 @@ export function formatSpec(field: SpecField, value: string | number | undefined)
 
 export type StepMode = "any" | "all";
 export type ReviewKind = "release" | "ecr";
-export type ReviewStatus = "in_progress" | "approved" | "rejected" | "cancelled";
+export type ReviewStatus = "in_progress" | "approved" | "rejected" | "cancelled" | "returned";
 export type StepStatus = "waiting" | "active" | "approved" | "rejected";
-export type ECRStatus = "draft" | "in_review" | "approved" | "rejected" | "closed";
+export type ECRStatus = "draft" | "in_review" | "approved" | "rejected" | "closed" | "returned";
 export type ECNStatus = "open" | "closed";
 
 export interface Group {
@@ -423,6 +427,10 @@ export interface StepCondition {
   kinds: ReviewKind[];
   doc_types: DocType[];
   project_ids: number[];
+  /** 這些屬性都有填（P11） */
+  attrs_filled?: string[];
+  /** 這些屬性都沒填 */
+  attrs_empty?: string[];
 }
 export interface WorkflowStep {
   id: number;
@@ -478,17 +486,29 @@ export interface ReviewStep {
   name: string;
   groups: { group: { id: number; name: string }; mode: StepMode; done: boolean }[];
   status: StepStatus;
+  round: number;
   approvers: UserBrief[];
-  decisions: {
-    id: number;
-    user: UserBrief;
-    on_behalf_of: UserBrief | null;
-    decision: "approve" | "reject";
-    comment: string;
-    decided_at: string;
-  }[];
+  decisions: ReviewDecision[];
   delegations: { user: UserBrief; delegate: UserBrief; ends_on: string }[];
 }
+export type DecisionKind = "approve" | "reject" | "return_step" | "return_submitter";
+export interface ReviewDecision {
+  id: number;
+  user: UserBrief;
+  on_behalf_of: UserBrief | null;
+  decision: DecisionKind;
+  comment: string;
+  decided_at: string;
+  round: number;
+  /** 退回到第幾關（order） */
+  return_to: number | null;
+}
+export const DECISIONS: Record<DecisionKind, { label: string; color: string }> = {
+  approve: { label: "核准", color: "green" },
+  return_step: { label: "退回", color: "orange" },
+  return_submitter: { label: "退回修改", color: "orange" },
+  reject: { label: "不同意並結案", color: "red" },
+};
 export interface Review extends ReviewBrief {
   comment: string;
   steps: ReviewStep[];
@@ -499,6 +519,11 @@ export interface Review extends ReviewBrief {
   /** 可以用誰的身分簽（自己排第一） */
   acting_options: UserBrief[];
   can_cancel: boolean;
+  can_resubmit: boolean;
+  /** 可以退回到的關卡 */
+  returnable_steps: { order: number; name: string }[];
+  /** 退回修改中：退回的那筆紀錄 */
+  returned: ReviewDecision | null;
 }
 export interface ECRBrief {
   id: number;
@@ -551,6 +576,7 @@ export const REVIEW_STATUS: Record<ReviewStatus, { label: string; color: string 
   approved: { label: "已核准", color: "green" },
   rejected: { label: "已退回", color: "red" },
   cancelled: { label: "已撤回", color: "default" },
+  returned: { label: "退回修改", color: "volcano" },
 };
 
 export const ECR_STATUS: Record<ECRStatus, { label: string; color: string }> = {
@@ -559,6 +585,7 @@ export const ECR_STATUS: Record<ECRStatus, { label: string; color: string }> = {
   approved: { label: "已核准", color: "green" },
   rejected: { label: "已退回", color: "red" },
   closed: { label: "已結案", color: "purple" },
+  returned: { label: "退回修改", color: "volcano" },
 };
 
 export const ECN_STATUS: Record<ECNStatus, { label: string; color: string }> = {
