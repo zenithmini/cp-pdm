@@ -1,14 +1,17 @@
 "use client";
 
-import { PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Col, Form, Input, Modal, Row, Select, Table } from "antd";
+import { EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Col, Form, Input, Modal, Progress, Row, Select, Table, Tag } from "antd";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Category, type Project, type WorkflowTemplate } from "@/lib/api";
+import { api, type Category, type DeliverableStats, type Project, type WorkflowTemplate } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export default function ProjectsPage() {
   const user = useCurrentUser();
   const { message } = App.useApp();
+  const router = useRouter();
+  const [stats, setStats] = useState<Record<string, DeliverableStats>>({});
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
@@ -21,6 +24,7 @@ export default function ProjectsPage() {
     setProjects(await api("/api/projects"));
     setCategories(await api("/api/categories"));
     setTemplates(await api("/api/workflows"));
+    setStats(await api("/api/deliverables/stats"));
   }, []);
   useEffect(() => {
     load();
@@ -58,7 +62,7 @@ export default function ProjectsPage() {
 
   return (
     <Row gutter={16}>
-      <Col xs={24} xl={14}>
+      <Col xs={24}>
         <Card
           title="專案"
           extra={
@@ -79,33 +83,65 @@ export default function ProjectsPage() {
             rowKey="id"
             dataSource={projects}
             pagination={false}
-            onRow={(p) =>
-              editable
-                ? {
-                    onClick: () => {
-                      projectForm.setFieldsValue(p);
-                      setEditing(p);
-                    },
-                    style: { cursor: "pointer" },
-                  }
-                : {}
-            }
+            scroll={{ x: 860 }}
+            onRow={(p) => ({ onClick: () => router.push(`/projects/${p.id}`), style: { cursor: "pointer" } })}
             columns={[
-              { title: "代號", dataIndex: "code", width: 140 },
-              { title: "名稱", dataIndex: "name" },
-              { title: "說明", dataIndex: "description" },
+              { title: "代號", dataIndex: "code", width: 120 },
+              { title: "名稱", dataIndex: "name", width: 180 },
+              { title: "說明", dataIndex: "description", ellipsis: true },
               {
                 title: "審核流程",
                 dataIndex: "workflow_template_id",
-                width: 140,
+                width: 170,
                 render: (id: number | null) =>
                   templates.find((t) => t.id === id)?.name ?? `預設（${templates.find((t) => t.is_default)?.name ?? "—"}）`,
               },
+              {
+                title: "交付完成",
+                width: 130,
+                render: (_, p) => {
+                  const st = stats[String(p.id)];
+                  return st && st.total ? (
+                    <Progress size="small" percent={Math.round((st.ratio ?? 0) * 100)} format={() => `${st.done}/${st.total}`} />
+                  ) : (
+                    "—"
+                  );
+                },
+              },
+              {
+                title: "逾期",
+                width: 70,
+                render: (_, p) => {
+                  const n = stats[String(p.id)]?.overdue ?? 0;
+                  return n ? <Tag color="red">逾期 {n}</Tag> : "—";
+                },
+              },
+              ...(editable
+                ? [
+                    {
+                      title: "",
+                      width: 48,
+                      render: (_: unknown, p: Project) => (
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<EditOutlined />}
+                          aria-label="編輯"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            projectForm.setFieldsValue(p);
+                            setEditing(p);
+                          }}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
         </Card>
       </Col>
-      <Col xs={24} xl={10}>
+      <Col xs={24} xl={12} style={{ marginTop: 16 }}>
         <Card title="分類" extra={editable && <Button icon={<PlusOutlined />} onClick={() => setCatOpen(true)}>新增分類</Button>}>
           <Table<Category>
             rowKey="id"

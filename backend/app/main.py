@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import ai, audit, auth, bom, cad, changes, delegations, documents, erp, groups, notifications, parts, projects, reports, reviews, system, users, vendors, visual_compare, watermark, workflows
+from app.api import ai, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, notifications, parts, projects, reports, reviews, system, users, vendors, visual_compare, watermark, workflows
 from app.config import get_settings, production_problems
 from app.db import SessionLocal
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
@@ -111,3 +111,4 @@ app.include_router(system.router)
 app.include_router(watermark.router)
 app.include_router(reports.router)
 app.include_router(visual_compare.router)
+app.include_router(deliverables.router)

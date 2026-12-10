@@ -893,3 +893,32 @@ class Rendition(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     rendition_file: Mapped[FileObject] = relationship(foreign_keys=[rendition_file_id])
+
+
+class Deliverable(Base):
+    """專案交付項目（P16）：一張預定要交的圖面或文件。連結的文件發行即視為完成。"""
+
+    __tablename__ = "deliverables"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(default=0)
+    milestone: Mapped[str] = mapped_column(String(100), default="")  # 階段，例如「細部設計」
+    doc_number: Mapped[str] = mapped_column(String(64), default="", index=True)  # 預定編號，可空白
+    doc_type: Mapped[DocType | None] = mapped_column(_enum(DocType))
+    title: Mapped[str] = mapped_column(String(255))
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    waived: Mapped[bool] = mapped_column(default=False, server_default=false())  # 不需交付
+    note: Mapped[str] = mapped_column(Text, default="")
+    # 提醒去重：最後一次送出的提醒種類（due_soon／overdue／overdue_weekly）與日期
+    reminded_stage: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    document: Mapped["Document | None"] = relationship()

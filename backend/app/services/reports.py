@@ -151,6 +151,9 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
         .limit(limit)
     ).all()
     unread = len(db.scalars(select(Notification.id).where(Notification.user_id == user.id, Notification.read_at.is_(None))).all())
+    from app.services import deliverables
+
+    n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
     t = workflow.today()
     dels = db.scalars(
         select(Delegation)
@@ -165,7 +168,10 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "ecrs": len(ecrs),
             "ecns": len(ecns),
             "unread": unread,
+            "deliverables": n_deliv,
+            "deliverables_overdue": n_overdue,
         },
+        "deliverables": my_deliv,
         "pending": [_review_brief(r, [u for u in opts if u.id != user.id]) for r, opts in pending[:limit]],
         "returned": [_review_brief(r) for r in returned[:limit]],
         "checkouts": [
@@ -227,8 +233,12 @@ def project_progress(db: Session, project_id: int | None = None, list_limit: int
         t[d.state.value] += 1
         if d.state in (DocState.in_work, DocState.in_review) and len(r["unreleased"]) < list_limit:
             r["unreleased"].append({**_doc_brief(d), "revision": d.revision, "updated_at": d.updated_at})
+    from app.services import deliverables
+
+    dstats = deliverables.project_stats(db)
     out = []
     for r in rows.values():
+        r["deliverables"] = dstats.get(r["project_id"])
         active = r["total"] - r["states"]["obsolete"]
         r["release_ratio"] = _round(r["states"]["released"] / active, 3) if active else None
         r["unreleased"].sort(key=lambda x: _aware(x["updated_at"]))
@@ -449,7 +459,14 @@ def summary(db: Session, start: date, end: date, project_id: int | None = None, 
         "reviews": review_stats(db, start, end, project_id, stuck_days),
         "changes": change_stats(db, start, end, project_id),
         "trend": monthly_trend(db, start, end, project_id),
+        "deliverables": _deliverable_stats(db, start, end, project_id),
     }
+
+
+def _deliverable_stats(db: Session, start: date, end: date, project_id: int | None) -> dict:
+    from app.services import deliverables
+
+    return deliverables.report_stats(db, start, end, project_id)
 
 
 # ---------------------------------------------------------------- 匯出 Excel
@@ -487,8 +504,17 @@ def export_excel(data: dict, project_label: str) -> bytes:
     for p in data["projects"]:
         s = p["states"]
         ratio = f"{p['release_ratio'] * 100:.0f}%" if p["release_ratio"] is not None else "—"
-        p_rows.append([p["code"], p["name"], p["total"], s["in_work"], s["in_review"], s["released"], s["obsolete"], ratio])
-    sheet(wb.active, "專案進度", ["專案代碼", "專案名稱", "文件數", "工作中", "審核中", "已發行", "作廢", "發行比例"], p_rows, [12, 24, 8, 8, 8, 8, 8, 10])
+        dl = p.get("deliverables") or {}
+        d_ratio = f"{dl['ratio'] * 100:.0f}%" if dl.get("ratio") is not None else "—"
+        p_rows.append([p["code"], p["name"], p["total"], s["in_work"], s["in_review"], s["released"], s["obsolete"], ratio,
+                       dl.get("total", 0), d_ratio, dl.get("overdue", 0)])
+    sheet(
+        wb.active,
+        "專案進度",
+        ["專案代碼", "專案名稱", "文件數", "工作中", "審核中", "已發行", "作廢", "發行比例", "交付項目", "交付完成率", "交付逾期"],
+        p_rows,
+        [12, 24, 8, 8, 8, 8, 8, 10, 10, 10, 10],
+    )
 
     unrel = [
         [p["code"] or "—", p["name"], u["number"], u["title"], TYPE_LABEL.get(u["doc_type"], u["doc_type"]), STATE_LABEL[u["state"]],
@@ -532,6 +558,13 @@ def export_excel(data: dict, project_label: str) -> bytes:
     rows += [[], ["未結 ECN", "標題", "文件數", "已發行", "天數"]]
     rows += [[n["number"], n["title"], n["documents"], n["released"], n["age_days"]] for n in ch["open_ecns"]]
     sheet(wb.create_sheet(), "ECR_ECN", ["ECR 狀態", *[PRIORITY_LABEL[p] for p in PRIORITIES], "合計"], rows, [18, 28, 10, 10, 10, 8])
+
+    dv = data["deliverables"]
+    rate = f"{dv['on_time_rate'] * 100:.0f}%" if dv["on_time_rate"] is not None else "—"
+    rows = [["期間內到期", dv["due"]], ["準時完成", dv["on_time"]], ["逾期完成", dv["late"]], ["尚未完成", dv["open"]], ["準時率", rate], []]
+    rows += [["專案", "編號", "名稱", "負責人", "預定日期", "逾期天數"]]
+    rows += [[f"{o['project']['code']} {o['project']['name']}", o["doc_number"], o["title"], o["owner"], o["due_date"], o["overdue_days"]] for o in dv["overdue"]]
+    sheet(wb.create_sheet(), "交付逾期", ["項目", "數值", "", "", "", ""], rows, [22, 18, 28, 10, 12, 10])
 
     tr = data["trend"]
     sheet(
