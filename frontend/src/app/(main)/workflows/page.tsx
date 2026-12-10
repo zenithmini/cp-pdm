@@ -23,6 +23,8 @@ function conditionText(c: StepCondition, projects: Project[]) {
     c.kinds.map((k) => REVIEW_KINDS[k]).join("／"),
     c.doc_types.map((t) => DOC_TYPES[t]).join("／"),
     c.project_ids.map((id) => projects.find((p) => p.id === id)?.code ?? `#${id}`).join("／"),
+    (c.attrs_filled ?? []).map((a) => `有填${a}`).join("、"),
+    (c.attrs_empty ?? []).map((a) => `沒填${a}`).join("、"),
   ].filter(Boolean);
   return parts.length ? `僅 ${parts.join("・")}` : "";
 }
@@ -36,6 +38,7 @@ export default function WorkflowsPage() {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [attrKeys, setAttrKeys] = useState<string[]>([]);
   const [editing, setEditing] = useState<WorkflowTemplate | "new" | null>(null);
   const [form] = Form.useForm();
 
@@ -48,6 +51,9 @@ export default function WorkflowsPage() {
     setTemplates(t);
     setGroups(g);
     setProjects(p);
+    api<string[]>("/api/documents/attribute-keys")
+      .then(setAttrKeys)
+      .catch(() => {});
   }, []);
   useEffect(() => {
     load();
@@ -79,6 +85,8 @@ export default function WorkflowsPage() {
         kinds: s.condition?.kinds ?? [],
         doc_types: s.condition?.doc_types ?? [],
         project_ids: s.condition?.project_ids ?? [],
+        attrs_filled: s.condition?.attrs_filled ?? [],
+        attrs_empty: s.condition?.attrs_empty ?? [],
       },
     }));
     const json = { name: v.name, description: v.description ?? "", is_default: !!v.is_default, steps };
@@ -306,7 +314,32 @@ export default function WorkflowsPage() {
                           options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
                         />
                       </Form.Item>
+                      <Form.Item name={[f.name, "condition", "attrs_filled"]} style={{ marginBottom: 0 }}>
+                        <Select
+                          mode="tags"
+                          allowClear
+                          placeholder="屬性有填：不限"
+                          aria-label={`第 ${i + 1} 關條件屬性有填`}
+                          style={{ width: 200 }}
+                          tokenSeparators={[",", "，"]}
+                          options={attrKeys.map((k) => ({ value: k, label: k }))}
+                        />
+                      </Form.Item>
+                      <Form.Item name={[f.name, "condition", "attrs_empty"]} style={{ marginBottom: 0 }}>
+                        <Select
+                          mode="tags"
+                          allowClear
+                          placeholder="屬性沒填：不限"
+                          aria-label={`第 ${i + 1} 關條件屬性沒填`}
+                          style={{ width: 200 }}
+                          tokenSeparators={[",", "，"]}
+                          options={attrKeys.map((k) => ({ value: k, label: k }))}
+                        />
+                      </Form.Item>
                     </Space>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      屬性條件：送審的文件中有一份「有填」的屬性都填了、「沒填」的屬性都空白，就走這一關
+                    </Typography.Text>
                   </Card>
                 ))}
                 <Button type="dashed" icon={<PlusOutlined />} style={{ marginTop: 12 }} onClick={() => add(newStep())}>

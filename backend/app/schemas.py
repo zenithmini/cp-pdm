@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models import (
     Decision,
@@ -448,6 +448,18 @@ class StepCondition(BaseModel):
     kinds: list[ReviewKind] = []
     doc_types: list[DocType] = []
     project_ids: list[int] = []
+    attrs_filled: list[str] = Field(default=[], max_length=20)  # 這些屬性都有填（P11）
+    attrs_empty: list[str] = Field(default=[], max_length=20)  # 這些屬性都沒填
+
+    @field_validator("attrs_filled", "attrs_empty")
+    @classmethod
+    def _clean_attrs(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for k in v:
+            k = k.strip()[:100]
+            if k and k not in out:
+                out.append(k)
+        return out
 
 
 class StepGroupIn(BaseModel):
@@ -543,6 +555,7 @@ class DecisionIn(BaseModel):
     decision: Decision
     comment: str = ""
     on_behalf_of: int | None = None  # 代理簽核：被代理人的 id；不填則優先用自己的身分
+    return_to: int | None = None  # return_step：退回到第幾關（order）；不填＝上一關
 
 
 class CommentIn(BaseModel):
@@ -556,6 +569,8 @@ class ReviewDecisionOut(ORM):
     decision: Decision
     comment: str
     decided_at: datetime
+    round: int = 0
+    return_to: int | None = None
 
 
 class ReviewStepGroupOut(BaseModel):
@@ -576,6 +591,7 @@ class ReviewStepOut(BaseModel):
     name: str
     groups: list[ReviewStepGroupOut]
     status: StepStatus
+    round: int = 0
     approvers: list[UserBrief]
     decisions: list[ReviewDecisionOut]
     delegations: list[DelegationBrief] = []  # 目前關卡：請假中的簽核人與代理人
@@ -602,6 +618,8 @@ class ReviewBrief(BaseModel):
     @classmethod
     def build(cls, r) -> "ReviewBrief":
         step = r.active_step
+        if not step and r.status == ReviewStatus.returned:
+            step = next((s for s in r.steps if s.order == r.current_step), None)
         return cls(
             id=r.id,
             number=r.number,
@@ -625,6 +643,9 @@ class ReviewOut(ReviewBrief):
     can_decide: bool
     acting_options: list[UserBrief] = []  # 可以用誰的身分簽（自己排第一）
     can_cancel: bool
+    can_resubmit: bool = False
+    returnable_steps: list[dict] = []  # 可以退回到的關卡 [{order, name}]
+    returned: "ReviewDecisionOut | None" = None  # 退回修改中：退回的那筆紀錄
 
 
 class DelegationIn(BaseModel):

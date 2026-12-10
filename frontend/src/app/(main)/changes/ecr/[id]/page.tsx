@@ -41,7 +41,8 @@ export default function ECRPage() {
 
   if (!e) return <Spin />;
   const owner = e.raised_by.id === user.id || user.role === "admin";
-  const editable = owner && (e.status === "draft" || e.status === "rejected");
+  const editable = owner && (e.status === "draft" || e.status === "rejected" || e.status === "returned");
+  const returnedReview = e.reviews.find((r) => r.status === "returned");
 
   async function save() {
     const v = await form.validateFields();
@@ -100,9 +101,15 @@ export default function ECRPage() {
                 >
                   編輯
                 </Button>
-                <Button type="primary" icon={<SendOutlined />} onClick={submit}>
-                  送審
-                </Button>
+                {returnedReview ? (
+                  <Button type="primary" icon={<SendOutlined />} onClick={() => router.push(`/reviews/${returnedReview.id}`)}>
+                    到審核單重新送出
+                  </Button>
+                ) : (
+                  <Button type="primary" icon={<SendOutlined />} onClick={submit}>
+                    送審
+                  </Button>
+                )}
               </>
             )}
             {canEdit(user) && e.status === "approved" && (

@@ -1,24 +1,33 @@
 "use client";
 
-import { ArrowLeftOutlined, CheckOutlined, CloseOutlined, RollbackOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Spin, Steps, Table, Tag, Timeline, Typography } from "antd";
+import { ArrowLeftOutlined, CheckOutlined, CloseOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Select,
+  Space,
+  Spin,
+  Steps,
+  Table,
+  Tag,
+  Timeline,
+  Typography,
+} from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FileViewer from "@/components/FileViewer";
 import { useCurrentUser } from "@/lib/session";
-import {
-  api,
-  DOC_STATES,
-  DOC_TYPES,
-  fileUrl,
-  REVIEW_KINDS,
-  REVIEW_STATUS,
-  STEP_MODES,
-  type Review,
-  type Version,
-} from "@/lib/api";
+import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, type Review, type Version } from "@/lib/api";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -27,7 +36,8 @@ export default function ReviewPage() {
   const { message } = App.useApp();
   const me = useCurrentUser();
   const [r, setR] = useState<Review | null>(null);
-  const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
+  const [deciding, setDeciding] = useState<"approve" | "return" | null>(null);
+  const [resubmitting, setResubmitting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ docId: number; version: Version } | null>(null);
   const [form] = Form.useForm();
@@ -38,19 +48,30 @@ export default function ReviewPage() {
   }, [load, message]);
 
   async function decide() {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
+    const decision = deciding === "approve" ? "approve" : v.mode;
     setBusy(true);
     try {
       const res = await api<Review>(`/api/reviews/${id}/decide`, {
         method: "POST",
         json: {
-          decision: deciding,
+          decision,
           comment: v.comment ?? "",
           on_behalf_of: v.on_behalf_of && v.on_behalf_of !== me.id ? v.on_behalf_of : null,
+          return_to: decision === "return_step" ? v.return_to : null,
         },
       });
       message.success(
-        deciding === "reject" ? "已退回" : res.status === "approved" ? "已核准，審核全部通過" : `已核准，進入「${res.current_step_name ?? ""}」`,
+        decision === "return_step"
+          ? `已退回到「${res.current_step_name ?? ""}」重新審核`
+          : decision === "return_submitter"
+            ? "已退回送審人修改"
+            : decision === "reject"
+              ? "已結案退回"
+              : res.status === "approved"
+                ? "已核准，審核全部通過"
+                : `已核准，進入「${res.current_step_name ?? ""}」`,
       );
       setDeciding(null);
       form.resetFields();
@@ -63,10 +84,29 @@ export default function ReviewPage() {
     }
   }
 
+  async function resubmit() {
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
+    setBusy(true);
+    try {
+      const res = await api<Review>(`/api/reviews/${id}/resubmit`, { method: "POST", json: { comment: v.comment ?? "" } });
+      message.success(`已重新送出，從「${res.current_step_name ?? ""}」接著審核`);
+      setResubmitting(false);
+      form.resetFields();
+      setR(res);
+      window.dispatchEvent(new Event("pdm:inbox-changed"));
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancel() {
     try {
       setR(await api<Review>(`/api/reviews/${id}/cancel`, { method: "POST", json: {} }));
       message.success("已撤回，文件回到工作中");
+      window.dispatchEvent(new Event("pdm:inbox-changed"));
     } catch (e) {
       message.error((e as Error).message);
     }
@@ -83,6 +123,10 @@ export default function ReviewPage() {
   const current = r.steps.findIndex((s) => s.status === "active");
   const activeStep = current >= 0 ? r.steps[current] : null;
   const proxyOnly = r.acting_options.length > 0 && r.acting_options[0].id !== me.id;
+  const stepName = (order: number | null) => r.steps.find((s) => s.order === order)?.name ?? "";
+  const returnedStep = r.returned ? r.steps.find((s) => s.decisions.some((d) => d.id === r.returned!.id)) : null;
+  const decisions = r.steps.flatMap((s) => s.decisions.map((d) => ({ ...d, step: s }))).sort((a, b) => a.id - b.id);
+  const multiRound = r.steps.some((s) => s.round > 1);
   const stepStatus = (s: Review["steps"][number]) =>
     s.status === "approved" ? "finish" : s.status === "rejected" ? "error" : s.status === "active" ? "process" : "wait";
 
@@ -107,14 +151,23 @@ export default function ReviewPage() {
                 <Button type="primary" icon={<CheckOutlined />} onClick={() => setDeciding("approve")}>
                   {proxyOnly ? "代理核准" : "核准"}
                 </Button>
-                <Button danger icon={<CloseOutlined />} onClick={() => setDeciding("reject")}>
+                <Button danger icon={<CloseOutlined />} onClick={() => setDeciding("return")}>
                   退回
                 </Button>
               </>
             )}
+            {r.can_resubmit && (
+              <Button type="primary" icon={<SendOutlined />} onClick={() => setResubmitting(true)}>
+                重新送出
+              </Button>
+            )}
             {r.can_cancel && (
-              <Popconfirm title="撤回這張審核單？" description="文件會回到工作中，可以修改後再送審" onConfirm={cancel}>
-                <Button icon={<RollbackOutlined />}>撤回</Button>
+              <Popconfirm
+                title={r.status === "returned" ? "撤回並結案？" : "撤回這張審核單？"}
+                description={r.status === "returned" ? "審核單結案，之後要發行需重新送審" : "文件會回到工作中，可以修改後再送審"}
+                onConfirm={cancel}
+              >
+                <Button icon={<RollbackOutlined />}>{r.status === "returned" ? "撤回結案" : "撤回"}</Button>
               </Popconfirm>
             )}
           </Space>
@@ -147,6 +200,23 @@ export default function ReviewPage() {
         </Descriptions>
       </Card>
 
+      {r.status === "returned" && r.returned && (
+        <Alert
+          type="warning"
+          showIcon
+          message={`已退回修改：${r.returned.user.display_name} 在「${returnedStep?.name ?? ""}」關卡退回`}
+          description={
+            <>
+              <div>原因：{r.returned.comment}</div>
+              <div>
+                {r.kind === "release" ? "文件已回到工作中，可以簽出修改。" : "ECR 可以修改。"}
+                改好後由送審人按「重新送出」，會從「{returnedStep?.name ?? ""}」接著審核，前面已通過的關卡不用重簽。
+              </div>
+            </>
+          }
+        />
+      )}
+
       <Card title="審核進度">
         <Steps
           current={current < 0 ? r.steps.length : current}
@@ -157,8 +227,7 @@ export default function ReviewPage() {
               <span style={{ fontSize: 12 }}>
                 {s.groups.map((g) => (
                   <div key={g.group.id}>
-                    {s.status === "active" && g.done ? <CheckOutlined style={{ color: "#52c41a" }} /> : null} {g.group.name}・
-                    {STEP_MODES[g.mode]}
+                    {s.status === "active" && g.done ? <CheckOutlined style={{ color: "#52c41a" }} /> : null} {g.group.name}・{STEP_MODES[g.mode]}
                   </div>
                 ))}
                 {s.approvers.map((u) => u.display_name).join("、")}
@@ -180,21 +249,20 @@ export default function ReviewPage() {
           style={{ marginTop: 24 }}
           items={[
             { color: "blue", children: `${fmt(r.created_at)}　${r.submitted_by.display_name} 送審` },
-            ...r.steps.flatMap((s) =>
-              s.decisions.map((d) => ({
-                color: d.decision === "approve" ? "green" : "red",
-                children: (
-                  <>
-                    {fmt(d.decided_at)}　{d.user.display_name}
-                    {d.on_behalf_of && <Tag style={{ marginLeft: 4 }}>代理 {d.on_behalf_of.display_name}</Tag>}（{s.name}）
-                    <Tag color={d.decision === "approve" ? "green" : "red"} style={{ marginLeft: 8 }}>
-                      {d.decision === "approve" ? "核准" : "退回"}
-                    </Tag>
-                    {d.comment && <Typography.Text type="secondary">{d.comment}</Typography.Text>}
-                  </>
-                ),
-              })),
-            ),
+            ...decisions.map((d) => ({
+              color: d.decision === "approve" ? "green" : d.decision === "reject" ? "red" : "orange",
+              children: (
+                <>
+                  {fmt(d.decided_at)}　{d.user.display_name}
+                  {d.on_behalf_of && <Tag style={{ marginLeft: 4 }}>代理 {d.on_behalf_of.display_name}</Tag>}（{d.step.name}
+                  {multiRound && d.round > 0 ? `・第 ${d.round} 輪` : ""}）
+                  <Tag color={DECISIONS[d.decision].color} style={{ marginLeft: 8 }}>
+                    {d.decision === "return_step" ? `退回到「${stepName(d.return_to)}」` : DECISIONS[d.decision].label}
+                  </Tag>
+                  {d.comment && <Typography.Text type="secondary">{d.comment}</Typography.Text>}
+                </>
+              ),
+            })),
             ...(r.status === "cancelled" && r.closed_at ? [{ color: "gray", children: `${fmt(r.closed_at)}　撤回` }] : []),
           ]}
         />
@@ -249,16 +317,24 @@ export default function ReviewPage() {
       )}
 
       <Modal
-        title={deciding === "reject" ? "退回" : "核准"}
+        title={deciding === "return" ? "退回" : "核准"}
         open={!!deciding}
         onOk={decide}
-        okText={deciding === "reject" ? "退回" : "核准"}
-        okButtonProps={{ danger: deciding === "reject" }}
+        okText={deciding === "return" ? "退回" : "核准"}
+        okButtonProps={{ danger: deciding === "return" }}
         confirmLoading={busy}
         onCancel={() => setDeciding(null)}
         destroyOnHidden
       >
-        <Form form={form} layout="vertical" initialValues={{ on_behalf_of: r.acting_options[0]?.id }}>
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{
+            on_behalf_of: r.acting_options[0]?.id,
+            mode: r.returnable_steps.length ? "return_step" : "return_submitter",
+            return_to: r.returnable_steps[r.returnable_steps.length - 1]?.order,
+          }}
+        >
           {(r.acting_options.length > 1 || proxyOnly) && (
             <Form.Item name="on_behalf_of" label="簽核身分" extra="代理簽核會記錄為「你 代理 被代理人」，並通知被代理人">
               <Select
@@ -270,12 +346,70 @@ export default function ReviewPage() {
               />
             </Form.Item>
           )}
+          {deciding === "return" && (
+            <>
+              <Form.Item name="mode" label="退回方式">
+                <Radio.Group>
+                  <Space direction="vertical">
+                    {r.returnable_steps.length > 0 && <Radio value="return_step">退回到前面的關卡重新審核（從那一關起都要重簽）</Radio>}
+                    <Radio value="return_submitter">退回送審人修改（改好後重新送出，從這一關接著審）</Radio>
+                    <Radio value="reject">不同意並結案（審核單結束，要再送需重新送審）</Radio>
+                  </Space>
+                </Radio.Group>
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(a, b) => a.mode !== b.mode}>
+                {({ getFieldValue }) =>
+                  getFieldValue("mode") === "return_step" && r.returnable_steps.length > 1 ? (
+                    <Form.Item name="return_to" label="退回到">
+                      <Select aria-label="退回到" options={r.returnable_steps.map((s) => ({ value: s.order, label: s.name }))} />
+                    </Form.Item>
+                  ) : getFieldValue("mode") === "return_step" ? (
+                    <Typography.Paragraph type="secondary">退回到「{r.returnable_steps[0]?.name}」</Typography.Paragraph>
+                  ) : null
+                }
+              </Form.Item>
+            </>
+          )}
           <Form.Item
             name="comment"
-            label={deciding === "reject" ? "退回原因" : "意見（選填）"}
-            rules={deciding === "reject" ? [{ required: true, message: "請填寫退回原因" }] : []}
+            label={deciding === "return" ? "退回原因" : "意見（選填）"}
+            rules={deciding === "return" ? [{ required: true, message: "請填寫退回原因" }] : []}
           >
             <Input.TextArea rows={3} autoFocus />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="重新送出"
+        open={resubmitting}
+        onOk={resubmit}
+        okText="重新送出"
+        confirmLoading={busy}
+        onCancel={() => setResubmitting(false)}
+        destroyOnHidden
+      >
+        <Typography.Paragraph>
+          會從「{returnedStep?.name ?? r.current_step_name}」接著審核。
+          {r.kind === "release" && "文件會改用目前的最新版本送審（需先簽入）："}
+        </Typography.Paragraph>
+        {r.kind === "release" && (
+          <ul>
+            {r.items.map((i) => (
+              <li key={i.document.id}>
+                {i.version.full_number} {i.document.title}：原送審 {i.version.label}
+                {i.document.state !== "in_work" && (
+                  <Tag color="red" style={{ marginLeft: 6 }}>
+                    {DOC_STATES[i.document.state].label}
+                  </Tag>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Form form={form} layout="vertical">
+          <Form.Item name="comment" label="修改說明（選填）">
+            <Input.TextArea rows={3} placeholder="例：已依意見修正孔位" />
           </Form.Item>
         </Form>
       </Modal>

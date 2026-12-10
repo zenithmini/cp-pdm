@@ -160,7 +160,7 @@ def _conditional_setup(client, admin, make_user):
 
 def test_conditional_steps_follow_document_type_and_project(client, admin, make_user):
     u, t, p1, p2 = _conditional_setup(client, admin, make_user)
-    assert t["steps"][1]["condition"] == {"kinds": [], "doc_types": ["model_3d"], "project_ids": []}
+    assert t["steps"][1]["condition"] == {"kinds": [], "doc_types": ["model_3d"], "project_ids": [], "attrs_filled": [], "attrs_empty": []}
 
     # 2D 圖、P-01：只走主管
     d1 = upload(client, u["eng"], "RSH320AB0000", doc_type="drawing_2d", project_id=p1["id"])
