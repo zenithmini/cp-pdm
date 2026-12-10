@@ -275,6 +275,7 @@ export const ACTIONS: Record<string, string> = {
   content_redo: "重新辨識檔案內容",
   download_original: "下載原檔（無浮水印）",
   watermark_settings: "修改浮水印設定",
+  report_export: "匯出報表",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
@@ -939,3 +940,74 @@ export const FINDING_LEVELS: Record<PrecheckFinding["level"], { label: string; c
   warning: { label: "警告", color: "orange" },
   info: { label: "提示", color: "blue" },
 };
+
+// ---------------------------------------------------------------- 首頁與報表（P14）
+
+export interface DashReview {
+  id: number;
+  number: string;
+  title: string;
+  kind: ReviewKind;
+  status: ReviewStatus;
+  step: string | null;
+  submitted_by: string;
+  created_at: string;
+  acting_for: string[];
+}
+export interface DashDoc {
+  id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+}
+export interface Dashboard {
+  counts: { pending: number; returned: number; checkouts: number; ecrs: number; ecns: number; unread: number };
+  pending: DashReview[];
+  returned: DashReview[];
+  checkouts: (DashDoc & { checked_out_at: string; days: number; note: string | null })[];
+  ecrs: { id: number; number: string; title: string; status: ECRStatus; priority: string }[];
+  ecns: { id: number; number: string; title: string; created_at: string }[];
+  released: (DashDoc & { version_id: number; revision: string; released_at: string })[];
+  delegations: { role: "delegate" | "owner"; user: string; delegate: string; starts_on: string; ends_on: string }[];
+}
+
+export type StateCounts = Record<DocState, number>;
+export interface ProjectProgress {
+  project_id: number;
+  code: string;
+  name: string;
+  total: number;
+  states: StateCounts;
+  types: Partial<Record<DocType, StateCounts>>;
+  release_ratio: number | null;
+  unreleased: (DashDoc & { revision: string; updated_at: string })[];
+}
+export interface ReviewReport {
+  total: number;
+  status: Record<"in_progress" | "returned" | "approved" | "rejected" | "cancelled", number>;
+  approval_rate: number | null;
+  duration: { count: number; avg_days: number | null; median_days: number | null; max_days: number | null };
+  steps: { step: string; count: number; avg_days: number | null; max_days: number | null }[];
+  stuck_days: number;
+  stuck: { id: number; number: string; title: string; step: string; waiting_days: number; groups: string[]; submitted_by: string }[];
+}
+export interface ChangeReport {
+  ecr_total: number;
+  ecr_matrix: Record<ECRStatus, Record<"urgent" | "high" | "normal" | "low", number>>;
+  ecn_opened: number;
+  ecn_closed: number;
+  ecn_avg_close_days: number | null;
+  open_ecrs: { id: number; number: string; title: string; status: ECRStatus; priority: string; raised_by: string; age_days: number }[];
+  open_ecns: { id: number; number: string; title: string; documents: number; released: number; age_days: number }[];
+}
+export interface ReportSummary {
+  start: string;
+  end: string;
+  project_id: number | null;
+  timezone: string;
+  projects: ProjectProgress[];
+  reviews: ReviewReport;
+  changes: ChangeReport;
+  trend: { months: string[]; series: Record<"documents" | "releases" | "reviews" | "ecns", number[]> };
+}

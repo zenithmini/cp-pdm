@@ -3,13 +3,13 @@
 import json
 import os
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from app.api.common import disposition
 from app.api.documents import _load
 from app.deps import DB, CurrentUser, Editor
 from app.models import ApiKey, PurchasedPart, User
@@ -44,8 +44,7 @@ class CadBomIn(BaseModel):
 
 
 def _disposition(filename: str) -> str:
-    ascii_name = filename.encode("ascii", "ignore").decode() or "file"
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+    return disposition(filename)
 
 
 def _read_upload(file: UploadFile) -> bytes:

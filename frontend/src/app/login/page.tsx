@@ -67,7 +67,7 @@ export default function LoginPage() {
         body: new URLSearchParams(values),
       });
       auth.set(res.access_token);
-      router.replace("/documents");
+      router.replace("/home");
     } catch (e) {
       message.error((e as Error).message);
     } finally {
