@@ -21,10 +21,11 @@ if settings.ldap_enabled:
 @celery_app.task(name="pdm.deliverable_reminders")
 def deliverable_reminders_task() -> dict:
     from app.db import SessionLocal
-    from app.services import deliverables
+    from app.services import deliverables, transmittals
 
     with SessionLocal() as db:
         stats = deliverables.send_reminders(db)
+        stats.update(transmittals.send_reminders(db))
         db.commit()
         return stats
 

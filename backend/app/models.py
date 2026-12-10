@@ -23,7 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.sql import false
+from sqlalchemy.sql import false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -922,3 +922,93 @@ class Deliverable(Base):
     project: Mapped[Project] = relationship()
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
     document: Mapped["Document | None"] = relationship()
+
+
+class Recipient(Base):
+    """發圖收件單位通訊錄（P17）：客戶、顧問、製造廠等。"""
+
+    __tablename__ = "recipients"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    contact: Mapped[str] = mapped_column(String(100), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TransmittalPurpose(str, enum.Enum):
+    for_approval = "for_approval"  # 送審核可
+    for_construction = "for_construction"  # 施工／製造
+    for_reference = "for_reference"  # 參考
+    for_quotation = "for_quotation"  # 報價
+
+
+class TransmittalStatus(str, enum.Enum):
+    draft = "draft"
+    issued = "issued"
+    replied = "replied"
+    cancelled = "cancelled"
+
+
+class Transmittal(Base):
+    """發圖單（P17）：正式登記發給外部單位的文件與版次，以及對方的回覆。"""
+
+    __tablename__ = "transmittals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    recipient_id: Mapped[int | None] = mapped_column(ForeignKey("recipients.id"), index=True)
+    # 收件人快照：日後改通訊錄不影響已發出的單
+    recipient_name: Mapped[str] = mapped_column(String(200), default="")
+    recipient_contact: Mapped[str] = mapped_column(String(100), default="")
+    purpose: Mapped[TransmittalPurpose] = mapped_column(_enum(TransmittalPurpose))
+    subject: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    file_format: Mapped[str] = mapped_column(String(16), default="pdf")  # pdf / original / both
+    stamp: Mapped[bool] = mapped_column(default=True, server_default=true())
+    reply_due: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[TransmittalStatus] = mapped_column(_enum(TransmittalStatus), default=TransmittalStatus.draft, index=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issued_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reply_code: Mapped[str] = mapped_column(String(4), default="", server_default="")  # A/B/C/D
+    reply_on: Mapped[date | None] = mapped_column(Date)
+    reply_note: Mapped[str] = mapped_column(Text, default="")
+    reply_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_objects.id"))
+    reply_filename: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    replied_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    recipient: Mapped[Recipient | None] = relationship()
+    issued_by: Mapped[User | None] = relationship(foreign_keys=[issued_by_id])
+    replied_by: Mapped[User | None] = relationship(foreign_keys=[replied_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    reply_file: Mapped[FileObject | None] = relationship()
+    items: Mapped[list["TransmittalItem"]] = relationship(
+        back_populates="transmittal", order_by="TransmittalItem.sort, TransmittalItem.id", cascade="all, delete-orphan"
+    )
+
+
+class TransmittalItem(Base):
+    __tablename__ = "transmittal_items"
+    __table_args__ = (UniqueConstraint("transmittal_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transmittal_id: Mapped[int] = mapped_column(ForeignKey("transmittals.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"))
+    copies: Mapped[int] = mapped_column(Integer, default=1)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+    transmittal: Mapped[Transmittal] = relationship(back_populates="items")
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
