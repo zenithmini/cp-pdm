@@ -44,6 +44,8 @@ x-backend-env: &backend-env
   PDM_LDAP_NESTED_GROUPS: ${PDM_LDAP_NESTED_GROUPS:-true}
   PDM_LDAP_SYNC_HOUR: ${PDM_LDAP_SYNC_HOUR:-3}
   PDM_LDAP_DOMAIN_HINT: ${PDM_LDAP_DOMAIN_HINT:-}
+  PDM_DELIVERABLE_REMIND_DAYS: ${PDM_DELIVERABLE_REMIND_DAYS:-3}
+  PDM_DELIVERABLE_REMIND_HOUR: ${PDM_DELIVERABLE_REMIND_HOUR:-8}
   PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-https://${PDM_SITE_ADDRESS:-localhost}}
   # 下載用登入 Cookie 是否只走 HTTPS（auto：依 Caddy 轉來的 X-Forwarded-Proto 判斷）
   PDM_COOKIE_SECURE: ${PDM_COOKIE_SECURE:-auto}
@@ -135,7 +137,7 @@ services:
   worker:
     build: ../backend
     restart: unless-stopped
-    # -B：同一個容器內附帶排程（每日 AD 同步）；只有一個 worker，不會重複執行
+    # -B：同一個容器內附帶排程（每日交付提醒、AD 同步）；只有一個 worker，不會重複執行
     command: celery -A app.tasks worker -B -l info --concurrency 2 --schedule /tmp/celerybeat-schedule
     environment: *backend-env
     volumes:

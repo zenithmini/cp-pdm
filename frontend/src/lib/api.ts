@@ -277,6 +277,11 @@ export const ACTIONS: Record<string, string> = {
   watermark_settings: "修改浮水印設定",
   report_export: "匯出報表",
   visual_compare: "圖面版本比對",
+  deliverable_create: "新增交付項目",
+  deliverable_update: "修改交付項目",
+  deliverable_delete: "刪除交付項目",
+  deliverable_import: "匯入交付清單",
+  deliverable_reminders: "執行交付提醒",
   cad_convert: "CAD 轉檔",
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
@@ -963,7 +968,17 @@ export interface DashDoc {
   state: DocState;
 }
 export interface Dashboard {
-  counts: { pending: number; returned: number; checkouts: number; ecrs: number; ecns: number; unread: number };
+  counts: {
+    pending: number;
+    returned: number;
+    checkouts: number;
+    ecrs: number;
+    ecns: number;
+    unread: number;
+    deliverables: number;
+    deliverables_overdue: number;
+  };
+  deliverables: Deliverable[];
   pending: DashReview[];
   returned: DashReview[];
   checkouts: (DashDoc & { checked_out_at: string; days: number; note: string | null })[];
@@ -982,6 +997,7 @@ export interface ProjectProgress {
   states: StateCounts;
   types: Partial<Record<DocType, StateCounts>>;
   release_ratio: number | null;
+  deliverables: DeliverableStats | null;
   unreleased: (DashDoc & { revision: string; updated_at: string })[];
 }
 export interface ReviewReport {
@@ -1011,6 +1027,7 @@ export interface ReportSummary {
   reviews: ReviewReport;
   changes: ChangeReport;
   trend: { months: string[]; series: Record<"documents" | "releases" | "reviews" | "ecns", number[]> };
+  deliverables: DeliverableReport;
 }
 
 // ---------------------------------------------------------------- 圖面版本比對（P15）
@@ -1047,4 +1064,94 @@ export interface VisualCompare {
   max_pages: number;
   pages: ComparePage[];
   sources: Record<"a" | "b", { name: string; kind: "original" | "rendition" }>;
+}
+
+// ---------------------------------------------------------------- 專案交付清單（P16）
+
+export type DeliverableStatus = "not_started" | "in_work" | "in_review" | "done" | "waived";
+export const DELIVERABLE_STATUS: Record<DeliverableStatus, { label: string; color: string }> = {
+  not_started: { label: "未開始", color: "default" },
+  in_work: { label: "進行中", color: "blue" },
+  in_review: { label: "審核中", color: "orange" },
+  done: { label: "已完成", color: "green" },
+  waived: { label: "不需交付", color: "default" },
+};
+export interface Deliverable {
+  id: number;
+  project_id: number;
+  project: { id: number; code: string; name: string };
+  sort: number;
+  milestone: string;
+  doc_number: string;
+  doc_type: DocType | null;
+  title: string;
+  owner: UserBrief | null;
+  due_date: string | null;
+  waived: boolean;
+  note: string;
+  document: { id: number; number: string; title: string; doc_type: DocType; state: DocState; revision: string } | null;
+  status: DeliverableStatus;
+  done_on: string | null;
+  overdue: boolean;
+  overdue_days: number;
+  late: boolean;
+  days_left: number | null;
+}
+export interface DeliverableStats {
+  total: number;
+  done: number;
+  overdue: number;
+  ratio: number | null;
+}
+export interface DeliverableGroup {
+  name: string;
+  total: number;
+  done: number;
+  overdue: number;
+}
+export interface DeliverableSummary extends DeliverableStats {
+  status: Record<DeliverableStatus, number>;
+  late: number;
+  milestones: DeliverableGroup[];
+  owners: DeliverableGroup[];
+}
+export interface DeliverableList {
+  items: Deliverable[];
+  summary: DeliverableSummary;
+  today: string;
+}
+export interface DeliverableImportRow {
+  row: number;
+  action: "create" | "update" | "error";
+  errors: string[];
+  doc_number: string;
+  title: string;
+  doc_type: DocType | null;
+  owner: string;
+  due_date: string | null;
+  milestone: string;
+  note: string;
+}
+export interface DeliverableImport {
+  rows: DeliverableImportRow[];
+  notes: string[];
+  counts: Record<"create" | "update" | "error", number>;
+  committed?: { created: number; updated: number; skipped: number };
+}
+export interface DeliverableReport {
+  due: number;
+  on_time: number;
+  late: number;
+  open: number;
+  on_time_rate: number | null;
+  overdue: {
+    id: number;
+    project: { id: number; code: string; name: string };
+    doc_number: string;
+    title: string;
+    owner: string;
+    due_date: string;
+    overdue_days: number;
+    status: DeliverableStatus;
+  }[];
 }

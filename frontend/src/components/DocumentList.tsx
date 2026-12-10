@@ -44,13 +44,15 @@ interface Props {
   releasedByDefault?: boolean;
   /** 顯示「下載發行版」欄（表單範本） */
   showReleasedDownload?: boolean;
+  /** 固定專案（專案詳細頁使用），不顯示專案篩選 */
+  fixedProject?: number;
 }
 
-export default function DocumentList({ fixedType, title, releasedByDefault = false, showReleasedDownload = false }: Props) {
+export default function DocumentList({ fixedType, title, releasedByDefault = false, showReleasedDownload = false, fixedProject }: Props) {
   const user = useCurrentUser();
   const router = useRouter();
   const params = useSearchParams();
-  const mine = !fixedType && params.get("mine") === "1";
+  const mine = !fixedType && !fixedProject && params.get("mine") === "1";
   const { message } = App.useApp();
 
   const [q, setQ] = useState("");
@@ -58,7 +60,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
   const [content, setContent] = useState(params.get("content") === "1");
   const [docType, setDocType] = useState<DocType | undefined>(fixedType);
   const [releasedOnly, setReleasedOnly] = useState(releasedByDefault);
-  const [projectId, setProjectId] = useState<number | undefined>();
+  const [projectId, setProjectId] = useState<number | undefined>(fixedProject);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; items: Doc[] }>({ total: 0, items: [] });
   const [loading, setLoading] = useState(false);
@@ -153,17 +155,19 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))}
           />
         )}
-        <Select
-          placeholder="專案"
-          allowClear
-          style={{ width: 200 }}
-          value={projectId}
-          onChange={(v) => {
-            setPage(1);
-            setProjectId(v);
-          }}
-          options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
-        />
+        {!fixedProject && (
+          <Select
+            placeholder="專案"
+            allowClear
+            style={{ width: 200 }}
+            value={projectId}
+            onChange={(v) => {
+              setPage(1);
+              setProjectId(v);
+            }}
+            options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+          />
+        )}
         <Space size={6}>
           <Switch
             size="small"

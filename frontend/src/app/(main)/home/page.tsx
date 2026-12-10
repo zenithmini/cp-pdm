@@ -1,9 +1,10 @@
 "use client";
 
+import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Dashboard, DOC_STATES, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 const OLD_CHECKOUT_DAYS = 14;
@@ -61,6 +62,7 @@ export default function HomePage() {
     { key: "checkouts", title: "我簽出的文件", value: c.checkouts, href: "/documents?mine=1" },
     { key: "ecrs", title: "我的未結 ECR", value: c.ecrs, href: "/changes?tab=ecr" },
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
+    { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
   ];
 
   return (
@@ -84,15 +86,25 @@ export default function HomePage() {
 
       <Row gutter={[16, 16]}>
         {stats.map((s) => (
-          <Col key={s.key} xs={12} sm={8} lg={4}>
+          <Col key={s.key} flex="1 0 150px">
             <Link href={s.href} data-testid={`stat-${s.key}`}>
               <Card size="small" hoverable>
-                <Statistic title={s.title} value={s.value} />
+                <Statistic
+                  title={s.title}
+                  value={s.value}
+                  suffix={
+                    s.key === "deliverables" && c.deliverables_overdue ? (
+                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
+                        <ExclamationCircleOutlined /> 逾期 {c.deliverables_overdue}
+                      </Typography.Text>
+                    ) : undefined
+                  }
+                />
               </Card>
             </Link>
           </Col>
         ))}
-        <Col xs={12} sm={8} lg={4}>
+        <Col flex="1 0 150px">
           <Card size="small">
             <Statistic title="未讀通知" value={c.unread} />
           </Card>
@@ -199,6 +211,39 @@ export default function HomePage() {
                   <Space wrap>
                     <Link href={`/changes/${e.kind}/${e.id}`}>{e.number}</Link>
                     <span>{e.title}</span>
+                  </Space>
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+        <Col xs={24}>
+          <ListCard title="我負責的交付項目" count={c.deliverables}>
+            <List
+              size="small"
+              data-testid="my-deliverables"
+              dataSource={data.deliverables}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有逾期或 14 天內到期的交付項目" /> }}
+              renderItem={(d) => (
+                <List.Item
+                  extra={
+                    d.overdue ? (
+                      <Tag color="red" icon={<ExclamationCircleOutlined />}>
+                        逾期 {d.overdue_days} 天
+                      </Tag>
+                    ) : (
+                      <Typography.Text type="secondary">
+                        {d.due_date}
+                        {d.days_left != null && `（${d.days_left === 0 ? "今天" : `${d.days_left} 天後`}）`}
+                      </Typography.Text>
+                    )
+                  }
+                >
+                  <Space wrap>
+                    <Link href={`/projects/${d.project.id}?tab=deliverables`}>{d.project.code}</Link>
+                    {d.doc_number && <span>{d.doc_number}</span>}
+                    <span>{d.title}</span>
+                    <Tag color={DELIVERABLE_STATUS[d.status].color}>{DELIVERABLE_STATUS[d.status].label}</Tag>
                   </Space>
                 </List.Item>
               )}

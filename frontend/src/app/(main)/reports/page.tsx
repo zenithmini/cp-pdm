@@ -1,6 +1,6 @@
 "use client";
 
-import { DownloadOutlined } from "@ant-design/icons";
+import { DownloadOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
 import {
   Alert,
   Button,
@@ -26,6 +26,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GroupedBarChart, StackedBar, StackedLegend } from "@/components/BarChart";
 import {
   api,
+  DELIVERABLE_STATUS,
   DOC_STATES,
   DOC_TYPES,
   type DocState,
@@ -123,6 +124,28 @@ function ProgressTable({ rows }: { rows: ProjectProgress[] }) {
           width: 150,
           render: (_, r) =>
             r.release_ratio == null ? "—" : <Progress percent={Math.round(r.release_ratio * 100)} size="small" />,
+        },
+        {
+          title: "交付完成",
+          width: 150,
+          render: (_, r) =>
+            r.deliverables && r.deliverables.total ? (
+              <Link href={`/projects/${r.project_id}?tab=deliverables`}>
+                <Progress
+                  percent={Math.round((r.deliverables.ratio ?? 0) * 100)}
+                  size="small"
+                  format={() => `${r.deliverables!.done}/${r.deliverables!.total}`}
+                />
+              </Link>
+            ) : (
+              "—"
+            ),
+        },
+        {
+          title: "交付逾期",
+          width: 90,
+          align: "right",
+          render: (_, r) => (r.deliverables?.overdue ? <Tag color="red">逾期 {r.deliverables.overdue}</Tag> : "—"),
         },
       ]}
     />
@@ -223,6 +246,74 @@ export default function ReportsPage() {
                 發行比例 = 已發行 ÷（文件數 − 作廢）。展開一列可看各類型與未發行清單。
               </Typography.Text>
             </Card>
+
+            {data.deliverables && (
+              <Card title="交付與逾期">
+                <Row gutter={[16, 16]}>
+                  <Col xs={12} md={4}>
+                    <Statistic title="期間到期" value={data.deliverables.due} suffix="項" />
+                  </Col>
+                  <Col xs={12} md={4}>
+                    <Statistic
+                      title="準時完成率"
+                      value={data.deliverables.on_time_rate == null ? "—" : Math.round(data.deliverables.on_time_rate * 100)}
+                      suffix={data.deliverables.on_time_rate == null ? "" : "%"}
+                    />
+                  </Col>
+                  <Col xs={8} md={4}>
+                    <Statistic title="準時完成" value={data.deliverables.on_time} />
+                  </Col>
+                  <Col xs={8} md={4}>
+                    <Statistic title="逾期完成" value={data.deliverables.late} />
+                  </Col>
+                  <Col xs={8} md={4}>
+                    <Statistic title="到期未完成" value={data.deliverables.open} />
+                  </Col>
+                </Row>
+                <Typography.Text strong style={{ display: "block", marginTop: 16 }}>
+                  目前逾期（{data.deliverables.overdue.length} 項，不受期間影響）
+                </Typography.Text>
+                <Table
+                  size="small"
+                  rowKey="id"
+                  data-testid="report-overdue"
+                  pagination={{ pageSize: 10, hideOnSinglePage: true }}
+                  dataSource={data.deliverables.overdue}
+                  locale={{ emptyText: "沒有逾期的交付項目" }}
+                  columns={[
+                    {
+                      title: "專案",
+                      width: 160,
+                      render: (_, r) => <Link href={`/projects/${r.project.id}?tab=deliverables`}>{r.project.code}</Link>,
+                    },
+                    { title: "編號", dataIndex: "doc_number", width: 140, render: (v: string) => v || "—" },
+                    { title: "名稱", dataIndex: "title" },
+                    { title: "負責人", dataIndex: "owner", width: 100, render: (v: string) => v || "—" },
+                    { title: "預定日", dataIndex: "due_date", width: 110 },
+                    {
+                      title: "狀態",
+                      dataIndex: "status",
+                      width: 90,
+                      render: (v: keyof typeof DELIVERABLE_STATUS) => <Tag color={DELIVERABLE_STATUS[v].color}>{DELIVERABLE_STATUS[v].label}</Tag>,
+                    },
+                    {
+                      title: "逾期",
+                      dataIndex: "overdue_days",
+                      width: 100,
+                      align: "right",
+                      render: (v: number) => (
+                        <Tag color="red" icon={<ExclamationCircleOutlined />}>
+                          {v} 天
+                        </Tag>
+                      ),
+                    },
+                  ]}
+                />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  準時完成率 = 期間內（到今天為止）到期的項目中，在預定日當天或之前完成的比例；不含「不需交付」。
+                </Typography.Text>
+              </Card>
+            )}
 
             {rv && (
               <Card title="審核耗時與卡關">

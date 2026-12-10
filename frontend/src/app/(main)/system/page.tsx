@@ -1,7 +1,7 @@
 "use client";
 
-import { CheckCircleFilled, CloseCircleFilled, MailOutlined, ReloadOutlined, SyncOutlined, WarningFilled } from "@ant-design/icons";
-import { Alert, App, Button, Card, Descriptions, Input, List, Space, Spin, Tag, Typography } from "antd";
+import { BellOutlined, CheckCircleFilled, CloseCircleFilled, MailOutlined, ReloadOutlined, SyncOutlined, WarningFilled } from "@ant-design/icons";
+import { Alert, App, Button, Card, Descriptions, Input, List, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
@@ -130,6 +130,7 @@ export default function SystemPage() {
   const [data, setData] = useState<SystemStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [mailing, setMailing] = useState(false);
+  const [reminding, setReminding] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -161,6 +162,18 @@ export default function SystemPage() {
     }
   }
 
+  async function runReminders() {
+    setReminding(true);
+    try {
+      const r = await api<{ due_soon: number; overdue: number; weekly: number }>("/api/system/deliverable-reminders", { method: "POST" });
+      message.success(`已送出交付提醒：即將到期 ${r.due_soon}、逾期 ${r.overdue}、每週彙整 ${r.weekly}`);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setReminding(false);
+    }
+  }
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Alert
@@ -176,6 +189,11 @@ export default function SystemPage() {
             <Button icon={<MailOutlined />} loading={mailing} onClick={testEmail}>
               寄測試信給我
             </Button>
+            <Tooltip title="平常每天自動執行一次；同一階段不會重複提醒">
+              <Button icon={<BellOutlined />} loading={reminding} onClick={runReminders}>
+                立即執行交付提醒
+              </Button>
+            </Tooltip>
             <Button icon={<ReloadOutlined />} loading={loading} onClick={load}>
               重新檢查
             </Button>
