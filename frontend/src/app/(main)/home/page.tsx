@@ -1,0 +1,230 @@
+"use client";
+
+import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, type Dashboard, DOC_STATES, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { useCurrentUser } from "@/lib/session";
+
+const OLD_CHECKOUT_DAYS = 14;
+
+function fmtDate(s: string) {
+  return new Date(s).toLocaleDateString("zh-TW");
+}
+
+function ListCard({
+  title,
+  more,
+  count,
+  children,
+}: {
+  title: string;
+  more?: string;
+  count?: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card
+      size="small"
+      title={
+        <Space>
+          {title}
+          {count ? <Tag>{count}</Tag> : null}
+        </Space>
+      }
+      extra={more && <Link href={more}>查看全部</Link>}
+      style={{ height: "100%" }}
+    >
+      {children}
+    </Card>
+  );
+}
+
+export default function HomePage() {
+  const user = useCurrentUser();
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<Dashboard>("/api/dashboard/me")
+      .then(setData)
+      .catch((e) => setError(String(e?.message ?? e)));
+  }, []);
+
+  if (error) return <Alert type="error" message={`首頁載入失敗：${error}`} />;
+  if (!data) return <Spin />;
+  const c = data.counts;
+
+  const stats = [
+    { key: "pending", title: "待我簽核", value: c.pending, href: "/reviews?tab=inbox" },
+    { key: "returned", title: "退回給我修改", value: c.returned, href: "/reviews?tab=inbox" },
+    { key: "checkouts", title: "我簽出的文件", value: c.checkouts, href: "/documents?mine=1" },
+    { key: "ecrs", title: "我的未結 ECR", value: c.ecrs, href: "/changes?tab=ecr" },
+    { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
+  ];
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        {user.display_name}，你好
+      </Typography.Title>
+
+      {data.delegations.map((d, i) => (
+        <Alert
+          key={i}
+          type="info"
+          showIcon
+          message={
+            d.role === "delegate"
+              ? `你是 ${d.user} 的代理人（${d.starts_on} ～ ${d.ends_on}），代簽的單會標示「代 ${d.user}」。`
+              : `你設定了 ${d.delegate} 代理簽核（${d.starts_on} ～ ${d.ends_on}）。`
+          }
+        />
+      ))}
+
+      <Row gutter={[16, 16]}>
+        {stats.map((s) => (
+          <Col key={s.key} xs={12} sm={8} lg={4}>
+            <Link href={s.href} data-testid={`stat-${s.key}`}>
+              <Card size="small" hoverable>
+                <Statistic title={s.title} value={s.value} />
+              </Card>
+            </Link>
+          </Col>
+        ))}
+        <Col xs={12} sm={8} lg={4}>
+          <Card size="small">
+            <Statistic title="未讀通知" value={c.unread} />
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <ListCard title="待我簽核" count={c.pending} more="/reviews?tab=inbox">
+            <List
+              size="small"
+              dataSource={data.pending}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="目前沒有待簽核的單" /> }}
+              renderItem={(r) => (
+                <List.Item>
+                  <List.Item.Meta
+                    title={
+                      <Space wrap>
+                        <Link href={`/reviews/${r.id}`}>{r.number}</Link>
+                        <span>{r.title}</span>
+                        {r.acting_for.map((n) => (
+                          <Tag key={n} color="purple">
+                            代 {n}
+                          </Tag>
+                        ))}
+                      </Space>
+                    }
+                    description={`${REVIEW_KINDS[r.kind]}・${r.step ?? ""}・${r.submitted_by} 送審於 ${fmtDate(r.created_at)}`}
+                  />
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+        <Col xs={24} lg={12}>
+          <ListCard title="退回給我修改" count={c.returned} more="/reviews?tab=inbox">
+            <List
+              size="small"
+              dataSource={data.returned}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有被退回的單" /> }}
+              renderItem={(r) => (
+                <List.Item>
+                  <List.Item.Meta
+                    title={
+                      <Space wrap>
+                        <Link href={`/reviews/${r.id}`}>{r.number}</Link>
+                        <span>{r.title}</span>
+                      </Space>
+                    }
+                    description={`退回關卡：${r.step ?? "—"}`}
+                  />
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+        <Col xs={24} lg={12}>
+          <ListCard title="我簽出的文件" count={c.checkouts} more="/documents?mine=1">
+            <List
+              size="small"
+              dataSource={data.checkouts}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有簽出中的文件" /> }}
+              renderItem={(d) => (
+                <List.Item
+                  extra={
+                    d.days >= OLD_CHECKOUT_DAYS ? (
+                      <Tag color="orange">已簽出 {d.days} 天</Tag>
+                    ) : (
+                      <Typography.Text type="secondary">{d.days} 天</Typography.Text>
+                    )
+                  }
+                >
+                  <Space wrap>
+                    <Link href={`/documents/${d.id}`}>{d.number}</Link>
+                    <span>{d.title}</span>
+                  </Space>
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+        <Col xs={24} lg={12}>
+          <ListCard title="我的未結變更" count={c.ecrs + c.ecns} more="/changes">
+            <List
+              size="small"
+              dataSource={[
+                ...data.ecrs.map((e) => ({ ...e, kind: "ecr" as const })),
+                ...data.ecns.map((e) => ({ ...e, kind: "ecn" as const })),
+              ]}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有未結的 ECR/ECN" /> }}
+              renderItem={(e) => (
+                <List.Item
+                  extra={
+                    e.kind === "ecr" ? (
+                      <Space>
+                        <Tag color={PRIORITIES[e.priority]?.color}>{PRIORITIES[e.priority]?.label ?? e.priority}</Tag>
+                        <Tag color={ECR_STATUS[e.status].color}>{ECR_STATUS[e.status].label}</Tag>
+                      </Space>
+                    ) : (
+                      <Tag color="blue">ECN 進行中</Tag>
+                    )
+                  }
+                >
+                  <Space wrap>
+                    <Link href={`/changes/${e.kind}/${e.id}`}>{e.number}</Link>
+                    <span>{e.title}</span>
+                  </Space>
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+        <Col xs={24}>
+          <ListCard title="最近 7 天發行的版本" more="/documents">
+            <List
+              size="small"
+              dataSource={data.released}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="最近 7 天沒有新發行的版本" /> }}
+              renderItem={(v) => (
+                <List.Item extra={<Typography.Text type="secondary">{fmtDate(v.released_at)}</Typography.Text>}>
+                  <Space wrap>
+                    <Link href={`/documents/${v.id}`}>{v.number}</Link>
+                    <Tag>{v.revision}</Tag>
+                    <span>{v.title}</span>
+                    {v.state !== "released" && <Tag color={DOC_STATES[v.state].color}>{DOC_STATES[v.state].label}</Tag>}
+                  </Space>
+                </List.Item>
+              )}
+            />
+          </ListCard>
+        </Col>
+      </Row>
+    </Space>
+  );
+}

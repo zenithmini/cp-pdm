@@ -5,6 +5,7 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   AuditOutlined,
+  BarChartOutlined,
   BookOutlined,
   CheckSquareOutlined,
   ClusterOutlined,
@@ -18,6 +19,7 @@ import {
   FileSearchOutlined,
   FolderOutlined,
   FormOutlined,
+  HomeOutlined,
   LockOutlined,
   LogoutOutlined,
   ShopOutlined,
@@ -100,6 +102,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const sections = [
+    "home",
+    "reports",
     "ai-settings",
     "watermark",
     "ai",
@@ -129,6 +133,11 @@ function Shell({ children }: { children: React.ReactNode }) {
         : (sections.find((s) => pathname.startsWith(`/${s}`)) ?? "documents");
 
   const items = [
+    {
+      key: "home",
+      icon: <HomeOutlined />,
+      label: <Link href="/home">首頁</Link>,
+    },
     {
       type: "group" as const,
       label: "文件",
@@ -189,6 +198,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "changes",
           icon: <DiffOutlined />,
           label: <Link href="/changes">變更管理 ECR/ECN</Link>,
+        },
+        {
+          key: "reports",
+          icon: <BarChartOutlined />,
+          label: <Link href="/reports">報表</Link>,
         },
         {
           key: "delegations",
