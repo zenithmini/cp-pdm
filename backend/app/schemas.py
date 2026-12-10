@@ -150,10 +150,13 @@ class VersionOut(ORM):
     content_status: str = ""
     content_pages: int = 0
     ocr_pages: int = 0
+    # 浮水印狀態（P13）：released／unreleased／superseded／obsolete，文字由 /api/watermark/status 的 labels 對應
+    watermark_state: str = ""
 
     @classmethod
     def build(cls, v) -> "VersionOut":
         from app.services.cad import version_status
+        from app.services.watermark import state_of
 
         return cls(
             id=v.id,
@@ -179,6 +182,7 @@ class VersionOut(ORM):
             content_status=v.content_status or "",
             content_pages=v.content_pages or 0,
             ocr_pages=v.ocr_pages or 0,
+            watermark_state=state_of(v.document, v),
         )
 
 

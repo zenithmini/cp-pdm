@@ -6,6 +6,8 @@ import dayjs from "dayjs";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { api, CAD_STATUS, extOf, fileUrl, renditionUrl, type RenditionKind, type Version } from "@/lib/api";
+import DownloadButton from "@/components/DownloadButton";
+import { canEdit, useCurrentUser } from "@/lib/session";
 
 const ModelViewer = dynamic(() => import("./ModelViewer"), { ssr: false });
 
@@ -54,6 +56,7 @@ function RenditionView({
   isAdmin: boolean;
   onChanged?: () => void;
 }) {
+  const user = useCurrentUser();
   const has = (k: RenditionKind) => version.renditions.includes(k);
   const kind: RenditionKind | null = has("pdf") ? "pdf" : has("step") ? "step" : has("stl") ? "stl" : has("png") ? "png" : null;
   if (!kind) return null;
@@ -66,15 +69,18 @@ function RenditionView({
           {version.cad?.finished_at ? `（${dayjs(version.cad.finished_at).format("YYYY-MM-DD HH:mm")}）` : ""}
         </Typography.Text>
         {version.renditions
-          .filter((k) => k !== "png")
+          // STEP／STL 衍生檔與原檔一樣只開放工程師以上下載；PDF 會蓋浮水印（P13）
+          .filter((k) => k === "pdf" || (k !== "png" && canEdit(user)))
           .map((k) => (
             <Button key={k} size="small" icon={<DownloadOutlined />} href={renditionUrl(docId, version.id, k, true)}>
               {k.toUpperCase()}
             </Button>
           ))}
-        <Button size="small" type="primary" icon={<DownloadOutlined />} href={fileUrl(docId, version.id, "download")}>
-          原檔
-        </Button>
+        {canEdit(user) && (
+          <Button size="small" type="primary" icon={<DownloadOutlined />} href={fileUrl(docId, version.id, "download")}>
+            原檔
+          </Button>
+        )}
         {isAdmin && <RetryButton size="small" docId={docId} versionId={version.id} onChanged={onChanged} />}
         {version.cad && version.cad.status !== "done" && <Tag color={CAD_STATUS[version.cad.status].color}>{CAD_STATUS[version.cad.status].label}</Tag>}
       </Space>
@@ -121,9 +127,9 @@ function CadPending({
   }, [active, onChanged]);
 
   const download = (
-    <Button href={fileUrl(docId, version.id, "download")} type="primary" icon={<DownloadOutlined />}>
+    <DownloadButton docId={docId} version={version} type="primary">
       下載原檔
-    </Button>
+    </DownloadButton>
   );
   const retryButton = isAdmin && <RetryButton docId={docId} versionId={version.id} onChanged={onChanged} />;
 
@@ -221,9 +227,7 @@ export default function FileViewer({
           : "請下載後用對應的軟體開啟。"
       }
       action={
-        <Button href={fileUrl(docId, version.id, "download")} type="primary">
-          下載
-        </Button>
+        <DownloadButton docId={docId} version={version} type="primary" icon={false} />
       }
     />
   );

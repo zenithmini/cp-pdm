@@ -7,6 +7,7 @@
 """
 
 import io
+import logging
 import re
 import tempfile
 import zipfile
@@ -32,6 +33,8 @@ from app.models import (
 )
 from app.services import audit
 from app.services.versioning import VersioningError, find_by_number
+
+log = logging.getLogger("pdm.bom")
 
 # 同一個號碼有多種文件時的優先順序：3D 模型（組立／零件本體）優先
 DOC_TYPE_PRIORITY = [DocType.model_3d, DocType.drawing_2d, DocType.standard, DocType.form, DocType.catalog, DocType.other]
@@ -989,12 +992,20 @@ def _safe(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "file"
 
 
-def pack(db: Session, doc: Document) -> tuple[Path, str]:
+def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool = False) -> tuple[Path, str]:
     """把整個 BOM 樹（含同號的 2D 圖面）的檔案打包成 zip，附 BOM.xlsx。回傳（暫存檔路徑, 下載檔名）。
 
     每份文件取最新發行版；沒有發行版的用最新版本，並在檔案清單標示「未發行」。
+    P13：PDF 依設定蓋浮水印；originals=True（工程師以上）放無浮水印原檔。
+    檢視者拿不到 CAD 原檔：改放 CAD Worker 轉出的 PDF，沒有 PDF 就不放並在清單註明。
     """
+    from app.services import watermark
     from app.storage import get_storage
+
+    cfg = watermark.get(db)
+    allowed = user is None or watermark.can_download_original(user)
+    if originals and not allowed:
+        raise VersioningError(403, "只有工程師與管理員可以打包原檔")
 
     tree = expand(db, doc)
     docs: "OrderedDict[int, Document]" = OrderedDict([(doc.id, doc)])
@@ -1022,7 +1033,17 @@ def pack(db: Session, doc: Document) -> tuple[Path, str]:
             if d.state == DocState.obsolete:
                 status = "作廢"
             number = number_with_revision(d, v.revision)
-            fname = v.filename if not number or v.filename.startswith(number) else f"{number}_{v.filename}"
+            src_key, src_name = v.file.storage_key, v.filename
+            if not originals and not watermark.is_pdf(src_name) and not allowed:
+                pdf = next((r for r in v.file.renditions if r.kind == "pdf"), None)
+                if not pdf:
+                    files.append(
+                        {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
+                         "status": f"{status}；無權限下載原檔，未附檔", "path": ""}
+                    )
+                    continue
+                src_key, src_name = pdf.rendition_file.storage_key, Path(v.filename).stem + ".pdf"
+            fname = src_name if not number or src_name.startswith(number) else f"{number}_{src_name}"
             path = _safe(fname)
             stem, suffix = Path(path).stem, Path(path).suffix
             k = 2
@@ -1030,9 +1051,25 @@ def pack(db: Session, doc: Document) -> tuple[Path, str]:
                 path = f"{stem}({k}){suffix}"
                 k += 1
             used.add(path)
-            with zf.open(path, "w", force_zip64=True) as out:
-                for chunk in storage.open_stream(v.file.storage_key):
-                    out.write(chunk)
+            stamped = None
+            if not originals and user is not None and watermark.is_pdf(src_name) and cfg["enabled"] and cfg["apply"]["pack"]:
+                try:
+                    stamped = watermark.apply_to(cfg, "pack", d, v, user, storage.read_bytes(src_key))
+                except watermark.WatermarkError as e:
+                    if not allowed:
+                        files.append(
+                            {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
+                             "status": f"{status}；無法加浮水印，未附檔", "path": ""}
+                        )
+                        used.discard(path)
+                        continue
+                    log.warning("打包時浮水印失敗，改放原檔：%s %s", number, e)
+            if stamped is not None:
+                zf.writestr(path, stamped)
+            else:
+                with zf.open(path, "w", force_zip64=True) as out:
+                    for chunk in storage.open_stream(src_key):
+                        out.write(chunk)
             files.append(
                 {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision, "status": status, "path": path}
             )

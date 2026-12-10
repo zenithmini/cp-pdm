@@ -178,11 +178,13 @@ def export_bom(db: DB, user: CurrentUser, doc_id: int, mode: str = "single", ver
 
 
 @router.get("/api/documents/{doc_id}/pack")
-def pack(db: DB, user: CurrentUser, doc_id: int):
-    """整個 BOM 樹的檔案（最新發行版，沒發行用最新版本）加 BOM.xlsx 打包成 zip。"""
+def pack(db: DB, user: CurrentUser, doc_id: int, originals: bool = False):
+    """整個 BOM 樹的檔案（最新發行版，沒發行用最新版本）加 BOM.xlsx 打包成 zip。
+
+    PDF 依設定蓋浮水印；originals=true 放無浮水印原檔（工程師與管理員）。"""
     doc = _load(db, doc_id)
-    path, name = bom.pack(db, doc)
-    audit.log(db, user, "pack", "document", doc.id, number=doc.full_number)
+    path, name = bom.pack(db, doc, user, originals)
+    audit.log(db, user, "pack", "document", doc.id, number=doc.full_number, originals=originals)
     db.commit()
     return FileResponse(
         path,

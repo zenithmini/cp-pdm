@@ -182,6 +182,21 @@ def check_ocr(db: Session) -> dict:
     return _item("ocr", "掃描文字辨識", "ok", f"{info['version']}；{summary}", detail=detail)
 
 
+def check_watermark(db: Session) -> dict:
+    from app.services import watermark
+
+    cfg = watermark.get(db)
+    if not cfg["enabled"]:
+        return _item("watermark", "浮水印", "warn", "已關閉：下載與預覽的 PDF 沒有浮水印", "到「浮水印設定」開啟")
+    font = watermark.font_path()
+    scope = "、".join(n for k, n in (("preview", "預覽"), ("download", "下載"), ("pack", "打包")) if cfg["apply"][k]) or "無"
+    if not font:
+        return _item("watermark", "浮水印", "warn", f"套用於{scope}；找不到中文字型，改用內建字型", "使用官方 Docker 映像，或設定 PDM_WATERMARK_FONT")
+    if not cfg["company"]:
+        return _item("watermark", "浮水印", "warn", f"套用於{scope}；尚未填公司名稱", "到「浮水印設定」填寫公司名稱")
+    return _item("watermark", "浮水印", "ok", f"套用於{scope}；字型 {font.rsplit('/', 1)[-1]}")
+
+
 def check_ldap(db: Session, now: datetime | None = None) -> dict:
     from app.services import ldap_auth
 
@@ -220,6 +235,7 @@ def status(db: Session) -> dict:
         check_cad(db),
         check_ai(db),
         check_ocr(db),
+        check_watermark(db),
         check_ldap(db),
         check_security(),
     ]

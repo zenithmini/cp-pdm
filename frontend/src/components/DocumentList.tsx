@@ -10,6 +10,7 @@ import NewDocumentModal from "@/components/NewDocumentModal";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import { api, DOC_STATES, DOC_TYPES, fileUrl, versionText, type Category, type Doc, type DocType, type Project } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
+import DownloadButton from "@/components/DownloadButton";
 
 const PAGE_SIZE = 20;
 
@@ -259,17 +260,12 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             ? [
                 {
                   title: "",
-                  width: 140,
+                  width: 170,
                   render: (_: unknown, d: Doc) =>
                     d.latest_released_version && (
-                      <Button
-                        size="small"
-                        icon={<DownloadOutlined />}
-                        href={fileUrl(d.id, d.latest_released_version.id, "download")}
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <DownloadButton size="small" docId={d.id} version={d.latest_released_version}>
                         下載 {d.latest_released_version.revision} 版
-                      </Button>
+                      </DownloadButton>
                     ),
                 },
               ]
