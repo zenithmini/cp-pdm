@@ -1,7 +1,7 @@
 "use client";
 
 import { DownloadOutlined, FileOutlined, LockOutlined, PlusOutlined, SendOutlined } from "@ant-design/icons";
-import { App, Button, Card, Input, Select, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Card, Checkbox, Input, Select, Space, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,6 +12,19 @@ import { api, DOC_STATES, DOC_TYPES, fileUrl, versionText, type Category, type D
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const PAGE_SIZE = 20;
+
+/** 內容搜尋的片段：關鍵字以 <mark> 標示 */
+function Snippet({ text, q }: { text: string; q: string }) {
+  const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
 
 function Thumb({ doc }: { doc: Doc }) {
   const v = doc.latest_version;
@@ -40,6 +53,8 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
   const { message } = App.useApp();
 
   const [q, setQ] = useState("");
+  // 搜尋檔案內容（含掃描檔 OCR 出來的文字）；狀態保留在網址參數
+  const [content, setContent] = useState(params.get("content") === "1");
   const [docType, setDocType] = useState<DocType | undefined>(fixedType);
   const [releasedOnly, setReleasedOnly] = useState(releasedByDefault);
   const [projectId, setProjectId] = useState<number | undefined>();
@@ -61,6 +76,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
     setLoading(true);
     const sp = new URLSearchParams({ offset: String((page - 1) * PAGE_SIZE), limit: String(PAGE_SIZE) });
     if (q) sp.set("q", q);
+    if (q && content) sp.set("content", "true");
     if (docType) sp.set("doc_type", docType);
     if (projectId) sp.set("project_id", String(projectId));
     if (mine) sp.set("checked_out_by_me", "true");
@@ -75,7 +91,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
     } finally {
       setLoading(false);
     }
-  }, [q, docType, projectId, page, mine, releasedOnly, message]);
+  }, [q, content, docType, projectId, page, mine, releasedOnly, message]);
 
   useEffect(() => {
     load();
@@ -101,7 +117,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
     >
       <Space wrap style={{ marginBottom: 16 }}>
         <Input.Search
-          placeholder="搜尋文件編號、名稱、說明、檔名"
+          placeholder={content ? "搜尋文件編號、名稱、說明、檔名與檔案內容" : "搜尋文件編號、名稱、說明、檔名"}
           allowClear
           style={{ width: 320 }}
           onSearch={(v) => {
@@ -109,6 +125,20 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             setQ(v);
           }}
         />
+        <Checkbox
+          checked={content}
+          onChange={(e) => {
+            const on = e.target.checked;
+            setPage(1);
+            setContent(on);
+            const sp = new URLSearchParams(params.toString());
+            if (on) sp.set("content", "1");
+            else sp.delete("content");
+            router.replace(`?${sp}`, { scroll: false });
+          }}
+        >
+          搜尋檔案內容
+        </Checkbox>
         {!fixedType && (
           <Select
             placeholder="類型"
@@ -179,6 +209,16 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   {d.latest_version?.filename}
                 </Typography.Text>
+                {d.content_hit && (
+                  <Link
+                    href={`/documents/${d.id}?page=${d.content_hit.page || 1}`}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ display: "block", fontSize: 12, color: "#595959", marginTop: 4 }}
+                  >
+                    {d.content_hit.page > 0 && <Tag style={{ fontSize: 11, marginRight: 6 }}>第 {d.content_hit.page} 頁</Tag>}
+                    <Snippet text={d.content_hit.snippet} q={q} />
+                  </Link>
+                )}
               </>
             ),
           },

@@ -1,10 +1,10 @@
 "use client";
 
-import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Col, Descriptions, Form, Input, InputNumber, Row, Select, Space, Spin, Switch, Table, Tag, Typography } from "antd";
+import { FileSearchOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Card, Col, Descriptions, Divider, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Spin, Switch, Table, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, CONTENT_STATUS } from "@/lib/api";
 import { resetAiStatus } from "@/lib/ai";
 import { useCurrentUser } from "@/lib/session";
 
@@ -15,6 +15,7 @@ interface ProviderInfo {
   reason: string;
   reads_pdf: boolean;
   citations: boolean;
+  vision: boolean;
 }
 interface AiConfig {
   provider: string;
@@ -24,12 +25,18 @@ interface AiConfig {
   embedding: { enabled: boolean; provider: string; model: string };
   auto_extract: boolean;
   monthly_token_limit: number;
+  ocr: { engine: "local" | "ai" | "off"; languages: string; max_pages: number };
+}
+interface ContentIndex {
+  counts: Record<string, number>;
+  tesseract: { installed: boolean; version: string; languages: string[] };
 }
 interface SettingsOut {
   config: AiConfig;
   providers: ProviderInfo[];
   features: Record<string, string>;
   embed_providers: Record<string, string>;
+  ocr_engines: Record<string, string>;
   default_ollama_url: string;
   reindexing?: number;
 }
@@ -61,6 +68,8 @@ export default function AiSettingsPage() {
   const [index, setIndex] = useState<IndexStatus | null>(null);
   const [usage, setUsage] = useState<{ rows: UsageRow[]; this_month_tokens: number; monthly_token_limit: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [contentIndex, setContentIndex] = useState<ContentIndex | null>(null);
+  const ocrEngine = Form.useWatch(["ocr", "engine"], form);
 
   const load = useCallback(async () => {
     const [s, i, u] = await Promise.all([
@@ -71,6 +80,7 @@ export default function AiSettingsPage() {
     setData(s);
     setIndex(i);
     setUsage(u);
+    setContentIndex(await api<ContentIndex>("/api/system/content-index"));
     form.setFieldsValue(s.config);
   }, [form]);
 
@@ -122,6 +132,21 @@ export default function AiSettingsPage() {
     }
   }
 
+  async function contentBackfill(onlyMissing: boolean) {
+    setBusy(onlyMissing ? "content-missing" : "content-all");
+    try {
+      const r = await api<{ scheduled: number }>("/api/system/content-index", { method: "POST", json: { only_missing: onlyMissing } });
+      message.success(r.scheduled ? `已排入 ${r.scheduled} 份文件在背景處理` : "沒有需要處理的文件");
+      setContentIndex(await api<ContentIndex>("/api/system/content-index"));
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const visionOptions = providerOptions.filter((o) => data.providers.find((p) => p.name === o.value)?.vision);
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Card
@@ -145,7 +170,9 @@ export default function AiSettingsPage() {
               <Form.Item name="provider" label="預設供應者" rules={[{ required: true }]}>
                 <Select options={providerOptions} aria-label="預設供應者" />
               </Form.Item>
-              {Object.entries(data.features).map(([key, label]) => (
+              {Object.entries(data.features)
+                .filter(([key]) => key !== "ocr")
+                .map(([key, label]) => (
                 <Form.Item key={key} name={["features", key]} label={`${label}使用`}>
                   <Select options={[{ value: "", label: "跟著預設供應者" }, ...providerOptions]} />
                 </Form.Item>
@@ -189,6 +216,41 @@ export default function AiSettingsPage() {
               </Form.Item>
             </Col>
           </Row>
+          <Divider orientation="left" plain>
+            掃描文字辨識（OCR）
+          </Divider>
+          <Row gutter={24}>
+            <Col xs={24} md={6}>
+              <Form.Item name={["ocr", "engine"]} label="辨識引擎" extra="掃描 PDF 與舊圖面掃描檔的文字，用於文件庫內容搜尋與規範問答">
+                <Select options={Object.entries(data.ocr_engines).map(([value, label]) => ({ value, label }))} aria-label="辨識引擎" />
+              </Form.Item>
+            </Col>
+            {ocrEngine === "ai" && (
+              <Col xs={24} md={6}>
+                <Form.Item name={["features", "ocr"]} label="AI 供應者" extra="要能讀圖片">
+                  <Select options={[{ value: "", label: "跟著預設供應者" }, ...visionOptions]} />
+                </Form.Item>
+              </Col>
+            )}
+            <Col xs={12} md={6}>
+              <Form.Item name={["ocr", "languages"]} label="辨識語言" extra="Tesseract 語言代碼，例如 chi_tra+eng">
+                <Input disabled={ocrEngine !== "local"} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} md={6}>
+              <Form.Item name={["ocr", "max_pages"]} label="每份最多辨識頁數" extra="超過的頁不辨識，標成「部分辨識」">
+                <InputNumber min={1} max={2000} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+          </Row>
+          {ocrEngine === "ai" && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="AI 引擎每一頁掃描圖都會送到外部供應者並計費（記在 AI 用量，受每月上限限制）；舊圖大量補做前請先估算頁數。"
+            />
+          )}
         </Form>
         <Table<ProviderInfo>
           rowKey="name"
@@ -199,6 +261,7 @@ export default function AiSettingsPage() {
             { title: "供應者", dataIndex: "label" },
             { title: "狀態", render: (_, p) => (p.available ? <Tag color="green">可使用</Tag> : <Tag>{p.reason}</Tag>) },
             { title: "直接讀 PDF（含掃描圖）", render: (_, p) => (p.reads_pdf ? "可以" : "只讀文字層／頁面圖片") },
+            { title: "可做文字辨識", render: (_, p) => (p.vision ? "可以" : "—") },
             { title: "問答出處", render: (_, p) => (p.citations ? "原生引用" : "[編號] 標示") },
           ]}
         />
@@ -237,7 +300,49 @@ export default function AiSettingsPage() {
               />
             )}
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              掃描 PDF 沒有文字層，無法用於問答；請上傳有文字層的版本（多數 PDF 轉檔工具可以 OCR）。
+              掃描 PDF 會先做文字辨識再建立索引；「無文字層」代表辨識後仍沒有文字（空白頁、圖片、或文字辨識已關閉）。
+            </Typography.Text>
+          </Space>
+        )}
+      </Card>
+
+      <Card
+        title="檔案內容與文字辨識（所有文件的最新版本）"
+        extra={
+          <Space>
+            <Button icon={<FileSearchOutlined />} loading={busy === "content-missing"} onClick={() => contentBackfill(true)}>
+              補做未處理的文件
+            </Button>
+            <Popconfirm
+              title="重新辨識全部文件？"
+              description="會清掉現有內容重新抽取與辨識；文件多時要跑很久，AI 引擎會計費。"
+              onConfirm={() => contentBackfill(false)}
+            >
+              <Button icon={<ReloadOutlined />} loading={busy === "content-all"}>
+                重新辨識全部
+              </Button>
+            </Popconfirm>
+          </Space>
+        }
+      >
+        {contentIndex && (
+          <Space direction="vertical" style={{ width: "100%" }}>
+            <Descriptions size="small" column={{ xs: 1, md: 4 }}>
+              {Object.entries(contentIndex.counts).map(([k, n]) => (
+                <Descriptions.Item key={k} label={CONTENT_STATUS[k]?.label ?? k}>
+                  {n} 份
+                </Descriptions.Item>
+              ))}
+            </Descriptions>
+            {data.config.ocr.engine === "local" && (
+              <Typography.Text type={contentIndex.tesseract.installed ? "secondary" : "danger"} style={{ fontSize: 12 }}>
+                {contentIndex.tesseract.installed
+                  ? `${contentIndex.tesseract.version}；已安裝語言：${contentIndex.tesseract.languages.join("、")}`
+                  : "伺服器沒有安裝 Tesseract，掃描檔會辨識失敗"}
+              </Typography.Text>
+            )}
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              新上傳或簽入的檔案會自動處理。NAS 匯入舊資料或變更辨識引擎後，按「補做未處理的文件」或「重新辨識全部」。
             </Typography.Text>
           </Space>
         )}
