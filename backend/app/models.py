@@ -908,6 +908,7 @@ class Deliverable(Base):
     doc_type: Mapped[DocType | None] = mapped_column(_enum(DocType))
     title: Mapped[str] = mapped_column(String(255))
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    start_date: Mapped[date | None] = mapped_column(Date)  # 預定開始日（P18 時程圖）
     due_date: Mapped[date | None] = mapped_column(Date)
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
     waived: Mapped[bool] = mapped_column(default=False, server_default=false())  # 不需交付
@@ -1012,3 +1013,18 @@ class TransmittalItem(Base):
     transmittal: Mapped[Transmittal] = relationship(back_populates="items")
     document: Mapped[Document] = relationship()
     version: Mapped[DocumentVersion] = relationship()
+
+
+class ProjectMilestone(Base):
+    """專案階段（P18）：時程圖上的階段列。和交付項目用名稱（deliverables.milestone）對應。"""
+
+    __tablename__ = "project_milestones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
