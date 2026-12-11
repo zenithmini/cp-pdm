@@ -4,6 +4,7 @@ import {
   SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
+  BarcodeOutlined,
   AuditOutlined,
   BarChartOutlined,
   BookOutlined,
@@ -220,8 +221,13 @@ function Shell({ children }: { children: React.ReactNode }) {
     },
     {
       type: "group" as const,
-      label: "外購件",
+      label: "料件",
       children: [
+        {
+          key: "items",
+          icon: <BarcodeOutlined />,
+          label: <Link href="/items">料號主檔</Link>,
+        },
         {
           key: "parts",
           icon: <AppstoreOutlined />,

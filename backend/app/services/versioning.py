@@ -340,8 +340,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
     from app.services import transmittals
 
     transmittals.on_released(db, doc, user)
-    from app.services import erp
+    from app.services import erp, items
 
+    items.on_released(db, doc, user, v.revision)
     erp.on_released(db, doc, v)
     return v
 

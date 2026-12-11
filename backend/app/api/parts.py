@@ -6,9 +6,9 @@ from sqlalchemy import select
 
 from app.api.documents import _after_commit, _receive
 from app.deps import DB, Admin, CurrentUser, Editor
-from app.models import Document, DocType, PartClass, PartDocRole, PartDocument, PartStatus, PurchasedPart, Vendor
+from app.models import DocType, Document, PartClass, PartDocRole, PartDocument, PartStatus, PurchasedPart, Vendor
 from app.schemas import LinkDocumentIn, PartClassIn, PartClassOut, PartIn, PartOut, PartPage, PartUpdate
-from app.services import audit, parts, versioning
+from app.services import audit, items, parts, versioning
 
 router = APIRouter(prefix="/api", tags=["parts"])
 
@@ -121,13 +121,21 @@ def create_part(db: DB, user: Editor, body: PartIn):
     db.add(p)
     db.flush()
     audit.log(db, user, "create", "part", p.id, part_number=p.part_number)
+    items.on_part_saved(db, p, None)
     db.commit()
-    return PartOut.build(_load(db, p.id), with_documents=True)
+    return _detail(db, p.id)
 
 
 @router.get("/parts/{part_id}", response_model=PartOut)
 def get_part(db: DB, _: CurrentUser, part_id: int):
-    return PartOut.build(_load(db, part_id), with_documents=True)
+    return _detail(db, part_id)
+
+
+def _detail(db, part_id: int) -> PartOut:
+    """明細（含文件與 ERP 同步狀態）。"""
+    out = PartOut.build(_load(db, part_id), with_documents=True)
+    out.erp = items.erp_state(items.latest_events(db, "part", [part_id]).get(part_id))
+    return out
 
 
 @router.patch("/parts/{part_id}", response_model=PartOut)
@@ -144,12 +152,18 @@ def update_part(db: DB, user: Editor, part_id: int, body: PartUpdate):
     # 換分類或改規格時重新驗證規格
     if "specs" in data or "part_class_id" in data:
         data["specs"] = parts.validate_specs(pc, data.get("specs", p.specs))
+    old_status = p.status
+    changed = any(getattr(p, k) != v for k, v in data.items())
     for k, v in data.items():
         setattr(p, k, v)
     audit.log(db, user, "update", "part", p.id, fields=sorted(data))
+    if changed:
+        db.flush()
+        db.refresh(p)
+        items.on_part_saved(db, p, old_status)
     db.commit()
     db.expire_all()
-    return PartOut.build(_load(db, part_id), with_documents=True)
+    return _detail(db, part_id)
 
 
 @router.post("/parts/{part_id}/documents", response_model=PartOut, status_code=201)

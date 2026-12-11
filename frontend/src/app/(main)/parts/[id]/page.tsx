@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
 import { App, Button, Card, Descriptions, Space, Spin, Tag } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
+import ErpStatusTag from "@/components/ErpStatusTag";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import PartDocuments from "@/components/PartDocuments";
@@ -64,6 +65,10 @@ export default function PartPage() {
             {part.unit_price != null ? `${part.unit_price.toLocaleString()} ${part.currency}` : "—"}
           </Descriptions.Item>
           <Descriptions.Item label="交期">{part.lead_time_days != null ? `${part.lead_time_days} 天` : "—"}</Descriptions.Item>
+          <Descriptions.Item label="單位">{part.unit}</Descriptions.Item>
+          <Descriptions.Item label="ERP 同步">
+            <ErpStatusTag erp={part.erp} />
+          </Descriptions.Item>
           <Descriptions.Item label="建立">
             {part.created_by.display_name}・{dayjs(part.created_at).format("YYYY-MM-DD")}
           </Descriptions.Item>

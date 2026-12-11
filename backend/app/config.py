@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     # ERP webhook（選用）：組立件發行後 POST 通知，附 HMAC-SHA256 簽章
     webhook_url: str = ""
     webhook_secret: str = ""
+    # 料號主檔（P19）：圖面或 3D 第一次發行時自動建立料號；料號事件另外推送到這個網址（空白則只供 ERP 拉取）
+    item_auto_create: bool = True
+    item_webhook_url: str = ""
 
     # AI（P5）：金鑰只放環境變數；供應者、模型等由管理員在「AI 設定」頁調整
     anthropic_api_key: str = ""

@@ -290,6 +290,13 @@ export const ACTIONS: Record<string, string> = {
   milestone_create: "新增專案階段",
   milestone_update: "修改專案階段",
   milestone_delete: "刪除專案階段",
+  item_create: "建立料號",
+  item_update: "修改料號",
+  item_activate: "啟用料號",
+  item_inactivate: "停用料號",
+  item_import: "匯入料號",
+  item_backfill: "從已發行圖面補建料號",
+  erp_resend: "重送 ERP 料號事件",
   transmittal_download: "下載發圖檔案包",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
@@ -440,8 +447,10 @@ export interface Part extends PartBrief {
   unit_price: number | null;
   currency: string;
   lead_time_days: number | null;
+  unit: string;
   status: PartStatus;
   notes: string;
+  erp?: ErpState | null;
   created_by: UserBrief;
   created_at: string;
   updated_at: string;
@@ -1323,4 +1332,105 @@ export interface Workload {
   weeks: string[];
   owners: WorkloadOwner[];
   max: number;
+}
+
+// ---------------------------------------------------------------- 料號主檔與 ERP 同步（P19）
+
+export type ItemStatus = "draft" | "active" | "inactive";
+export const ITEM_STATUS: Record<ItemStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  active: { label: "使用中", color: "green" },
+  inactive: { label: "停用", color: "default" },
+};
+export type ErpStatus = "none" | "pending" | "skipped" | "sent" | "failed" | "acked" | "ack_error";
+export const ERP_STATUS: Record<ErpStatus, { label: string; color: string }> = {
+  none: { label: "未送出", color: "default" },
+  pending: { label: "待送", color: "processing" },
+  skipped: { label: "待 ERP 拉取", color: "cyan" },
+  sent: { label: "已送出", color: "blue" },
+  failed: { label: "失敗", color: "red" },
+  acked: { label: "ERP 已確認", color: "green" },
+  ack_error: { label: "ERP 回報錯誤", color: "red" },
+};
+export interface ErpState {
+  status: ErpStatus;
+  label: string;
+  event_id: number | null;
+  at: string | null;
+  error: string;
+}
+export interface Item {
+  id: number;
+  number: string;
+  name: string;
+  spec: string;
+  material: string;
+  unit: string;
+  category: string;
+  weight: number | null;
+  note: string;
+  status: ItemStatus;
+  released_revision: string;
+  activated_at: string | null;
+  created_by: { id: number; display_name: string } | null;
+  created_at: string;
+  updated_at: string;
+  documents: { id: number; number: string; doc_type: DocType; state: DocState; revision: string; released_revision: string | null }[];
+  erp: ErpState;
+  warnings?: string[];
+}
+export interface ItemPage {
+  total: number;
+  items: Item[];
+  categories: string[];
+}
+export type ItemFieldsIn = Partial<Pick<Item, "name" | "spec" | "material" | "unit" | "category" | "weight" | "note">>;
+export interface DocItem {
+  applicable: boolean;
+  item: Item | null;
+  suggest: (ItemFieldsIn & { number: string }) | null;
+  part_conflict?: boolean;
+}
+export interface ItemImportRow {
+  row: number;
+  action: "create" | "update" | "unchanged" | "error";
+  errors: string[];
+  changes: string[];
+  number: string;
+  name?: string;
+  spec?: string;
+  material?: string;
+  unit?: string;
+  category?: string;
+  weight?: number | null;
+  note?: string;
+}
+export interface ItemImport {
+  rows: ItemImportRow[];
+  counts: Record<ItemImportRow["action"], number>;
+  committed?: { created: number; updated: number; skipped: number };
+}
+export interface OutboxEvent {
+  id: number;
+  entity_type: "item" | "part";
+  entity_id: number;
+  number: string;
+  event: "item.upsert" | "item.inactivated";
+  name: string;
+  push_status: "pending" | "sent" | "failed" | "skipped";
+  attempts: number;
+  last_error: string;
+  next_attempt_at: string | null;
+  sent_at: string | null;
+  acked_at: string | null;
+  ack_status: "" | "ok" | "error";
+  ack_message: string;
+  created_at: string;
+  payload: Record<string, unknown>;
+}
+export interface OutboxPage {
+  total: number;
+  items: OutboxEvent[];
+  failed: number;
+  push_enabled: boolean;
 }

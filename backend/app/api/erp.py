@@ -107,6 +107,19 @@ def erp_bom(
     }
 
 
+def _item_fields(db, number: str) -> dict | None:
+    """料號主檔（P19）欄位；還沒有料號時是 None。"""
+    from app.models import Item
+
+    item = db.scalar(select(Item).where(Item.number == number))
+    if not item:
+        return None
+    return {k: getattr(item, k) for k in ("name", "spec", "material", "unit", "category", "weight")} | {
+        "status": item.status.value,
+        "revision": item.released_revision or None,
+    }
+
+
 @router.get("/api/erp/items/{number}")
 def erp_item(db: DB, key: ErpKey, number: str):
     """料號基本資料：文件（圖號）或外購件。"""
@@ -125,6 +138,7 @@ def erp_item(db: DB, key: ErpKey, number: str):
             "released_number": (doc.doc_number + rel.revision if doc.revision_in_number else doc.doc_number) if rel else None,
             "released_at": rel.released_at if rel else None,
             "attributes": doc.attributes,
+            "item": _item_fields(db, doc.doc_number),
         }
     part = bom.find_part(db, number.strip())
     if part:
@@ -141,6 +155,7 @@ def erp_item(db: DB, key: ErpKey, number: str):
             "currency": part.currency,
             "lead_time_days": part.lead_time_days,
             "specs": part.specs,
+            "unit": part.unit or "PCS",
         }
     raise HTTPException(404, f"找不到料號 {number}")
 

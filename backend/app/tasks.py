@@ -13,6 +13,7 @@ celery_app.conf.timezone = settings.timezone
 # worker 以 -B 啟動時的排程：每天送交付提醒；啟用 AD 時另外每天同步人員與群組
 celery_app.conf.beat_schedule = {
     "deliverable-reminders": {"task": "pdm.deliverable_reminders", "schedule": crontab(hour=settings.deliverable_remind_hour, minute=7)},
+    "erp-retry": {"task": "pdm.erp_retry", "schedule": crontab(minute="*/10")},
 }
 if settings.ldap_enabled:
     celery_app.conf.beat_schedule["ldap-sync"] = {"task": "pdm.ldap_sync", "schedule": crontab(hour=settings.ldap_sync_hour, minute=7)}
@@ -90,6 +91,34 @@ def schedule_webhook(payload: dict) -> None:
         send_webhook(payload)
     else:
         webhook_task.delay(payload)
+
+
+@celery_app.task(name="pdm.erp_push")
+def erp_push_task(ids: list[int]) -> None:
+    from app.services.erp import deliver
+
+    deliver(ids)
+
+
+def schedule_erp_push(ids: list[int]) -> None:
+    """料號事件在資料庫 commit 之後推送（由 services.erp 自動處理）。"""
+    if settings.task_mode == "inline":
+        from app.services.erp import deliver
+
+        deliver(ids)
+    else:
+        erp_push_task.delay(ids)
+
+
+@celery_app.task(name="pdm.erp_retry")
+def erp_retry_task() -> int:
+    from app.db import SessionLocal
+    from app.services.erp import retry_due
+
+    with SessionLocal() as db:
+        n = retry_due(db)
+        db.commit()
+    return n
 
 
 @celery_app.task(name="pdm.ai_index")
