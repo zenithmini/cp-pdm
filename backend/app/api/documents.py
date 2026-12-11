@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
-from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, PartDocument, Project
+from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, PartDocument, Project, TitleblockCheck
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
 from app.services import audit, versioning, workflow
 from app.services import content as content_svc
@@ -94,6 +94,9 @@ def _after_commit(db, v: DocumentVersion) -> None:
 
     after_upload(db, v.document_id, v.filename)
     cad.schedule(db, v)
+    from app.services import titleblock
+
+    titleblock.after_upload(db, v)
 
 
 @router.get("", response_model=DocumentPage)
@@ -108,6 +111,7 @@ def search_documents(
     released_only: bool = False,
     include_obsolete: bool = True,
     content: bool = False,
+    titleblock: str | None = Query(None, pattern="^(mismatch|issues)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
@@ -146,6 +150,16 @@ def search_documents(
         stmt = stmt.where(Document.state != DocState.obsolete)
     if checked_out_by_me:
         stmt = stmt.join(CheckOut).where(CheckOut.user_id == user.id)
+    if titleblock:
+        # 最新版本的標題欄檢查（P23）：mismatch 不一致；issues 不一致或需留意。已忽略的不列
+        latest = content_svc.latest_version_ids()
+        statuses = ["mismatch"] if titleblock == "mismatch" else ["mismatch", "warning"]
+        hit = (
+            select(TitleblockCheck.document_id)
+            .join(latest, TitleblockCheck.version_id == latest.c.vid)
+            .where(TitleblockCheck.status.in_(statuses), TitleblockCheck.ignored_at.is_(None))
+        )
+        stmt = stmt.where(Document.id.in_(hit))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     docs = db.scalars(
         stmt.options(
