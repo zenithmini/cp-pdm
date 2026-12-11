@@ -287,6 +287,9 @@ export const ACTIONS: Record<string, string> = {
   transmittal_issue: "發出發圖單",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
+  milestone_create: "新增專案階段",
+  milestone_update: "修改專案階段",
+  milestone_delete: "刪除專案階段",
   transmittal_download: "下載發圖檔案包",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
@@ -1100,6 +1103,7 @@ export interface Deliverable {
   doc_type: DocType | null;
   title: string;
   owner: UserBrief | null;
+  start_date: string | null;
   due_date: string | null;
   waived: boolean;
   note: string;
@@ -1143,6 +1147,7 @@ export interface DeliverableImportRow {
   title: string;
   doc_type: DocType | null;
   owner: string;
+  start_date: string | null;
   due_date: string | null;
   milestone: string;
   note: string;
@@ -1265,4 +1270,57 @@ export interface DocTransmittal {
   reply_code: ReplyCode | "";
   reply_on: string | null;
   newer_revision: string | null;
+}
+
+// ---------------------------------------------------------------- 專案時程（P18）
+
+export interface Milestone {
+  id: number;
+  project_id: number;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  sort: number;
+  note: string;
+}
+export interface ScheduleGroup {
+  id: number | null;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  derived_start: string | null;
+  derived_end: string | null;
+  note: string;
+  total: number;
+  done: number;
+  overdue: number;
+  item_ids: number[];
+  unassigned?: boolean;
+}
+export interface Schedule {
+  today: string;
+  range: { start: string; end: string };
+  milestones: ScheduleGroup[];
+  items: Deliverable[];
+}
+export interface WorkloadItem {
+  id: number;
+  project: { id: number; code: string; name: string };
+  doc_number: string;
+  title: string;
+  due_date: string;
+  status: DeliverableStatus;
+  overdue_days: number;
+}
+export interface WorkloadOwner {
+  owner: { id: number; display_name: string };
+  overdue: WorkloadItem[];
+  weeks: WorkloadItem[][];
+  later: number;
+}
+export interface Workload {
+  today: string;
+  weeks: string[];
+  owners: WorkloadOwner[];
+  max: number;
 }

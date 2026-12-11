@@ -100,6 +100,7 @@ def item_out(d: Deliverable, now: date | None = None) -> dict:
         "doc_type": d.doc_type.value if d.doc_type else None,
         "title": d.title,
         "owner": {"id": d.owner.id, "username": d.owner.username, "display_name": d.owner.display_name} if d.owner else None,
+        "start_date": d.start_date,
         "due_date": d.due_date,
         "waived": d.waived,
         "note": d.note,
@@ -199,6 +200,10 @@ def apply(db: Session, d: Deliverable, data: dict) -> None:
         raise DeliverableError(404, "找不到連結的文件")
     if "owner_id" in data and data["owner_id"] is not None and not db.get(User, data["owner_id"]):
         raise DeliverableError(404, "找不到負責人")
+    start = data.get("start_date", d.start_date)
+    due = data.get("due_date", d.due_date)
+    if start is not None and due is not None and start > due:
+        raise DeliverableError(422, f"開始日期 {start} 不能晚於預定日期 {due}")
     for k, v in data.items():
         setattr(d, k, v)
     if (d.due_date, d.owner_id) != old:
@@ -218,11 +223,12 @@ HEADER_ALIASES = {
     "title": ["名稱", "標題", "圖名", "文件名稱", "TITLE", "NAME", "DESCRIPTION"],
     "doc_type": ["類型", "文件類型", "種類", "TYPE", "DOCTYPE"],
     "owner": ["負責人", "擔當", "負責", "設計者", "OWNER", "ASSIGNEE"],
+    "start_date": ["開始日期", "開始日", "預定開始", "預定開始日", "START", "STARTDATE"],
     "due_date": ["預定日期", "預定日", "交期", "到期日", "預定完成日", "DUE", "DUEDATE", "DEADLINE"],
     "milestone": ["階段", "里程碑", "MILESTONE", "PHASE", "STAGE"],
     "note": ["備註", "說明", "NOTE", "NOTES", "REMARK", "REMARKS"],
 }
-TEMPLATE_HEADERS = ["階段", "編號", "名稱", "類型", "負責人", "預定日期", "備註"]
+TEMPLATE_HEADERS = ["階段", "編號", "名稱", "類型", "負責人", "開始日期", "預定日期", "備註"]
 _TYPE_WORDS = {
     **{label: t for t, label in TYPE_LABEL.items()},
     **{t.value: t.value for t in DocType},
@@ -352,6 +358,14 @@ def preview(db: Session, project: Project, raw: list[dict]) -> list[ImportRow]:
             item.data["due_date"] = parse_date(r.get("due_date"))
         except ValueError:
             item.errors.append(f"預定日期「{_text(r.get('due_date'))}」格式不對（例如 2026-12-31）")
+        if "start_date" in r:
+            try:
+                item.data["start_date"] = parse_date(r.get("start_date"))
+            except ValueError:
+                item.errors.append(f"開始日期「{_text(r.get('start_date'))}」格式不對（例如 2026-12-01）")
+        sd, dd = item.data.get("start_date"), item.data.get("due_date")
+        if sd and dd and sd > dd:
+            item.errors.append("開始日期晚於預定日期")
         if "milestone" in r:
             item.data["milestone"] = _text(r.get("milestone"))
         if "note" in r:
@@ -410,6 +424,7 @@ def export_excel(project: Project, items: list[dict]) -> bytes:
                 i["title"],
                 TYPE_LABEL.get(i["doc_type"], "") if i["doc_type"] else "",
                 i["owner"]["display_name"] if i["owner"] else "",
+                i["start_date"],
                 i["due_date"],
                 i["note"],
                 STATUS_LABEL[i["status"]] + ("（逾期完成）" if i["late"] else ""),
@@ -419,12 +434,12 @@ def export_excel(project: Project, items: list[dict]) -> bytes:
                 reports.STATE_LABEL.get(i["document"]["state"], "") if i["document"] else "",
             ]
         )
-    for col, w in zip("ABCDEFGHIJKL", [14, 18, 30, 12, 12, 12, 24, 14, 10, 12, 18, 10]):
+    for col, w in zip("ABCDEFGHIJKLM", [14, 18, 30, 12, 12, 12, 12, 24, 14, 10, 12, 18, 10]):
         ws.column_dimensions[col].width = w
-    for row in ws.iter_rows(min_row=3, min_col=6, max_col=6):
+    for row in ws.iter_rows(min_row=3, min_col=6, max_col=7):
         for c in row:
             c.number_format = "yyyy-mm-dd"
-    for row in ws.iter_rows(min_row=3, min_col=10, max_col=10):
+    for row in ws.iter_rows(min_row=3, min_col=11, max_col=11):
         for c in row:
             c.number_format = "yyyy-mm-dd"
     ws.freeze_panes = "A3"
@@ -445,9 +460,10 @@ def template_excel() -> bytes:
     ws.append(TEMPLATE_HEADERS)
     for c in ws[1]:
         c.font = Font(bold=True)
-    ws.append(["細部設計", "RSH320AB0000", "主殼", "2D 圖面", "", date.today() + timedelta(days=30), "負責人填帳號或顯示名稱"])
-    ws["F2"].number_format = "yyyy-mm-dd"
-    for col, w in zip("ABCDEFG", [14, 18, 30, 12, 12, 14, 24]):
+    ws.append(["細部設計", "RSH320AB0000", "主殼", "2D 圖面", "", date.today() + timedelta(days=10), date.today() + timedelta(days=30),
+               "負責人填帳號或顯示名稱；開始日期可空白"])
+    ws["F2"].number_format = ws["G2"].number_format = "yyyy-mm-dd"
+    for col, w in zip("ABCDEFGH", [14, 18, 30, 12, 12, 14, 14, 24]):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)

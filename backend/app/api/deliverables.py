@@ -26,6 +26,7 @@ class DeliverableIn(BaseModel):
     doc_type: DocType | None = None
     milestone: str = Field("", max_length=100)
     owner_id: int | None = None
+    start_date: date | None = None
     due_date: date | None = None
     document_id: int | None = None
     waived: bool = False
@@ -178,6 +179,7 @@ async def import_excel(db: DB, user: Editor, project_id: int, file: UploadFile =
                 "title": r.data.get("title", ""),
                 "doc_type": r.data["doc_type"].value if r.data.get("doc_type") else None,
                 "owner": r.owner_name,
+                "start_date": r.data.get("start_date"),
                 "due_date": r.data.get("due_date"),
                 "milestone": r.data.get("milestone", ""),
                 "note": r.data.get("note", ""),

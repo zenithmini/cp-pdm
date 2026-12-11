@@ -24,6 +24,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { GroupedBarChart, StackedBar, StackedLegend } from "@/components/BarChart";
+import WorkloadTable from "@/components/WorkloadTable";
 import {
   api,
   DELIVERABLE_STATUS,
@@ -37,6 +38,7 @@ import {
   type Project,
   type ProjectProgress,
   type ReportSummary,
+  type Workload,
   REVIEW_STATUS,
 } from "@/lib/api";
 
@@ -161,6 +163,7 @@ export default function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [trendView, setTrendView] = useState<"chart" | "table">("chart");
+  const [workload, setWorkload] = useState<Workload | null>(null);
 
   const query = useMemo(() => {
     const sp = new URLSearchParams({
@@ -184,6 +187,12 @@ export default function ReportsPage() {
       .catch((e) => setError(String(e?.message ?? e)))
       .finally(() => setLoading(false));
   }, [query]);
+
+  useEffect(() => {
+    api<Workload>(`/api/reports/workload${project === "all" ? "" : `?project_id=${project}`}`)
+      .then(setWorkload)
+      .catch(() => setWorkload(null));
+  }, [project]);
 
   const rv = data?.reviews;
   const ch = data?.changes;
@@ -312,6 +321,16 @@ export default function ReportsPage() {
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   準時完成率 = 期間內（到今天為止）到期的項目中，在預定日當天或之前完成的比例；不含「不需交付」。
                 </Typography.Text>
+              </Card>
+            )}
+
+            {workload && (
+              <Card
+                title="負責人工作量（未來 12 週）"
+                extra={<Typography.Text type="secondary">{project === "all" ? "所有專案" : "依上方專案篩選"}，不受期間影響</Typography.Text>}
+                data-testid="workload-card"
+              >
+                <WorkloadTable data={workload} linkProject />
               </Card>
             )}
 
