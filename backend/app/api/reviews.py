@@ -34,7 +34,7 @@ from app.schemas import (
     UserBrief,
     VersionRef,
 )
-from app.services import visual_compare, workflow
+from app.services import markups, visual_compare, workflow
 
 router = APIRouter(prefix="/api/reviews", tags=["workflow"])
 
@@ -55,8 +55,19 @@ def load_review(db, review_id: int) -> ReviewRequest:
     return r
 
 
-def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
+def _with_counts(db, briefs: list[ReviewBrief]) -> list[ReviewBrief]:
+    counts = markups.unresolved_counts(db, [b.id for b in briefs])
+    for b in briefs:
+        b.open_markups = counts.get(b.id, 0)
+    return briefs
+
+
+def review_out(db, r: ReviewRequest, user: User, warnings: list[str] | None = None) -> ReviewOut:
     brief = ReviewBrief.build(r)
+    brief.open_markups = markups.unresolved_count(db, r.id)
+    can_markup = r.status in (ReviewStatus.in_progress, ReviewStatus.returned) and (
+        user.role in (Role.admin, Role.engineer) or markups.is_reviewer(db, r, user)
+    )
     active = r.active_step
     options = workflow.acting_options(db, r, user)
     owner = r.submitted_by_id == user.id or user.role == Role.admin
@@ -116,6 +127,9 @@ def review_out(db, r: ReviewRequest, user: User) -> ReviewOut:
         can_resubmit=r.status == ReviewStatus.returned and owner,
         returnable_steps=[{"order": s.order, "name": s.name} for s in workflow.returnable_steps(r)] if options else [],
         returned=ReviewDecisionOut.model_validate(returned) if returned else None,
+        markup_block=markups.get_config(db)["block_approval"],
+        can_markup=can_markup,
+        warnings=warnings or [],
     )
 
 
@@ -164,7 +178,7 @@ def list_reviews(
     rows = db.scalars(
         stmt.options(selectinload(ReviewRequest.steps)).order_by(ReviewRequest.id.desc()).offset(offset).limit(limit)
     ).all()
-    return ReviewPage(total=total, items=[ReviewBrief.build(r) for r in rows])
+    return ReviewPage(total=total, items=_with_counts(db, [ReviewBrief.build(r) for r in rows]))
 
 
 @router.get("/inbox", response_model=list[ReviewBrief])
@@ -175,7 +189,7 @@ def inbox(db: DB, user: CurrentUser):
         b = ReviewBrief.build(r)
         b.acting_for = [UserBrief.model_validate(u) for u in options if u.id != user.id]
         out.append(b)
-    return out
+    return _with_counts(db, out)
 
 
 @router.get("/inbox/count")
@@ -193,10 +207,14 @@ def decide(db: DB, user: CurrentUser, review_id: int, body: DecisionIn):
     r = load_review(db, review_id)
     for item in r.items:  # 發行時會用到版本清單
         db.refresh(item.document, ["versions"])
+    pending = markups.unresolved_count(db, r.id)
     workflow.decide(db, r, user, body.decision, body.comment, body.on_behalf_of, body.return_to)
     db.commit()
     db.expire_all()
-    return review_out(db, load_review(db, review_id), user)
+    warnings = []
+    if body.decision == workflow.Decision.approve and pending:
+        warnings.append(f"核准時尚有 {pending} 則未結案的審查意見")
+    return review_out(db, load_review(db, review_id), user, warnings)
 
 
 @router.post("/{review_id}/resubmit", response_model=ReviewOut)
