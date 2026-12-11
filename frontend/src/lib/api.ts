@@ -303,6 +303,14 @@ export const ACTIONS: Record<string, string> = {
   markup_reply: "回覆審查標註",
   markup_export: "匯出審查意見",
   markup_settings: "修改審查意見設定",
+  number_rule_create: "建立圖號規則",
+  number_rule_update: "修改圖號規則",
+  number_reserve: "申請圖號",
+  number_void: "作廢圖號",
+  number_extend: "延長圖號預約",
+  number_reassign: "轉移圖號預約",
+  number_release: "釋出圖號",
+  number_settings: "修改圖號申請設定",
   transmittal_download: "下載發圖檔案包",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
@@ -1014,6 +1022,8 @@ export interface Dashboard {
     deliverables_overdue: number;
     transmittals: number;
     transmittals_overdue: number;
+    /** 我預約、即將到期或已過期的圖號（P21） */
+    numbers_expiring?: number;
   };
   deliverables: Deliverable[];
   transmittals: TransmittalBrief[];
@@ -1521,4 +1531,83 @@ export interface PageMeta {
   pages: { index: number; width: number; height: number }[];
   source: { name: string; kind: string };
   version: { id: number; label: string };
+}
+
+// ---------------------------------------------------------------- P21：圖號申請與預約
+
+export type SegmentType = "text" | "select" | "project" | "input" | "seq";
+export interface RuleSegment {
+  type: SegmentType;
+  value?: string;
+  label?: string;
+  options?: { value: string; label: string }[];
+  length?: number;
+  pattern?: string;
+  width?: number;
+  start?: number;
+}
+export const SEGMENT_TYPES: Record<SegmentType, string> = {
+  text: "固定文字",
+  select: "下拉選單",
+  project: "專案代碼",
+  input: "申請人輸入",
+  seq: "流水號",
+};
+export interface NumberRule {
+  id: number;
+  name: string;
+  description: string;
+  doc_types: DocType[];
+  segments: RuleSegment[];
+  is_active: boolean;
+  sort: number;
+  issued: number;
+  example: string;
+  counters: { key: string; next: string; next_value: number }[];
+}
+export type NumberDisplayStatus = "reserved" | "expiring" | "expired" | "used" | "released" | "void";
+export const NUMBER_STATUS: Record<NumberDisplayStatus, { label: string; color: string }> = {
+  reserved: { label: "已預約", color: "blue" },
+  expiring: { label: "即將到期", color: "gold" },
+  expired: { label: "已過期", color: "red" },
+  used: { label: "已使用", color: "green" },
+  released: { label: "已釋出", color: "purple" },
+  void: { label: "作廢", color: "default" },
+};
+export interface NumberItem {
+  id: number;
+  number: string;
+  rule: { id: number; name: string } | null;
+  seq: number | null;
+  doc_type: DocType | null;
+  title: string;
+  project: { id: number; code: string; name: string } | null;
+  deliverable_id: number | null;
+  note: string;
+  status: "reserved" | "used" | "released" | "void";
+  display_status: NumberDisplayStatus;
+  reserved_by: UserBrief;
+  reserved_at: string;
+  expires_at: string | null;
+  extend_count: number;
+  used_document: { id: number; doc_number: string; doc_type: DocType; title: string } | null;
+  used_at: string | null;
+  released_by: UserBrief | null;
+  released_at: string | null;
+  release_note: string;
+  can_void: boolean;
+  can_extend: boolean;
+  can_admin: boolean;
+}
+export interface NumberingSettings {
+  require_reservation: boolean;
+  reserve_days: number;
+  remind_days_before: number;
+}
+export interface NumberCheck {
+  status: "empty" | "invalid" | "exists" | "mine" | "used" | "free" | "reserved_other" | "void" | "required";
+  ok: boolean;
+  message: string;
+  base?: string;
+  rule?: string | null;
 }

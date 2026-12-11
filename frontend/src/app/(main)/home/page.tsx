@@ -64,6 +64,9 @@ export default function HomePage() {
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
     { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
+    ...(c.numbers_expiring
+      ? [{ key: "numbers", title: "預約圖號即將到期", value: c.numbers_expiring, href: "/numbers?tab=list&mine=1" }]
+      : []),
   ];
 
   return (

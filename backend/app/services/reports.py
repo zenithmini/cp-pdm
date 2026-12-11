@@ -151,7 +151,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
         .limit(limit)
     ).all()
     unread = len(db.scalars(select(Notification.id).where(Notification.user_id == user.id, Notification.read_at.is_(None))).all())
-    from app.services import deliverables, transmittals
+    from app.services import deliverables, numbering, transmittals
 
     n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
     n_trans, n_trans_overdue, my_trans = transmittals.for_user(db, user, limit)
@@ -173,6 +173,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "deliverables_overdue": n_overdue,
             "transmittals": n_trans,
             "transmittals_overdue": n_trans_overdue,
+            "numbers_expiring": numbering.expiring_count(db, user),
         },
         "deliverables": my_deliv,
         "transmittals": my_trans,

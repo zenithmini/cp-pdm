@@ -1138,3 +1138,77 @@ class MarkupReply(Base):
 
     markup: Mapped[Markup] = relationship(back_populates="replies")
     author: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P21：圖號申請與預約
+
+
+class NumberRule(Base):
+    """圖號編碼規則：由分段組成（固定文字、下拉選單、專案代碼、輸入、流水號）。"""
+
+    __tablename__ = "number_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    doc_types: Mapped[list] = mapped_column(JSON, default=list)  # 空白＝所有類型
+    segments: Mapped[list] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class NumberCounter(Base):
+    """每個前綴組合（流水號以 {#} 表示）各自的下一個流水號。"""
+
+    __tablename__ = "number_counters"
+    __table_args__ = (UniqueConstraint("rule_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_id: Mapped[int] = mapped_column(ForeignKey("number_rules.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    next_value: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class NumberStatus(str, enum.Enum):
+    reserved = "reserved"  # 已預約（過期也維持預約，由管理員處理）
+    used = "used"  # 已使用（有文件）
+    released = "released"  # 管理員釋出，可以再申請
+    void = "void"  # 作廢，不再發出
+
+
+class NumberReservation(Base):
+    """一個圖號（圖號主體）的申請紀錄。同一號碼同時只會有一筆 reserved／used。"""
+
+    __tablename__ = "number_reservations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("number_rules.id", ondelete="SET NULL"), index=True)
+    key: Mapped[str] = mapped_column(String(64), default="")
+    seq: Mapped[int | None] = mapped_column(Integer)
+    doc_type: Mapped[DocType | None] = mapped_column(_enum(DocType))
+    title: Mapped[str] = mapped_column(String(255), default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    deliverable_id: Mapped[int | None] = mapped_column(ForeignKey("deliverables.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[NumberStatus] = mapped_column(_enum(NumberStatus), default=NumberStatus.reserved, index=True)
+    reserved_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    extend_count: Mapped[int] = mapped_column(Integer, default=0)
+    reminded_stage: Mapped[str] = mapped_column(String(16), default="")  # soon / expired
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    release_note: Mapped[str] = mapped_column(Text, default="")
+
+    rule: Mapped[NumberRule | None] = relationship()
+    project: Mapped[Project | None] = relationship()
+    reserved_by: Mapped[User] = relationship(foreign_keys=[reserved_by_id])
+    released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
+    used_document: Mapped["Document | None"] = relationship()

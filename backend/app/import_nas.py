@@ -195,6 +195,7 @@ def run(args: argparse.Namespace) -> int:
                         attributes={"來源路徑": rel},
                         comment="由 NAS 匯入",
                         doc_number=number,
+                        numbering_mode="import",
                     )
                     if args.released:
                         versioning.release(db, doc, user, action="import_release")

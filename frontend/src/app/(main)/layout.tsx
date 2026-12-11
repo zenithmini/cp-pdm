@@ -21,6 +21,7 @@ import {
   FolderOutlined,
   FormOutlined,
   HomeOutlined,
+  NumberOutlined,
   LockOutlined,
   LogoutOutlined,
   ShopOutlined,
@@ -118,6 +119,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "users",
     "reviews",
     "changes",
+    "numbers",
     "transmittals",
     "delegations",
     "groups",
@@ -154,6 +156,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "mine",
           icon: <LockOutlined />,
           label: <Link href="/documents?mine=1">我簽出的文件</Link>,
+        },
+        {
+          key: "numbers",
+          icon: <NumberOutlined />,
+          label: <Link href="/numbers">圖號申請</Link>,
         },
         {
           key: "standards",
