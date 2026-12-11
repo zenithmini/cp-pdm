@@ -620,6 +620,10 @@ class ChangeRequest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+    # 送審時凍結的變更影響清單（P22）
+    impact_snapshot: Mapped[dict | None] = mapped_column(JSON)
+    impact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     project: Mapped[Project | None] = relationship()
     raised_by: Mapped[User] = relationship()
     documents: Mapped[list[Document]] = relationship(secondary=ecr_documents, order_by=Document.id)
@@ -984,6 +988,8 @@ class Transmittal(Base):
     replied_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     cancel_reason: Mapped[str] = mapped_column(Text, default="")
     reminded_on: Mapped[date | None] = mapped_column(Date)
+    # 依哪張 ECN 重發（P22）
+    ecn_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id", ondelete="SET NULL"), index=True)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -994,6 +1000,7 @@ class Transmittal(Base):
     replied_by: Mapped[User | None] = relationship(foreign_keys=[replied_by_id])
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
     reply_file: Mapped[FileObject | None] = relationship()
+    ecn: Mapped[ChangeNotice | None] = relationship()
     items: Mapped[list["TransmittalItem"]] = relationship(
         back_populates="transmittal", order_by="TransmittalItem.sort, TransmittalItem.id", cascade="all, delete-orphan"
     )

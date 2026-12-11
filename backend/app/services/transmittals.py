@@ -191,6 +191,7 @@ def out(t: Transmittal) -> dict:
         "reply_filename": t.reply_filename if t.reply_file_id else "",
         "replied_by": t.replied_by.display_name if t.replied_by else None,
         "cancel_reason": t.cancel_reason,
+        "ecn": {"id": t.ecn.id, "number": t.ecn.number} if t.ecn else None,
         "items": [item_out(i, t) for i in t.items],
     }
 
