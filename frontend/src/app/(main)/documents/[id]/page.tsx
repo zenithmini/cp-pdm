@@ -53,6 +53,7 @@ import {
 import { canEdit, useCurrentUser } from "@/lib/session";
 import { useWatermark } from "@/lib/watermark";
 import DownloadButton from "@/components/DownloadButton";
+import MarkupViewer from "@/components/MarkupViewer";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -67,7 +68,7 @@ export default function DocumentPage() {
   // AI 問答的出處連結帶 ?version=&page=，直接預覽到那一頁
   const [previewId, setPreviewId] = useState<number | null>(search.get("version") ? Number(search.get("version")) : null);
   const page = search.get("page") ? Number(search.get("page")) : undefined;
-  const [tab, setTab] = useState("preview");
+  const [tab, setTab] = useState(search.get("tab") ?? "preview");
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -439,6 +440,18 @@ export default function DocumentPage() {
                   ]}
                 />
               ),
+            },
+            {
+              key: "markups",
+              label: "審查意見",
+              children:
+                tab === "markups" && versions.length > 0 ? (
+                  <MarkupViewer
+                    docId={doc.id}
+                    versions={versions.map((v) => ({ id: v.id, label: v.label }))}
+                    defaultVersionId={versions[0].id}
+                  />
+                ) : null,
             },
             {
               key: "compare",

@@ -632,6 +632,7 @@ class ReviewBrief(BaseModel):
     created_at: datetime
     closed_at: datetime | None
     acting_for: list[UserBrief] = []  # 待辦：我代理簽核的人
+    open_markups: int = 0  # 未結案的審查意見（P20）
 
     @classmethod
     def build(cls, r) -> "ReviewBrief":
@@ -664,6 +665,9 @@ class ReviewOut(ReviewBrief):
     can_resubmit: bool = False
     returnable_steps: list[dict] = []  # 可以退回到的關卡 [{order, name}]
     returned: "ReviewDecisionOut | None" = None  # 退回修改中：退回的那筆紀錄
+    markup_block: bool = False  # 有未結案標註時是否擋住核准（P20）
+    can_markup: bool = False  # 可以在這張審核單加標註
+    warnings: list[str] = []
 
 
 class DelegationIn(BaseModel):

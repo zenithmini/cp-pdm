@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeftOutlined, CheckOutlined, CloseOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, CheckOutlined, CloseOutlined, DownloadOutlined, HighlightOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import {
   Alert,
   App,
   Button,
   Card,
   Descriptions,
+  Drawer,
   Form,
   Input,
   Modal,
@@ -29,6 +30,7 @@ import FileViewer from "@/components/FileViewer";
 import { useCurrentUser } from "@/lib/session";
 import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, type Review, type Version } from "@/lib/api";
 import DownloadButton from "@/components/DownloadButton";
+import MarkupViewer from "@/components/MarkupViewer";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -42,8 +44,19 @@ export default function ReviewPage() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ docId: number; version: Version } | null>(null);
   const [form] = Form.useForm();
+  const [marking, setMarking] = useState<Review["items"][number] | null>(null);
+  const [openMarkups, setOpenMarkups] = useState(0);
 
-  const load = useCallback(async () => setR(await api<Review>(`/api/reviews/${id}`)), [id]);
+  const load = useCallback(async () => {
+    const res = await api<Review>(`/api/reviews/${id}`);
+    setR(res);
+    setOpenMarkups(res.open_markups ?? 0);
+  }, [id]);
+  const onMarkups = useCallback(() => {
+    api<Review>(`/api/reviews/${id}`)
+      .then((res) => setOpenMarkups(res.open_markups ?? 0))
+      .catch(() => undefined);
+  }, [id]);
   useEffect(() => {
     load().catch((e) => message.error(e.message));
   }, [load, message]);
@@ -74,9 +87,11 @@ export default function ReviewPage() {
                 ? "已核准，審核全部通過"
                 : `已核准，進入「${res.current_step_name ?? ""}」`,
       );
+      res.warnings?.forEach((w) => message.warning(w));
       setDeciding(null);
       form.resetFields();
       setR(res);
+      setOpenMarkups(res.open_markups ?? 0);
       window.dispatchEvent(new Event("pdm:inbox-changed")); // 更新選單的待辦數
     } catch (e) {
       message.error((e as Error).message);
@@ -142,10 +157,20 @@ export default function ReviewPage() {
             <span>{r.number}</span>
             <span>{r.title}</span>
             <Tag color={REVIEW_STATUS[r.status].color}>{REVIEW_STATUS[r.status].label}</Tag>
+            {openMarkups > 0 && (
+              <Tag color="red" icon={<HighlightOutlined />} data-testid="open-markups">
+                未結案意見 {openMarkups}
+              </Tag>
+            )}
           </Space>
         }
         extra={
           <Space>
+            {r.kind === "release" && (
+              <Button icon={<DownloadOutlined />} href={`/api/reviews/${r.id}/markups/export.xlsx`}>
+                匯出意見清單
+              </Button>
+            )}
             {r.can_decide && (
               <>
                 {proxyOnly && <Tag color="purple">代理 {r.acting_options.map((u) => u.display_name).join("、")}</Tag>}
@@ -292,9 +317,12 @@ export default function ReviewPage() {
               },
               {
                 title: "",
-                width: 260,
+                width: 360,
                 render: (_, i) => (
                   <Space size={0}>
+                    <Button type="link" size="small" icon={<HighlightOutlined />} onClick={() => setMarking(i)}>
+                      {r.can_markup ? "標註意見" : "查看標註"}
+                    </Button>
                     <Button type="link" size="small" onClick={() => openPreview(i.document.id, i.version.id)}>
                       預覽
                     </Button>
@@ -322,16 +350,52 @@ export default function ReviewPage() {
         </Card>
       )}
 
+      <Drawer
+        title={marking ? `審查標註：${marking.version.full_number} ${marking.document.title}（${marking.version.label}）` : ""}
+        open={!!marking}
+        onClose={() => setMarking(null)}
+        width="min(1400px, 96vw)"
+        destroyOnHidden
+      >
+        {marking && (
+          <MarkupViewer
+            docId={marking.document.id}
+            versions={[{ id: marking.version.id, label: marking.version.label }]}
+            defaultVersionId={marking.version.id}
+            reviewId={r.id}
+            canAdd={r.can_markup}
+            onChanged={onMarkups}
+            height={typeof window !== "undefined" ? Math.max(420, window.innerHeight - 200) : 680}
+          />
+        )}
+      </Drawer>
+
       <Modal
         title={deciding === "return" ? "退回" : "核准"}
         open={!!deciding}
         onOk={decide}
         okText={deciding === "return" ? "退回" : "核准"}
-        okButtonProps={{ danger: deciding === "return" }}
+        okButtonProps={{ danger: deciding === "return", disabled: deciding === "approve" && openMarkups > 0 && r.markup_block }}
         confirmLoading={busy}
         onCancel={() => setDeciding(null)}
         destroyOnHidden
       >
+        {deciding === "approve" && openMarkups > 0 && (
+          <Alert
+            style={{ marginBottom: 16 }}
+            type={r.markup_block ? "error" : "warning"}
+            showIcon
+            message={
+              r.markup_block
+                ? `尚有 ${openMarkups} 則未結案的審查意見，不能核准`
+                : `尚有 ${openMarkups} 則未結案的審查意見，確定要核准嗎？`
+            }
+            description={r.markup_block ? "請先在「標註意見」把意見結案或不採納，或改為退回。" : "系統設定為只提醒，核准後意見仍會保留紀錄。"}
+          />
+        )}
+        {deciding === "return" && openMarkups > 0 && (
+          <Alert style={{ marginBottom: 16 }} type="info" showIcon message={`會一併附上 ${openMarkups} 則未結案的標註意見`} />
+        )}
         <Form
           form={form}
           layout="vertical"

@@ -1084,3 +1084,57 @@ class ErpOutbox(Base):
     ack_status: Mapped[str] = mapped_column(String(16), default="")  # ok / error
     ack_message: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------- P20：圖面審查意見（紅線標註）
+
+
+class MarkupStatus(str, enum.Enum):
+    open = "open"  # 待處理
+    answered = "answered"  # 送審人已回覆或已修改，等審查人確認
+    closed = "closed"  # 已結案
+    rejected = "rejected"  # 不採納（也算結案）
+
+
+class Markup(Base):
+    """圖面上的一個標註＝一條審查意見。座標以頁面比例（0～1）表示，和轉圖解析度無關。"""
+
+    __tablename__ = "markups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"), index=True)
+    review_id: Mapped[int | None] = mapped_column(ForeignKey("review_requests.id"), index=True)
+    page: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(16))  # rect / cloud / arrow / line / text / pen
+    geometry: Mapped[dict] = mapped_column(JSON, default=dict)
+    color: Mapped[str] = mapped_column(String(16), default="#e5484d")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[MarkupStatus] = mapped_column(_enum(MarkupStatus), default=MarkupStatus.open, index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    closed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+    author: Mapped[User] = relationship(foreign_keys=[author_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    replies: Mapped[list["MarkupReply"]] = relationship(
+        back_populates="markup", order_by="MarkupReply.id", cascade="all, delete-orphan"
+    )
+
+
+class MarkupReply(Base):
+    __tablename__ = "markup_replies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    markup_id: Mapped[int] = mapped_column(ForeignKey("markups.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    text: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(String(16), default="comment")  # comment/answered/closed/rejected/reopened
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    markup: Mapped[Markup] = relationship(back_populates="replies")
+    author: Mapped[User] = relationship()

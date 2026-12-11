@@ -374,6 +374,13 @@ def decide(
         target = next((s for s in req.steps if s.order == return_to and s.order < step.order), None)
         if not target:
             raise VersioningError(422, "只能退回到目前關卡之前的關卡" if step.order > 0 else "這是第一關，沒有上一關可以退回")
+    from app.services import markups  # 避免循環匯入
+
+    open_markups, blocked = markups.approval_check(db, req)
+    if decision == Decision.approve and blocked:
+        raise VersioningError(409, f"尚有 {open_markups} 則未結案的審查意見（標註），請先結案或改為退回")
+    if open_markups and decision in (Decision.return_step, Decision.return_submitter):
+        comment = f"{comment.strip()}（附 {open_markups} 則未結案的標註意見）"
 
     proxy = principal.id != user.id
     step.decisions.append(
