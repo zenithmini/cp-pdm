@@ -61,6 +61,7 @@ export interface Version {
   ocr_pages: number;
   /** 浮水印狀態（P13），文字見 /api/watermark/status 的 labels */
   watermark_state: WatermarkState;
+  titleblock: TitleblockSummary | null;
 }
 
 // ---------------------------------------------------------------- 浮水印（P13）
@@ -286,6 +287,10 @@ export const ACTIONS: Record<string, string> = {
   transmittal_delete: "刪除發圖單草稿",
   transmittal_issue: "發出發圖單",
   transmittal_reissue: "依 ECN 重發",
+  titleblock_recheck: "重新檢查標題欄",
+  titleblock_ignore: "忽略標題欄不一致",
+  titleblock_settings: "修改標題欄檢查設定",
+  titleblock_check_all: "檢查全部圖面標題欄",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -608,7 +613,7 @@ export const DECISIONS: Record<DecisionKind, { label: string; color: string }> =
 export interface Review extends ReviewBrief {
   comment: string;
   steps: ReviewStep[];
-  items: { document: DocRef; version: VersionRef; base_version_id: number | null }[];
+  items: { document: DocRef; version: VersionRef; base_version_id: number | null; titleblock: TitleblockSummary | null }[];
   ecr: ECRBrief | null;
   ecn: { id: number; number: string } | null;
   can_decide: boolean;
@@ -1742,3 +1747,66 @@ export interface ReissueGroup {
   ready: number;
   pending: number;
 }
+
+// ---------------------------------------------------------------- P23：圖面標題欄自動檢查
+
+export type TitleblockStatus = "ok" | "mismatch" | "warning" | "no_text" | "unsupported" | "failed";
+export const TITLEBLOCK_STATUS: Record<TitleblockStatus, { label: string; color: string }> = {
+  ok: { label: "一致", color: "green" },
+  mismatch: { label: "不一致", color: "red" },
+  warning: { label: "需留意", color: "orange" },
+  no_text: { label: "讀不到文字", color: "default" },
+  unsupported: { label: "不支援", color: "default" },
+  failed: { label: "檢查失敗", color: "default" },
+};
+export interface TitleblockSummary {
+  status: TitleblockStatus;
+  stale: boolean;
+  ignored: boolean;
+  errors: number;
+  warnings: number;
+  messages: string[];
+  ignore_reason: string;
+}
+export interface TitleblockFinding {
+  code: string;
+  level: "error" | "warning" | "info";
+  field: string;
+  expected: string;
+  found: string;
+  page: number | null;
+  message: string;
+  basis: string;
+}
+export interface TitleblockInfo {
+  applicable: boolean;
+  enabled: boolean;
+  block_submit: boolean;
+  ai_ready: boolean;
+  version_id: number | null;
+  version_label: string;
+  check: {
+    id: number;
+    status: TitleblockStatus;
+    status_label: string;
+    method: "text" | "text+ai";
+    findings: TitleblockFinding[];
+    ai_data: Record<string, string> | null;
+    expected_number: string;
+    expected_title: string;
+    checked_at: string;
+    stale: boolean;
+    ignored: boolean;
+    ignored_by: string | null;
+    ignored_at: string | null;
+    ignore_reason: string;
+  } | null;
+}
+export interface TitleblockSettings {
+  enabled: boolean;
+  block_submit: boolean;
+  use_ai: boolean;
+  check_title: boolean;
+  ai_ready: boolean;
+}
+export type TitleblockCounts = Record<TitleblockStatus, number> & { drawings: number; unchecked: number; ignored: number };

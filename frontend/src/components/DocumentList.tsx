@@ -60,6 +60,9 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
   const [content, setContent] = useState(params.get("content") === "1");
   const [docType, setDocType] = useState<DocType | undefined>(fixedType);
   const [releasedOnly, setReleasedOnly] = useState(releasedByDefault);
+  // 標題欄檢查（P23）：mismatch 不一致；issues 不一致或需留意；狀態保留在網址參數
+  const tbParam = params.get("titleblock");
+  const [titleblock, setTitleblock] = useState<string | undefined>(tbParam === "mismatch" || tbParam === "issues" ? tbParam : undefined);
   const [projectId, setProjectId] = useState<number | undefined>(fixedProject);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; items: Doc[] }>({ total: 0, items: [] });
@@ -83,6 +86,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
     if (docType) sp.set("doc_type", docType);
     if (projectId) sp.set("project_id", String(projectId));
     if (mine) sp.set("checked_out_by_me", "true");
+    if (titleblock) sp.set("titleblock", titleblock);
     if (releasedOnly) {
       sp.set("released_only", "true");
       sp.set("include_obsolete", "false");
@@ -94,7 +98,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
     } finally {
       setLoading(false);
     }
-  }, [q, content, docType, projectId, page, mine, releasedOnly, message]);
+  }, [q, content, docType, projectId, page, mine, releasedOnly, titleblock, message]);
 
   useEffect(() => {
     load();
@@ -168,6 +172,26 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
           />
         )}
+        {(!fixedType || fixedType === "drawing_2d") && (
+          <Select
+            placeholder="標題欄檢查"
+            allowClear
+            style={{ width: 180 }}
+            value={titleblock}
+            onChange={(v) => {
+              setPage(1);
+              setTitleblock(v);
+              const sp = new URLSearchParams(params.toString());
+              if (v) sp.set("titleblock", v);
+              else sp.delete("titleblock");
+              router.replace(`?${sp}`, { scroll: false });
+            }}
+            options={[
+              { value: "mismatch", label: "標題欄不一致" },
+              { value: "issues", label: "標題欄不一致或需留意" },
+            ]}
+          />
+        )}
         <Space size={6}>
           <Switch
             size="small"
@@ -203,7 +227,25 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             title: "文件編號",
             dataIndex: "doc_number",
             width: 170,
-            render: (v, d) => <Link href={`/documents/${d.id}`} onClick={(e) => e.stopPropagation()}>{v}</Link>,
+            render: (v, d) => {
+              const tb = d.latest_version?.titleblock;
+              return (
+                <>
+                  <Link href={`/documents/${d.id}`} onClick={(e) => e.stopPropagation()}>
+                    {v}
+                  </Link>
+                  {tb && !tb.ignored && (tb.status === "mismatch" || tb.status === "warning") && (
+                    <div>
+                      <Tooltip title={<div style={{ whiteSpace: "pre-line" }}>{tb.messages.join("\n")}</div>}>
+                        <Tag color={tb.status === "mismatch" ? "red" : "orange"} style={{ marginTop: 4 }}>
+                          {tb.status === "mismatch" ? "標題欄不一致" : "標題欄需留意"}
+                        </Tag>
+                      </Tooltip>
+                    </div>
+                  )}
+                </>
+              );
+            },
           },
           {
             title: "名稱",

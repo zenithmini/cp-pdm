@@ -57,6 +57,7 @@ import { useWatermark } from "@/lib/watermark";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
+import TitleblockCard from "@/components/TitleblockCard";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -287,6 +288,15 @@ export default function DocumentPage() {
       </Card>
 
       <DocItemCard docId={doc.id} editable={canEdit(user)} refresh={`${doc.state}-${latest.id}-${doc.title}`} />
+
+      {doc.doc_type === "drawing_2d" && (
+        <TitleblockCard
+          docId={doc.id}
+          canCheck={canEdit(user) && doc.state !== "obsolete"}
+          isAdmin={user.role === "admin"}
+          refresh={`${latest.id}-${doc.title}-${doc.doc_number}-${latest.content_status}`}
+        />
+      )}
 
       <AiSuggestions
         key={`${latest.id}-${latest.cad?.status ?? ""}`}
