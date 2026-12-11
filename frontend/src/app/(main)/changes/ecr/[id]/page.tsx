@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import DocRefTable from "@/components/DocRefTable";
+import ImpactPanel from "@/components/ImpactPanel";
 import {
   api,
   ECN_STATUS,
@@ -16,6 +17,7 @@ import {
   REVIEW_STATUS,
   type ECN,
   type ECR,
+  type ECRImpact,
   type Project,
   type Review,
 } from "@/lib/api";
@@ -33,7 +35,12 @@ export default function ECRPage() {
   const [editing, setEditing] = useState(false);
   const [form] = Form.useForm();
 
-  const load = useCallback(async () => setE(await api<ECR>(`/api/changes/ecr/${id}`)), [id]);
+  const [impact, setImpact] = useState<ECRImpact | null>(null);
+  const load = useCallback(async () => {
+    const [a, b] = await Promise.all([api<ECR>(`/api/changes/ecr/${id}`), api<ECRImpact>(`/api/changes/ecr/${id}/impact`)]);
+    setE(a);
+    setImpact(b);
+  }, [id]);
   useEffect(() => {
     load().catch((err) => message.error(err.message));
     api<Project[]>("/api/projects").then(setProjects);
@@ -48,8 +55,20 @@ export default function ECRPage() {
     const v = await form.validateFields();
     try {
       setE(await api<ECR>(`/api/changes/ecr/${id}`, { method: "PATCH", json: { ...v, project_id: v.project_id ?? null } }));
+      setImpact(await api<ECRImpact>(`/api/changes/ecr/${id}/impact`));
       setEditing(false);
       message.success("已儲存");
+    } catch (err) {
+      message.error((err as Error).message);
+    }
+  }
+
+  async function addDocs(ids: number[]) {
+    try {
+      const all = Array.from(new Set([...e!.documents.map((d) => d.id), ...ids]));
+      await api<ECR>(`/api/changes/ecr/${id}`, { method: "PATCH", json: { document_ids: all } });
+      await load();
+      message.success(`已加入 ${ids.length} 份文件`);
     } catch (err) {
       message.error((err as Error).message);
     }
@@ -139,6 +158,19 @@ export default function ECRPage() {
       <Card title={`受影響的文件（${e.documents.length}）`}>
         <DocRefTable docs={e.documents} />
       </Card>
+      {impact && (
+        <Card title="變更影響" data-testid="ecr-impact">
+          <ImpactPanel
+            key={`${impact.snapshot_at ?? ""}-${e.documents.length}`}
+            live={impact.live}
+            frozen={impact.snapshot}
+            frozenAt={impact.snapshot_at}
+            diff={impact.diff}
+            onAddDocs={editable ? addDocs : undefined}
+            exportHref={(frozen) => `/api/changes/ecr/${id}/impact.xlsx${frozen ? "?frozen=true" : ""}`}
+          />
+        </Card>
+      )}
       {(e.reviews.length > 0 || e.notices.length > 0) && (
         <Card title="相關單據">
           <Space direction="vertical">
