@@ -154,3 +154,20 @@ def schedule_extract(doc_id: int) -> None:
         run_auto_extract(doc_id)
     else:
         extract_task.delay(doc_id)
+
+
+@celery_app.task(name="pdm.titleblock")
+def titleblock_task(version_id: int) -> str:
+    from app.services.titleblock import run_check
+
+    return run_check(version_id)
+
+
+def schedule_titleblock(version_id: int) -> None:
+    """圖面標題欄檢查（P23）：上傳、簽入後與管理員「檢查全部」。"""
+    if settings.task_mode == "inline":
+        from app.services.titleblock import run_check
+
+        run_check(version_id)
+    else:
+        titleblock_task.delay(version_id)

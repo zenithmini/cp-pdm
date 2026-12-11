@@ -114,6 +114,25 @@ def _check_ai(db: Session, user: User, doc: Document) -> tuple[list[dict], dict 
     return ai_findings(doc, result.data or {}), None
 
 
+def _check_titleblock(db: Session, doc: Document) -> tuple[list[dict], bool]:
+    """併入標題欄自動檢查（P23）的結果。回傳（findings, 是否已用 AI 讀過標題欄）。"""
+    from app.services import titleblock
+
+    c = titleblock.ensure_current(db, doc)
+    if c is None:
+        return [], False
+    out = []
+    for f in c.findings:
+        if f["level"] not in ("error", "warning"):
+            continue
+        level, msg = f["level"], f["message"]
+        if c.ignored_at:
+            level, msg = "info", f"{msg}（管理員已忽略：{c.ignore_reason}）"
+        where = f"標題欄檢查・第 {f['page']} 頁" if f.get("page") else "標題欄檢查"
+        out.append(_f(doc, level, f"titleblock_{f['code']}", msg, where))
+    return out, c.method == "text+ai"
+
+
 def check_documents(db: Session, user: User, document_ids: list[int], use_ai: bool = False) -> dict:
     if not document_ids:
         raise VersioningError(422, "請指定要檢查的文件")
@@ -125,7 +144,9 @@ def check_documents(db: Session, user: User, document_ids: list[int], use_ai: bo
     findings, manual, ai_error = [], [], None
     for doc in docs:
         findings += _check_bom(doc) + _check_filename(doc) + _check_text(doc, obsolete)
-        if use_ai and not ai_error:
+        tb, tb_ai = _check_titleblock(db, doc)
+        findings += tb
+        if use_ai and not ai_error and not tb_ai:
             try:
                 f, m = _check_ai(db, user, doc)
             except AiError as e:
@@ -134,8 +155,7 @@ def check_documents(db: Session, user: User, document_ids: list[int], use_ai: bo
             findings += f
             if m:
                 manual.append(m)
-    if use_ai:
-        db.commit()
+    db.commit()
     order = {"error": 0, "warning": 1, "info": 2}
     findings.sort(key=lambda f: (order[f["level"]], f["number"]))
     return {"checked": len(docs), "findings": findings, "manual": manual, "ai_error": ai_error}

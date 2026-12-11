@@ -152,10 +152,13 @@ class VersionOut(ORM):
     ocr_pages: int = 0
     # 浮水印狀態（P13）：released／unreleased／superseded／obsolete，文字由 /api/watermark/status 的 labels 對應
     watermark_state: str = ""
+    # 標題欄檢查（P23）：{status, stale, ignored, errors, warnings, messages, ignore_reason}
+    titleblock: dict | None = None
 
     @classmethod
     def build(cls, v) -> "VersionOut":
         from app.services.cad import version_status
+        from app.services.titleblock import summary as titleblock_summary
         from app.services.watermark import state_of
 
         return cls(
@@ -183,6 +186,7 @@ class VersionOut(ORM):
             content_pages=v.content_pages or 0,
             ocr_pages=v.ocr_pages or 0,
             watermark_state=state_of(v.document, v),
+            titleblock=titleblock_summary(v),
         )
 
 
@@ -618,6 +622,7 @@ class ReviewItemOut(BaseModel):
     document: DocRef
     version: VersionRef
     base_version_id: int | None = None  # 圖面比對的預設舊版（P15）
+    titleblock: dict | None = None  # 送審版本的標題欄檢查（P23）
 
 
 class ReviewBrief(BaseModel):

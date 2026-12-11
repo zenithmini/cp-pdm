@@ -284,6 +284,9 @@ def submit_release(
     if len(templates) > 1:
         raise VersioningError(409, "選取的文件屬於使用不同審核流程的專案，請分開送審")
     template = next(iter(templates.values()))
+    from app.services import titleblock
+
+    titleblock.submit_guard(db, docs)
 
     first = docs[0]
     default_title = f"{first.full_number} {first.title}" + (f" 等 {len(docs)} 份" if len(docs) > 1 else "")
@@ -505,6 +508,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
                 raise VersioningError(409, f"{d.full_number} 不是「工作中」狀態，不能重新送出")
             if d.checkout:
                 raise VersioningError(409, f"{d.full_number} 被 {d.checkout.user.display_name} 簽出中，請先簽入")
+        from app.services import titleblock
+
+        titleblock.submit_guard(db, [item.document for item in req.items])
         for item in req.items:
             d = item.document
             latest = d.latest_version

@@ -34,7 +34,7 @@ from app.schemas import (
     UserBrief,
     VersionRef,
 )
-from app.services import markups, visual_compare, workflow
+from app.services import markups, titleblock, visual_compare, workflow
 
 router = APIRouter(prefix="/api/reviews", tags=["workflow"])
 
@@ -116,6 +116,7 @@ def review_out(db, r: ReviewRequest, user: User, warnings: list[str] | None = No
                 document=DocRef.build(i.document),
                 version=VersionRef.build(i.version),
                 base_version_id=(b.id if (b := visual_compare.default_base(i.document, i.version)) else None),
+                titleblock=titleblock.summary(i.version),
             )
             for i in r.items
         ],

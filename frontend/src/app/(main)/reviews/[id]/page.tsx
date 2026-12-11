@@ -28,7 +28,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FileViewer from "@/components/FileViewer";
 import { useCurrentUser } from "@/lib/session";
-import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, type Review, type Version } from "@/lib/api";
+import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, TITLEBLOCK_STATUS, type Review, type Version } from "@/lib/api";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
@@ -318,6 +318,25 @@ export default function ReviewPage() {
                 title: "目前狀態",
                 width: 100,
                 render: (_, i) => <Tag color={DOC_STATES[i.document.state].color}>{DOC_STATES[i.document.state].label}</Tag>,
+              },
+              {
+                title: "標題欄",
+                width: 220,
+                render: (_, i) => {
+                  const tb = i.titleblock;
+                  if (!tb) return <Typography.Text type="secondary">—</Typography.Text>;
+                  const st = TITLEBLOCK_STATUS[tb.status];
+                  return (
+                    <div data-testid="review-titleblock">
+                      <Tag color={tb.ignored ? "default" : st.color}>{st.label}</Tag>
+                      {tb.ignored && <Tag>已忽略</Tag>}
+                      {tb.messages.length > 0 && (
+                        <div style={{ fontSize: 12, color: tb.ignored ? "#999" : undefined }}>{tb.messages.join("；")}</div>
+                      )}
+                      {tb.ignored && <div style={{ fontSize: 12 }}>忽略原因：{tb.ignore_reason}</div>}
+                    </div>
+                  );
+                },
               },
               {
                 title: "",

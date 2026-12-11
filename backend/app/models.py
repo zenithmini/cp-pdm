@@ -24,7 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.sql import false, true
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, backref, mapped_column, relationship
 
 from app.db import Base
 
@@ -1219,3 +1219,32 @@ class NumberReservation(Base):
     reserved_by: Mapped[User] = relationship(foreign_keys=[reserved_by_id])
     released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
     used_document: Mapped["Document | None"] = relationship()
+
+
+# ---------------------------------------------------------------- P23：圖面標題欄自動檢查
+
+
+class TitleblockCheck(Base):
+    """一個版本的標題欄檢查結果：PDF 文字層／OCR 與系統圖號、版次、品名比對，必要時由 AI 補讀。"""
+
+    __tablename__ = "titleblock_checks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), unique=True)
+    # ok / mismatch / warning / no_text / unsupported / failed
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    method: Mapped[str] = mapped_column(String(16), default="text")  # text / text+ai
+    expected_number: Mapped[str] = mapped_column(String(64), default="")
+    expected_title: Mapped[str] = mapped_column(String(255), default="")
+    findings: Mapped[list] = mapped_column(JSON, default=list)
+    ai_data: Mapped[dict | None] = mapped_column(JSON)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ignored_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    ignored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ignore_reason: Mapped[str] = mapped_column(Text, default="")
+
+    version: Mapped[DocumentVersion] = relationship(
+        backref=backref("titleblock", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
+    )
+    ignored_by: Mapped[User | None] = relationship()

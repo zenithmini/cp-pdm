@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
+import TitleblockSettingsCard from "@/components/TitleblockSettingsCard";
 
 type Level = "ok" | "warn" | "error";
 interface StatusItem {
@@ -225,6 +226,7 @@ export default function SystemPage() {
       </Card>
       {data.items.some((i) => i.key === "ldap" && !i.message.startsWith("未啟用")) && <LdapTools onSynced={load} />}
       <MarkupSettingsCard />
+      <TitleblockSettingsCard />
     </Space>
   );
 }

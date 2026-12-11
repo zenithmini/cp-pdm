@@ -3,7 +3,7 @@
 import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type Review } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type Review, type TitleblockInfo } from "@/lib/api";
 import PrecheckPanel from "./ai/PrecheckPanel";
 
 export interface SubmitDoc {
@@ -29,6 +29,8 @@ export default function SubmitReviewModal({
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const [unresolved, setUnresolved] = useState<string[]>([]);
+  const [tbIssues, setTbIssues] = useState<{ number: string; messages: string[]; error: boolean }[]>([]);
+  const [tbBlock, setTbBlock] = useState(false);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -42,6 +44,27 @@ export default function SubmitReviewModal({
           .catch(() => null),
       ),
     ).then((r) => setUnresolved(r.filter((x): x is string => !!x)));
+    // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
+    Promise.all(
+      docs
+        .filter((d) => d.doc_type === "drawing_2d")
+        .map((d) =>
+          api<TitleblockInfo>(`/api/documents/${d.id}/titleblock`)
+            .then((t) => ({ d, t }))
+            .catch(() => null),
+        ),
+    ).then((rows) => {
+      const issues = [];
+      let block = false;
+      for (const x of rows) {
+        if (!x || !x.t.check || x.t.check.ignored) continue;
+        block = block || x.t.block_submit;
+        const msgs = x.t.check.findings.filter((f) => f.level !== "info").map((f) => f.message);
+        if (msgs.length) issues.push({ number: x.d.doc_number, messages: msgs, error: x.t.check.status === "mismatch" });
+      }
+      setTbIssues(issues);
+      setTbBlock(block);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, docKey]);
 
@@ -90,6 +113,28 @@ export default function SubmitReviewModal({
           showIcon
           message="BOM 有未對應的行"
           description={`${unresolved.join("、")} 的 BOM 有料號找不到對應的文件或外購件。仍可送審，但建議先在 BOM 分頁處理。`}
+        />
+      )}
+      {tbIssues.length > 0 && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={tbBlock && tbIssues.some((i) => i.error) ? "error" : "warning"}
+          showIcon
+          data-testid="submit-titleblock"
+          message={
+            tbBlock && tbIssues.some((i) => i.error)
+              ? "標題欄與系統不一致：管理員已設定不一致時不能送審"
+              : "標題欄與系統資料不一致"
+          }
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {tbIssues.map((i) => (
+                <li key={i.number}>
+                  <strong>{i.number}</strong>：{i.messages.join("；")}
+                </li>
+              ))}
+            </ul>
+          }
         />
       )}
       <div style={{ marginBottom: 16 }}>
