@@ -999,7 +999,7 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
     P13：PDF 依設定蓋浮水印；originals=True（工程師以上）放無浮水印原檔。
     檢視者拿不到 CAD 原檔：改放 CAD Worker 轉出的 PDF，沒有 PDF 就不放並在清單註明。
     """
-    from app.services import watermark
+    from app.services import approval_stamp, watermark
     from app.storage import get_storage
 
     cfg = watermark.get(db)
@@ -1052,9 +1052,14 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                 k += 1
             used.add(path)
             stamped = None
-            if not originals and user is not None and watermark.is_pdf(src_name) and cfg["enabled"] and cfg["apply"]["pack"]:
+            wm = user is not None and cfg["enabled"] and cfg["apply"]["pack"]
+            planned = approval_stamp.plan(db, d, v) if not originals and watermark.is_pdf(src_name) else None
+            if not originals and watermark.is_pdf(src_name) and (wm or planned):
                 try:
-                    stamped = watermark.apply_to(cfg, "pack", d, v, user, storage.read_bytes(src_key))
+                    data = storage.read_bytes(src_key)
+                    if planned:
+                        data = approval_stamp.apply(db, d, v, data, planned)
+                    stamped = watermark.apply_to(cfg, "pack", d, v, user, data) if wm else data
                 except watermark.WatermarkError as e:
                     if not allowed:
                         files.append(

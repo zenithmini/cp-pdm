@@ -203,6 +203,8 @@ class DocumentVersion(Base):
     )
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # 發行核准章（P24）：發行當下的簽核快照 {kind, review, released_at, rows: [{role, name, date, proxy}]}
+    approval: Mapped[dict | None] = mapped_column(JSON)
 
     document: Mapped[Document] = relationship(back_populates="versions")
     file: Mapped[FileObject] = relationship()

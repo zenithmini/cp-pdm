@@ -564,6 +564,10 @@ def _finish(db: Session, req: ReviewRequest, status: ReviewStatus, user: User, c
             elif doc.state == DocState.in_review:
                 doc.state = DocState.in_work
                 audit.log(db, user, f"review_{status.value}", "document", doc.id, review=req.number)
+        if status == ReviewStatus.approved:
+            from app.services import approval_stamp  # 避免循環匯入
+
+            approval_stamp.record_review(db, req)
     elif req.ecr:
         req.ecr.status = {
             ReviewStatus.approved: ECRStatus.approved,
