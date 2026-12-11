@@ -325,6 +325,7 @@ class PurchasedPart(Base):
     unit_price: Mapped[float | None] = mapped_column(Float)
     currency: Mapped[str] = mapped_column(String(8), default="TWD")
     lead_time_days: Mapped[int | None] = mapped_column(Integer)
+    unit: Mapped[str] = mapped_column(String(16), default="PCS", server_default="PCS")  # 單位（P19，送 ERP 用）
     status: Mapped[PartStatus] = mapped_column(_enum(PartStatus), default=PartStatus.active)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -1027,4 +1028,59 @@ class ProjectMilestone(Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------- P19：料號主檔與 ERP 同步
+
+
+class ItemStatus(str, enum.Enum):
+    draft = "draft"  # 草稿：圖面還沒發行，不送 ERP
+    active = "active"  # 使用中
+    inactive = "inactive"  # 停用
+
+
+class Item(Base):
+    """自製件料號。料號就是圖號主體（Document.doc_number），同編號的 3D 與 2D 都屬於這個料號。"""
+
+    __tablename__ = "items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    spec: Mapped[str] = mapped_column(String(255), default="")
+    material: Mapped[str] = mapped_column(String(100), default="")
+    unit: Mapped[str] = mapped_column(String(16), default="PCS")
+    category: Mapped[str] = mapped_column(String(100), default="")
+    weight: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[ItemStatus] = mapped_column(_enum(ItemStatus), default=ItemStatus.draft, index=True)
+    released_revision: Mapped[str] = mapped_column(String(8), default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    created_by: Mapped[User] = relationship()
+
+
+class ErpOutbox(Base):
+    """送往 ERP 的料號事件。id 同時是 ERP 拉取變更清單的游標；payload 是當下的完整資料快照。"""
+
+    __tablename__ = "erp_outbox"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(16))  # item / part
+    entity_id: Mapped[int] = mapped_column(Integer)
+    number: Mapped[str] = mapped_column(String(40), index=True)
+    event: Mapped[str] = mapped_column(String(32))  # item.upsert / item.inactivated
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    push_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending/sent/failed/skipped
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ack_status: Mapped[str] = mapped_column(String(16), default="")  # ok / error
+    ack_message: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

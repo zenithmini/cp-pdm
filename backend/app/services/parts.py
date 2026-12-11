@@ -81,6 +81,10 @@ def validate_part_number(db: Session, part_number: str, exclude_id: int | None =
         stmt = stmt.where(PurchasedPart.id != exclude_id)
     if db.scalar(stmt):
         raise VersioningError(409, f"料號 {part_number} 已存在")
+    from app.models import Item
+
+    if db.scalar(select(Item.id).where(Item.number == part_number)):
+        raise VersioningError(409, f"料號 {part_number} 已經是自製件料號")
     return part_number
 
 

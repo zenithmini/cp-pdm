@@ -348,6 +348,7 @@ class PartIn(BaseModel):
     unit_price: float | None = Field(default=None, ge=0)
     currency: str = "TWD"
     lead_time_days: int | None = Field(default=None, ge=0)
+    unit: str = Field(default="PCS", min_length=1, max_length=16)
     status: PartStatus = PartStatus.active
     notes: str = ""
 
@@ -363,6 +364,7 @@ class PartUpdate(BaseModel):
     unit_price: float | None = Field(default=None, ge=0)
     currency: str | None = None
     lead_time_days: int | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, min_length=1, max_length=16)
     status: PartStatus | None = None
     notes: str | None = None
 
@@ -384,9 +386,11 @@ class PartOut(BaseModel):
     unit_price: float | None
     currency: str
     lead_time_days: int | None
+    unit: str = "PCS"
     status: PartStatus
     notes: str
     created_by: UserBrief
+    erp: dict | None = None
     created_at: datetime
     updated_at: datetime
     documents: list[PartDocOut] = []
@@ -405,6 +409,7 @@ class PartOut(BaseModel):
             unit_price=p.unit_price,
             currency=p.currency,
             lead_time_days=p.lead_time_days,
+            unit=p.unit or "PCS",
             status=p.status,
             notes=p.notes,
             created_by=UserBrief.model_validate(p.created_by),
