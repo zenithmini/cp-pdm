@@ -62,6 +62,7 @@ export interface Version {
   /** 浮水印狀態（P13），文字見 /api/watermark/status 的 labels */
   watermark_state: WatermarkState;
   titleblock: TitleblockSummary | null;
+  approval: ApprovalSnapshot | null;
 }
 
 // ---------------------------------------------------------------- 浮水印（P13）
@@ -291,6 +292,7 @@ export const ACTIONS: Record<string, string> = {
   titleblock_ignore: "忽略標題欄不一致",
   titleblock_settings: "修改標題欄檢查設定",
   titleblock_check_all: "檢查全部圖面標題欄",
+  approval_stamp_settings: "修改核准章設定",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -1810,3 +1812,35 @@ export interface TitleblockSettings {
   ai_ready: boolean;
 }
 export type TitleblockCounts = Record<TitleblockStatus, number> & { drawings: number; unchecked: number; ignored: number };
+
+// ---------------------------------------------------------------- 發行核准章（P24）
+
+export interface ApprovalRow {
+  role: string;
+  name: string;
+  date: string;
+  proxy: string | null;
+}
+
+export interface ApprovalSnapshot {
+  kind: "review" | "direct";
+  review: string | null;
+  released_at: string;
+  rows: ApprovalRow[];
+}
+
+export type StampCorner = "br" | "bl" | "tr" | "tl";
+
+export interface ApprovalStampSettings {
+  enabled: boolean;
+  corner: StampCorner;
+  offset_x_mm: number;
+  offset_y_mm: number;
+  width_mm: number;
+  pages: "first" | "all";
+  title: string;
+  submitter_label: string;
+  direct_release: boolean;
+}
+
+export const STAMP_CORNERS: Record<StampCorner, string> = { br: "右下", bl: "左下", tr: "右上", tl: "左上" };

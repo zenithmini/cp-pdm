@@ -317,7 +317,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               {
                 key: "watermark",
                 icon: <SafetyCertificateOutlined />,
-                label: <Link href="/watermark">浮水印設定</Link>,
+                label: <Link href="/watermark">浮水印與核准章</Link>,
               },
             ]
           : []),

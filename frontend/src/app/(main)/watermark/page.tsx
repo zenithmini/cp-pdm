@@ -3,6 +3,7 @@
 import { EyeOutlined, SaveOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Checkbox, Col, Form, Input, Row, Slider, Space, Spin, Switch, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
+import ApprovalStampCard from "@/components/ApprovalStampCard";
 import { api, auth, type WatermarkState } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import { resetWatermark } from "@/lib/watermark";
@@ -188,6 +189,7 @@ export default function WatermarkPage() {
           <iframe src={sample} title="浮水印範例" style={{ width: "100%", height: 560, border: 0 }} />
         </Card>
       )}
+      <ApprovalStampCard />
     </Space>
   );
 }

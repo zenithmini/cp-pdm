@@ -373,7 +373,28 @@ export default function DocumentPage() {
                       render: (_, r) => (
                         <Space size={4} wrap>
                           {r.id === latest.id ? <Tag color="blue">{versionText(r)}・最新</Tag> : versionText(r)}
-                          {r.released_at && <Tag color="green">發行</Tag>}
+                          {r.released_at &&
+                            (r.approval ? (
+                              <Tooltip
+                                title={
+                                  <div data-testid="approval-tooltip">
+                                    {r.approval.review ? `審核單 ${r.approval.review}` : "管理員直接發行"}
+                                    {r.approval.rows.map((a, i) => (
+                                      <div key={i}>
+                                        {a.role}：{a.name}
+                                        {a.proxy ? `（${a.proxy} 代）` : ""} {a.date}
+                                      </div>
+                                    ))}
+                                  </div>
+                                }
+                              >
+                                <Tag color="green" data-testid="approval-tag">
+                                  發行・{r.approval.review ?? "直接發行"}
+                                </Tag>
+                              </Tooltip>
+                            ) : (
+                              <Tag color="green">發行</Tag>
+                            ))}
                           {r.cad && (
                             <Tooltip title={r.cad.error || r.cad.notes.join("；") || undefined}>
                               <Tag color={CAD_STATUS[r.cad.status].color}>{CAD_STATUS[r.cad.status].label}</Tag>
