@@ -197,6 +197,7 @@ def create_document(
     attributes: dict | None = None,
     comment: str = "",
     doc_number: str | None = None,
+    numbering_mode: str = "upload",
 ) -> Document:
     """建立文件。doc_number 有填就沿用（公司現有編碼），沒填就自動編號。
 
@@ -219,6 +220,10 @@ def create_document(
     db.flush()
     # 自動編號：版次綁定時留一個「-」，完整圖號是 DOC-000001-00
     doc.doc_number = base or (f"DOC-{doc.id:06d}-" if doc.revision_in_number else f"DOC-{doc.id:06d}")
+    if base:  # 手動輸入的編號登記到圖號申請（P21）；自動編號不登記
+        from app.services import numbering
+
+        numbering.claim(db, user, doc, numbering_mode)
     file = store_file(db, upload)
     v = _new_version(db, doc, user, file, upload.filename, upload.content_type, comment or "初版", revision=revision)
     audit.log(
