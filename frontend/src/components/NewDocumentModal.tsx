@@ -4,7 +4,9 @@ import { InboxOutlined } from "@ant-design/icons";
 import { App, Form, Input, Modal, Select, Upload } from "antd";
 import type { UploadFile } from "antd";
 import { useState } from "react";
-import { api, DOC_TYPES, type Category, type Doc, type DocType, type Project } from "@/lib/api";
+import Link from "next/link";
+import { api, DOC_TYPES, type Category, type Doc, type DocType, type NumberCheck, type Project } from "@/lib/api";
+import DocNumberInput from "./DocNumberInput";
 import AttributesInput, { attrsToObject } from "./AttributesInput";
 
 interface Props {
@@ -21,9 +23,15 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
   const { message } = App.useApp();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [saving, setSaving] = useState(false);
+  const [numCheck, setNumCheck] = useState<NumberCheck | null>(null);
+  const docType = (Form.useWatch("doc_type", form) ?? defaultType ?? "model_3d") as DocType;
 
   async function submit() {
     const values = await form.validateFields();
+    if (numCheck && !numCheck.ok && values.doc_number) {
+      message.error(numCheck.message);
+      return;
+    }
     const file = files[0]?.originFileObj;
     if (!file) {
       message.warning("請選擇檔案");
@@ -77,9 +85,23 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
         <Form.Item
           name="doc_number"
           label="文件編號"
-          extra="依公司現有編碼規則填寫；圖面與 3D 請填完整圖號，末兩碼是版次（RSH320AB0003 = 03 版）。留空由系統自動編號"
+          extra={
+            <>
+              圖面與 3D 請填完整圖號，末兩碼是版次（RSH320AB0003 = 03 版）。留空由系統自動編號。
+              <Link href="/numbers" target="_blank">
+                申請新圖號
+              </Link>
+            </>
+          }
         >
-          <Input placeholder="例：RSH320AB0000" />
+          <DocNumberInput
+            docType={docType}
+            onCheck={setNumCheck}
+            onPick={(it) => {
+              if (it.title) form.setFieldValue("title", it.title);
+              if (it.project && !form.getFieldValue("project_id")) form.setFieldValue("project_id", it.project.id);
+            }}
+          />
         </Form.Item>
         <Form.Item name="title" label="名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
           <Input />
