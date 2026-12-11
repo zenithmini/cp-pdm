@@ -26,6 +26,7 @@ import CheckinModal from "@/components/CheckinModal";
 import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
+import DocItemCard from "@/components/DocItemCard";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
 import AiSuggestions from "@/components/ai/AiSuggestions";
@@ -280,6 +281,8 @@ export default function DocumentPage() {
           ))}
         </Descriptions>
       </Card>
+
+      <DocItemCard docId={doc.id} editable={canEdit(user)} refresh={`${doc.state}-${latest.id}-${doc.title}`} />
 
       <AiSuggestions
         key={`${latest.id}-${latest.cad?.status ?? ""}`}

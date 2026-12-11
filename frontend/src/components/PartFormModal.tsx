@@ -1,6 +1,6 @@
 "use client";
 
-import { App, Col, Form, Input, InputNumber, Modal, Row, Select } from "antd";
+import { App, AutoComplete, Col, Form, Input, InputNumber, Modal, Row, Select } from "antd";
 import { useEffect, useState } from "react";
 import { api, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
 
@@ -62,7 +62,7 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
 
   return (
     <Modal title={part ? "編輯外購件" : "新增外購件"} open={open} onCancel={onClose} onOk={submit} confirmLoading={saving} width={760} forceRender>
-      <Form form={form} layout="vertical" initialValues={{ currency: "TWD", status: "active" }}>
+      <Form form={form} layout="vertical" initialValues={{ currency: "TWD", status: "active", unit: "PCS" }}>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item name="part_number" label="料號" rules={[{ required: true, message: "請輸入料號" }]}>
@@ -120,7 +120,7 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
         )}
 
         <Row gutter={16}>
-          <Col span={8}>
+          <Col span={6}>
             <Form.Item name="unit_price" label="參考單價">
               <InputNumber min={0} style={{ width: "100%" }} />
             </Form.Item>
@@ -130,13 +130,18 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
               <Select options={["TWD", "USD", "JPY", "CNY", "EUR"].map((c) => ({ value: c, label: c }))} />
             </Form.Item>
           </Col>
-          <Col span={6}>
+          <Col span={4}>
+            <Form.Item name="unit" label="單位" rules={[{ required: true, whitespace: true, message: "請輸入單位" }]}>
+              <AutoComplete options={["PCS", "SET", "KG", "M"].map((u) => ({ value: u }))} maxLength={16} />
+            </Form.Item>
+          </Col>
+          <Col span={4}>
             <Form.Item name="lead_time_days" label="交期（天）">
               <InputNumber min={0} style={{ width: "100%" }} />
             </Form.Item>
           </Col>
           <Col span={6}>
-            <Form.Item name="status" label="狀態">
+            <Form.Item name="status" label="狀態" extra="改成停產會通知 ERP 停用">
               <Select options={Object.entries(PART_STATUS).map(([value, s]) => ({ value, label: s.label }))} />
             </Form.Item>
           </Col>
