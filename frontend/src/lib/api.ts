@@ -297,6 +297,12 @@ export const ACTIONS: Record<string, string> = {
   item_import: "匯入料號",
   item_backfill: "從已發行圖面補建料號",
   erp_resend: "重送 ERP 料號事件",
+  markup_create: "新增審查標註",
+  markup_update: "修改審查標註",
+  markup_delete: "刪除審查標註",
+  markup_reply: "回覆審查標註",
+  markup_export: "匯出審查意見",
+  markup_settings: "修改審查意見設定",
   transmittal_download: "下載發圖檔案包",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
@@ -558,6 +564,8 @@ export interface ReviewBrief {
   closed_at: string | null;
   /** 待辦：我代理簽核的人 */
   acting_for?: UserBrief[];
+  /** 未結案的審查意見（P20） */
+  open_markups?: number;
 }
 export interface ReviewStep {
   id: number;
@@ -603,6 +611,10 @@ export interface Review extends ReviewBrief {
   returnable_steps: { order: number; name: string }[];
   /** 退回修改中：退回的那筆紀錄 */
   returned: ReviewDecision | null;
+  /** 有未結案標註時是否擋住核准 */
+  markup_block: boolean;
+  can_markup: boolean;
+  warnings: string[];
 }
 export interface ECRBrief {
   id: number;
@@ -1433,4 +1445,80 @@ export interface OutboxPage {
   items: OutboxEvent[];
   failed: number;
   push_enabled: boolean;
+}
+
+// ---------------------------------------------------------------- P20：圖面審查意見（紅線標註）
+
+export type MarkupKind = "rect" | "cloud" | "arrow" | "line" | "text" | "pen";
+export type MarkupStatus = "open" | "answered" | "closed" | "rejected";
+export const MARKUP_STATUS: Record<MarkupStatus, { label: string; color: string }> = {
+  open: { label: "待處理", color: "red" },
+  answered: { label: "已修改", color: "gold" },
+  closed: { label: "已結案", color: "green" },
+  rejected: { label: "不採納", color: "default" },
+};
+export const MARKUP_ACTION: Record<string, string> = {
+  comment: "回覆",
+  answered: "標為已修改",
+  closed: "結案",
+  rejected: "不採納",
+  reopened: "重新開啟",
+};
+/** 座標都是頁面比例（0～1）：rect/cloud 用 x,y,w,h；arrow/line 用 x1..y2；text 用 x,y；pen 用 points */
+export interface MarkupGeometry {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  points?: [number, number][];
+}
+export interface MarkupReply {
+  id: number;
+  author: UserBrief;
+  text: string;
+  action: string;
+  created_at: string;
+}
+export interface Markup {
+  id: number;
+  document_id: number;
+  document_number: string;
+  document_title: string;
+  version: { id: number; label: string };
+  review_id: number | null;
+  page: number;
+  kind: MarkupKind;
+  geometry: MarkupGeometry;
+  color: string;
+  comment: string;
+  status: MarkupStatus;
+  author: UserBrief;
+  closed_by: UserBrief | null;
+  closed_at: string | null;
+  created_at: string;
+  replies: MarkupReply[];
+  can_edit: boolean;
+  can_delete: boolean;
+  can_answer: boolean;
+  can_close: boolean;
+  can_reopen: boolean;
+}
+export interface MarkupCounts {
+  open: number;
+  answered: number;
+  closed: number;
+  rejected: number;
+  unresolved: number;
+  total: number;
+}
+export interface PageMeta {
+  count: number;
+  truncated: boolean;
+  pages: { index: number; width: number; height: number }[];
+  source: { name: string; kind: string };
+  version: { id: number; label: string };
 }

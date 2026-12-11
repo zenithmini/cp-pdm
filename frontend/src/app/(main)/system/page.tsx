@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
+import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 
 type Level = "ok" | "warn" | "error";
 interface StatusItem {
@@ -223,6 +224,7 @@ export default function SystemPage() {
         />
       </Card>
       {data.items.some((i) => i.key === "ldap" && !i.message.startsWith("未啟用")) && <LdapTools onSynced={load} />}
+      <MarkupSettingsCard />
     </Space>
   );
 }

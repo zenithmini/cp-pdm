@@ -129,11 +129,12 @@ function ReviewList() {
           },
           {
             title: "狀態",
-            width: 180,
+            width: 240,
             render: (_, r) => (
-              <Space size={4}>
+              <Space size={4} wrap>
                 <Tag color={REVIEW_STATUS[r.status].color}>{REVIEW_STATUS[r.status].label}</Tag>
                 {r.current_step_name && <Tag>{r.current_step_name}</Tag>}
+                {(r.open_markups ?? 0) > 0 && <Tag color="red">意見 {r.open_markups}</Tag>}
               </Space>
             ),
           },
