@@ -353,6 +353,18 @@ export default function TransmittalDetailPage() {
         }
       >
         {t.status === "cancelled" && <Alert type="warning" showIcon message={`已作廢：${t.cancel_reason}`} style={{ marginBottom: 16 }} />}
+        {draft && t.ecn && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={
+              <span>
+                依 <Link href={`/changes/ecn/${t.ecn.id}`}>{t.ecn.number}</Link> 變更後的新版次重發，已帶入最新發行版；確認收件單位與內容後再發出。
+              </span>
+            }
+          />
+        )}
         {draft ? (
           <>
             <TransmittalHeaderForm form={form} editable={canChange} />
@@ -374,6 +386,11 @@ export default function TransmittalDetailPage() {
               {t.issued_on ?? "—"}　{t.issued_by}
             </Descriptions.Item>
             <Descriptions.Item label="主旨">{t.subject || "—"}</Descriptions.Item>
+            {t.ecn && (
+              <Descriptions.Item label="重發來源">
+                <Link href={`/changes/ecn/${t.ecn.id}`}>{t.ecn.number}</Link>
+              </Descriptions.Item>
+            )}
             <Descriptions.Item label="期望回覆日">{t.reply_due ?? "—"}</Descriptions.Item>
             <Descriptions.Item label="檔案包">
               {TRANSMITTAL_FORMATS[t.file_format]}

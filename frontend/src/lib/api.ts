@@ -285,6 +285,7 @@ export const ACTIONS: Record<string, string> = {
   transmittal_create: "建立發圖單",
   transmittal_delete: "刪除發圖單草稿",
   transmittal_issue: "發出發圖單",
+  transmittal_reissue: "依 ECN 重發",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -1282,6 +1283,7 @@ export interface Transmittal extends TransmittalBrief {
   reply_filename: string;
   replied_by: string | null;
   cancel_reason: string;
+  ecn: { id: number; number: string } | null;
   items: TransmittalItem[];
 }
 export interface TransmittalList {
@@ -1610,4 +1612,133 @@ export interface NumberCheck {
   message: string;
   base?: string;
   rule?: string | null;
+}
+
+// ---------------------------------------------------------------- P22：設計變更影響分析
+
+interface ImpactSource {
+  source_id: number;
+  source_number: string;
+  key: string;
+}
+export interface ImpactSuggestion {
+  key: string;
+  id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  released_revision: string | null;
+  kind: "companion" | "parent";
+  suggest: boolean;
+  reason: string;
+  source_ids: number[];
+}
+export interface ImpactParent extends ImpactSource {
+  id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  released_revision: string | null;
+  level: number;
+  path: string[];
+  quantity: number;
+  unit: string;
+  top: boolean;
+  cycle: boolean;
+}
+export interface ImpactTransmittal extends ImpactSource {
+  transmittal_id: number;
+  number: string;
+  recipient_name: string;
+  purpose: TransmittalPurpose;
+  purpose_label: string;
+  status: TransmittalStatus;
+  revision: string;
+  reply_code: string;
+  issued_on: string | null;
+}
+export interface ImpactDeliverable extends ImpactSource {
+  id: number;
+  project_id: number;
+  project: string;
+  milestone: string;
+  title: string;
+  due_date: string | null;
+  waived: boolean;
+}
+export interface ImpactItem extends ImpactSource {
+  id: number;
+  number: string;
+  name: string;
+  status: string;
+  status_label: string;
+  released_revision: string;
+  note: string;
+}
+export interface ImpactPart extends ImpactSource {
+  id: number;
+  part_number: string;
+  name: string;
+  role_label: string;
+}
+export interface ImpactWarning extends ImpactSource {
+  kind: string;
+  label: string;
+  text: string;
+  link: string;
+}
+export interface ImpactResult {
+  generated_at: string;
+  sources: BomDocBrief[];
+  suggestions: ImpactSuggestion[];
+  parents: ImpactParent[];
+  transmittals: ImpactTransmittal[];
+  deliverables: ImpactDeliverable[];
+  items: ImpactItem[];
+  parts: ImpactPart[];
+  warnings: ImpactWarning[];
+  summary: {
+    documents: number;
+    suggestions: number;
+    parents: number;
+    top_assemblies: number;
+    recipients: number;
+    transmittals: number;
+    projects: number;
+    warnings: number;
+  };
+}
+export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "warnings";
+export type ImpactDiff = Record<ImpactCategory, { added: string[]; removed: { key: string }[] }> & { changed: boolean };
+export interface ECRImpact {
+  snapshot: ImpactResult | null;
+  snapshot_at: string | null;
+  live: ImpactResult;
+  diff: ImpactDiff | null;
+}
+export interface ReissueRow {
+  document_id: number;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  old_revision: string;
+  old_number: string;
+  transmittal_id: number;
+  transmittal_number: string;
+  new_revision: string | null;
+  ready: boolean;
+  reissued: boolean;
+}
+export interface ReissueGroup {
+  key: string;
+  recipient_id: number | null;
+  recipient_name: string;
+  purpose: TransmittalPurpose;
+  purpose_label: string;
+  rows: ReissueRow[];
+  reissued: { id: number; number: string; status: TransmittalStatus }[];
+  ready: number;
+  pending: number;
 }

@@ -172,3 +172,15 @@ def on_released(db: Session, doc: Document, user: User) -> None:
                 "所有受影響文件的新版次都已發行。",
                 f"/changes/ecn/{ecn.id}",
             )
+            from app.services import impact
+
+            groups = [g for g in impact.reissue_groups(db, ecn) if g["ready"]]
+            if groups:
+                notify(
+                    db,
+                    [ecn.created_by],
+                    f"{ecn.number} 待重發：{len(groups)} 個收件單位拿到舊版",
+                    "以下收件單位先前收到的是舊版次，可在 ECN 頁「待重發」開發圖單草稿：\n"
+                    + "\n".join(f"- {g['recipient_name']}（{len(g['rows'])} 份）" for g in groups),
+                    f"/changes/ecn/{ecn.id}",
+                )

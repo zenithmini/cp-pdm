@@ -10,6 +10,7 @@ import {
   StopOutlined,
   EditOutlined,
   EyeOutlined,
+  FileAddOutlined,
   LockOutlined,
   RollbackOutlined,
   SendOutlined,
@@ -47,6 +48,7 @@ import {
   type AuditEntry,
   type Category,
   type Doc,
+  type ImpactResult,
   type Project,
   type Version,
 } from "@/lib/api";
@@ -54,6 +56,7 @@ import { canEdit, useCurrentUser } from "@/lib/session";
 import { useWatermark } from "@/lib/watermark";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
+import ImpactPanel from "@/components/ImpactPanel";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -339,6 +342,11 @@ export default function DocumentPage() {
                 ]
               : []),
             {
+              key: "impact",
+              label: "變更影響",
+              children: tab === "impact" ? <DocImpact docId={doc.id} canRaise={canEdit(user)} /> : null,
+            },
+            {
               key: "versions",
               label: `版本歷史（${versions.length}）`,
               children: (
@@ -527,6 +535,25 @@ export default function DocumentPage() {
           }}
         />
       )}
+    </Space>
+  );
+}
+
+/** 文件頁「變更影響」：改這份文件會影響哪些組立、發圖、交付項目與進行中的工作。 */
+function DocImpact({ docId, canRaise }: { docId: number; canRaise: boolean }) {
+  const [impact, setImpact] = useState<ImpactResult | null>(null);
+  useEffect(() => {
+    api<ImpactResult>(`/api/documents/${docId}/impact`).then(setImpact);
+  }, [docId]);
+  if (!impact) return <Spin />;
+  return (
+    <Space direction="vertical" style={{ width: "100%" }}>
+      {canRaise && (
+        <Link href={`/changes?new=ecr&doc=${docId}`}>
+          <Button icon={<FileAddOutlined />}>對這份文件提出 ECR</Button>
+        </Link>
+      )}
+      <ImpactPanel live={impact} exportHref={() => `/api/documents/${docId}/impact.xlsx`} />
     </Space>
   );
 }

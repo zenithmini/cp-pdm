@@ -6,7 +6,9 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN } from "@/lib/api";
+import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN, type ImpactResult } from "@/lib/api";
+import ImpactPanel from "@/components/ImpactPanel";
+import ReissueCard from "@/components/ReissueCard";
 import { canEdit, useCurrentUser } from "@/lib/session";
 import EcnSummary from "@/components/ai/EcnSummary";
 
@@ -20,7 +22,12 @@ export default function ECNPage() {
   const [n, setN] = useState<ECN | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => setN(await api<ECN>(`/api/changes/ecn/${id}`)), [id]);
+  const [impact, setImpact] = useState<ImpactResult | null>(null);
+  const load = useCallback(async () => {
+    const [a, b] = await Promise.all([api<ECN>(`/api/changes/ecn/${id}`), api<ImpactResult>(`/api/changes/ecn/${id}/impact`)]);
+    setN(a);
+    setImpact(b);
+  }, [id]);
   useEffect(() => {
     load().catch((e) => message.error(e.message));
   }, [load, message]);
@@ -28,7 +35,8 @@ export default function ECNPage() {
   async function execute() {
     setBusy(true);
     try {
-      setN(await api<ECN>(`/api/changes/ecn/${id}/execute`, { method: "POST" }));
+      await api<ECN>(`/api/changes/ecn/${id}/execute`, { method: "POST" });
+      await load();
       message.success("已執行：受影響文件都已開新版次");
     } catch (e) {
       message.error((e as Error).message);
@@ -131,6 +139,14 @@ export default function ECNPage() {
           ]}
         />
       </Card>
+      {(n.executed_at || n.status === "closed") && (
+        <ReissueCard ecnId={n.id} canCreate={canEdit(user)} refreshKey={`${n.status}-${done}`} />
+      )}
+      {impact && (
+        <Card title="變更影響" data-testid="ecn-impact">
+          <ImpactPanel live={impact} exportHref={() => `/api/changes/ecn/${id}/impact.xlsx`} />
+        </Card>
+      )}
       <EcnSummary ecnId={n.id} editable={canEdit(user) && n.status === "open"} onSaved={() => load()} />
       {n.reviews.length > 0 && (
         <Card title="相關審核單">

@@ -16,6 +16,7 @@ import {
   type ECNBrief,
   type ECR,
   type ECRBrief,
+  type DocRef,
   type Project,
 } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -34,7 +35,23 @@ function Changes() {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState<"ecr" | "ecn" | null>(null);
   const [saving, setSaving] = useState(false);
+  const [initialDocs, setInitialDocs] = useState<DocRef[]>([]);
   const [form] = Form.useForm();
+
+  // 從文件頁「提出 ECR」進來：?new=ecr&doc=ID 帶入受影響文件
+  const newKind = params.get("new");
+  const newDoc = params.get("doc");
+  useEffect(() => {
+    if (newKind !== "ecr" && newKind !== "ecn") return;
+    (async () => {
+      if (newDoc) {
+        const d = await api<DocRef>(`/api/documents/${newDoc}`);
+        setInitialDocs([d]);
+        form.setFieldsValue({ document_ids: [d.id] });
+      }
+      setCreating(newKind);
+    })().catch((e) => message.error(e.message));
+  }, [newKind, newDoc, form, message]);
 
   const load = useCallback(async () => {
     const sp = q ? `?q=${encodeURIComponent(q)}` : "";
@@ -180,7 +197,7 @@ function Changes() {
             label="受影響的文件"
             rules={creating === "ecn" ? [{ required: true, message: "請選擇文件" }] : []}
           >
-            <DocPicker />
+            <DocPicker key={initialDocs.map((d) => d.id).join(",")} initial={initialDocs} />
           </Form.Item>
         </Form>
       </Modal>

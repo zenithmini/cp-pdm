@@ -328,6 +328,9 @@ def submit_ecr(db: Session, ecr: ChangeRequest, user: User, comment: str = "") -
     )
     skipped = _start(db, req, template, user)
     ecr.status = ECRStatus.in_review
+    from app.services import impact
+
+    impact.freeze(db, ecr)
     audit.log(
         db, user, "submit", "review", req.id, number=req.number, ecr=ecr.number,
         skipped_steps=skipped or None,
@@ -514,6 +517,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         if not req.ecr.documents:
             raise VersioningError(422, "ECR 至少要選一份受影響的文件")
         req.ecr.status = ECRStatus.in_review
+        from app.services import impact
+
+        impact.freeze(db, req.ecr)
         audit.log(db, user, "submit", "ecr", req.ecr.id, review=req.number)
     step = next(s for s in req.steps if s.order == req.current_step)
     req.status = ReviewStatus.in_progress

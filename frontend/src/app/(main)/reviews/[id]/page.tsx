@@ -31,6 +31,8 @@ import { useCurrentUser } from "@/lib/session";
 import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, type Review, type Version } from "@/lib/api";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
+import ImpactPanel from "@/components/ImpactPanel";
+import type { ECRImpact } from "@/lib/api";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -294,6 +296,8 @@ export default function ReviewPage() {
         />
       </Card>
 
+      {r.ecr && <EcrImpactCard ecrId={r.ecr.id} />}
+
       {r.kind === "release" && (
         <Card title={`送審文件（${r.items.length}）`}>
           <Table
@@ -484,5 +488,25 @@ export default function ReviewPage() {
         </Form>
       </Modal>
     </Space>
+  );
+}
+
+/** ECR 審核單：送審時凍結的變更影響清單，可切換看目前的結果。 */
+function EcrImpactCard({ ecrId }: { ecrId: number }) {
+  const [impact, setImpact] = useState<ECRImpact | null>(null);
+  useEffect(() => {
+    api<ECRImpact>(`/api/changes/ecr/${ecrId}/impact`).then(setImpact);
+  }, [ecrId]);
+  if (!impact) return null;
+  return (
+    <Card title="變更影響" data-testid="review-impact">
+      <ImpactPanel
+        live={impact.live}
+        frozen={impact.snapshot}
+        frozenAt={impact.snapshot_at}
+        diff={impact.diff}
+        exportHref={(frozen) => `/api/changes/ecr/${ecrId}/impact.xlsx${frozen ? "?frozen=true" : ""}`}
+      />
+    </Card>
   );
 }
