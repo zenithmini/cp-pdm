@@ -28,6 +28,7 @@ import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import DocItemCard from "@/components/DocItemCard";
+import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
 import AiSuggestions from "@/components/ai/AiSuggestions";
@@ -144,6 +145,11 @@ export default function DocumentPage() {
                   現場回報 {doc.open_field_reports} 件未結
                 </Tag>
               </Link>
+            )}
+            {!!doc.paper_recall_count && (
+              <Tag color="orange" style={{ cursor: "pointer" }} onClick={() => setTab("paper")} data-testid="doc-paper-recall">
+                {doc.paper_recall_count} 份舊版紙本待回收
+              </Tag>
             )}
           </Space>
         }
@@ -533,6 +539,11 @@ export default function DocumentPage() {
               key: "transmittals",
               label: "發圖紀錄",
               children: tab === "transmittals" ? <DocTransmittals docId={doc.id} /> : null,
+            },
+            {
+              key: "paper",
+              label: "紙本",
+              children: tab === "paper" ? <DocPaperCopies doc={doc} editable={canEdit(user)} onChanged={load} /> : null,
             },
             {
               key: "history",

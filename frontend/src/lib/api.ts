@@ -193,6 +193,8 @@ export interface Doc {
   open_field_reports?: number;
   /** 定期複審（P27，只有規範、表單、型錄） */
   periodic_review?: PeriodicReviewInfo | null;
+  /** 待回收的舊版紙本（P31，只有單筆查詢） */
+  paper_recall_count?: number;
 }
 export interface AuditEntry {
   id: number;
@@ -358,6 +360,16 @@ export const ACTIONS: Record<string, string> = {
   submittal_portal_view: "廠商開啟送審連結",
   submittal_portal_submit: "廠商送審上傳",
   submittal_portal_download: "廠商下載送審檔案",
+  paper_create: "登記紙本圖",
+  paper_update: "修改紙本登記",
+  paper_cancel: "作廢紙本登記",
+  paper_mark: "登記紙本回收結果",
+  paper_recall: "舊版紙本改為待回收",
+  paper_from_transmittal: "發圖單自動登記紙本",
+  paper_lend: "借出紙本正本",
+  paper_return: "歸還紙本正本",
+  paper_extend: "延長紙本借期",
+  paper_settings: "修改紙本圖設定",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
   recipient_update: "修改收件單位",
@@ -1077,7 +1089,12 @@ export interface Dashboard {
     /** 待我審查的廠商送審（P30） */
     submittals?: number;
     submittals_overdue?: number;
+    /** 我要追回收的舊版紙本、我借的正本（P31） */
+    paper_recall?: number;
+    paper_loans?: number;
   };
+  paper_recall?: PaperCopyBrief[];
+  paper_loans?: (PaperCopyBrief & { role: "borrower" | "lender" })[];
   field_reports?: FieldReport[];
   periodic_review?: PeriodicReviewDoc[];
   submittals?: (SubmittalBrief & { role: "reviewer" | "co_reviewer" | "creator" })[];
@@ -1385,6 +1402,8 @@ export interface Transmittal extends TransmittalBrief {
   ecn: { id: number; number: string } | null;
   items: TransmittalItem[];
   portal: TransmittalPortal;
+  /** 發出時自動登記的紙本（P31） */
+  paper_copies?: { count: number; copies: number };
 }
 /** 廠商入口（P29）：發圖單的專屬連結狀態（內部看）。 */
 export interface TransmittalPortal {
@@ -2256,4 +2275,72 @@ export interface VendorSubmittalView {
   codes: Record<string, string>;
   max_files: number;
   max_file_mb: number;
+}
+
+// ---------------------------------------------------------------- P31：紙本圖發放、回收與借閱
+export type PaperStatus = "active" | "recall" | "returned" | "destroyed" | "lost" | "cancelled";
+export const PAPER_STATUS: Record<PaperStatus, { label: string; color: string }> = {
+  active: { label: "使用中", color: "blue" },
+  recall: { label: "待回收", color: "orange" },
+  returned: { label: "已回收", color: "green" },
+  destroyed: { label: "已銷毀", color: "green" },
+  lost: { label: "遺失", color: "red" },
+  cancelled: { label: "作廢", color: "default" },
+};
+export const PAPER_REASON: Record<string, string> = { superseded: "已有新版", obsolete: "文件作廢", transmittal_cancelled: "發圖單作廢" };
+export const PAPER_KIND: Record<string, string> = { issued: "發出", master: "資料室正本" };
+export interface PaperLoanInfo {
+  id: number;
+  borrower: string;
+  borrower_user_id: number | null;
+  borrowed_at: string;
+  due_on: string;
+  returned_at: string | null;
+  received_by: string | null;
+  note: string;
+  overdue: boolean;
+}
+export interface PaperCopyBrief {
+  id: number;
+  number: string;
+  document: { id: number; number: string; title: string; doc_type: string; state: DocState };
+  revision: string;
+  latest_revision: string;
+  copies: number;
+  holder_name: string;
+  holder_user: { id: number; name: string } | null;
+  recipient_id: number | null;
+  location: string;
+  kind: "issued" | "master";
+  transmittal: { id: number; number: string } | null;
+  status: PaperStatus;
+  recall_reason: string;
+  recalled_at: string | null;
+  recall_due: string | null;
+  returned_at: string | null;
+  returned_by: string | null;
+  return_note: string;
+  note: string;
+  responsible: { id: number; name: string } | null;
+  created_by: string;
+  created_at: string;
+  loan: PaperLoanInfo | null;
+  overdue: "" | "recall" | "loan";
+}
+export interface PaperCopy extends PaperCopyBrief {
+  loans: PaperLoanInfo[];
+}
+export interface PaperCopyList {
+  items: PaperCopyBrief[];
+  total: number;
+  counts: { recall: number; recall_overdue: number; active: number; master: number; lent: number; loan_overdue: number; closed: number; all: number };
+  enabled: boolean;
+  loan_days: number;
+}
+export interface PaperSettings {
+  enabled: boolean;
+  from_transmittals: boolean;
+  recall_days: number;
+  loan_days: number;
+  include_reference: boolean;
 }

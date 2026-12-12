@@ -68,6 +68,10 @@ export default function HomePage() {
     ...(c.submittals
       ? [{ key: "submittals", title: "待我審查的廠商送審", value: c.submittals, href: "/submittals?mine=1" }]
       : []),
+    ...(c.paper_recall
+      ? [{ key: "paper_recall", title: "待回收的舊版紙本", value: c.paper_recall, href: "/paper-copies?tab=recall" }]
+      : []),
+    ...(c.paper_loans ? [{ key: "paper_loans", title: "借閱中的紙本正本", value: c.paper_loans, href: "/paper-copies?tab=master" }] : []),
     ...(c.periodic_review
       ? [{ key: "periodic_review", title: "待複審的規範型錄", value: c.periodic_review, href: "/periodic-review?mine=1" }]
       : []),
@@ -293,6 +297,38 @@ export default function HomePage() {
                       <Typography.Text type="secondary">
                         {s.vendor_name}・第 {s.round_count} 次{s.review_due ? `・審查期限 ${s.review_due}` : ""}
                         {s.role === "co_reviewer" ? "・會簽" : ""}
+                      </Typography.Text>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {!!(c.paper_recall || c.paper_loans) && (
+          <Col xs={24}>
+            <ListCard title="紙本圖：待回收與借閱" count={(c.paper_recall ?? 0) + (c.paper_loans ?? 0)} more="/paper-copies">
+              <List
+                size="small"
+                data-testid="my-paper"
+                dataSource={[...(data.paper_loans ?? []).map((p) => ({ ...p, row: "loan" as const })), ...(data.paper_recall ?? []).map((p) => ({ ...p, row: "recall" as const }))]}
+                renderItem={(p) => (
+                  <List.Item
+                    extra={
+                      p.row === "loan" ? (
+                        <Tag color={p.loan?.overdue ? "red" : "cyan"}>{p.loan?.overdue ? "借閱逾期" : p.role === "borrower" ? "我借的" : "借出中"}</Tag>
+                      ) : (
+                        <Tag color={p.overdue === "recall" ? "red" : "orange"}>{p.overdue === "recall" ? "回收逾期" : "待回收"}</Tag>
+                      )
+                    }
+                  >
+                    <Space wrap>
+                      <Link href={`/documents/${p.document.id}?tab=paper`}>{p.document.number}</Link>
+                      <span>{p.document.title}</span>
+                      <Typography.Text type="secondary">
+                        {p.row === "loan"
+                          ? `${p.loan?.borrower} 借・${p.loan?.due_on} 還`
+                          : `${p.holder_name} ${p.copies} 份・期限 ${p.recall_due}${p.latest_revision ? `・最新 ${p.latest_revision} 版` : ""}`}
                       </Typography.Text>
                     </Space>
                   </List.Item>

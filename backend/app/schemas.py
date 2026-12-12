@@ -227,6 +227,7 @@ class DocumentOut(BaseModel):
     content_hit: dict | None = None  # 搜尋檔案內容時：{page, snippet}
     open_field_reports: int = 0  # 未結的現場回報（P26，只在單筆查詢時計算）
     periodic_review: dict | None = None  # 定期複審狀態（P27，只有規範、表單、型錄）
+    paper_recall_count: int = 0  # 待回收的舊版紙本（P31，只在單筆查詢時計算）
 
     @classmethod
     def build(cls, d, with_parts: bool = False, review=None) -> "DocumentOut":

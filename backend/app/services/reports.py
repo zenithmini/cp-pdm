@@ -151,13 +151,14 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
         .limit(limit)
     ).all()
     unread = len(db.scalars(select(Notification.id).where(Notification.user_id == user.id, Notification.read_at.is_(None))).all())
-    from app.services import deliverables, field_reports, numbering, periodic_review, submittals, transmittals
+    from app.services import deliverables, field_reports, numbering, paper_copies, periodic_review, submittals, transmittals
 
     n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
     n_trans, n_trans_overdue, my_trans = transmittals.for_user(db, user, limit)
     n_fr, my_fr = field_reports.for_user(db, user, limit)
     n_pr, my_pr = periodic_review.for_user(db, user, limit)
     n_sb, n_sb_overdue, my_sb = submittals.for_user(db, user, limit)
+    n_pc, n_loans, my_pc, my_loans = paper_copies.for_user(db, user, limit)
     t = workflow.today()
     dels = db.scalars(
         select(Delegation)
@@ -181,7 +182,11 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "periodic_review": n_pr,
             "submittals": n_sb,
             "submittals_overdue": n_sb_overdue,
+            "paper_recall": n_pc,
+            "paper_loans": n_loans,
         },
+        "paper_recall": my_pc,
+        "paper_loans": my_loans,
         "field_reports": my_fr,
         "periodic_review": my_pr,
         "submittals": my_sb,
