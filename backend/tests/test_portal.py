@@ -50,7 +50,7 @@ def test_issue_creates_link_and_emails(client, admin, make_user, mail):
     assert 89 <= (exp - datetime.now(timezone.utc)).days <= 90
 
     # 收件單位沒有 Email：仍產生連結，不寄信；手動寄送回 422
-    other = recipient(client, eng, "乙顧問")
+    other = recipient(client, eng, "乙精密")
     t2, _ = issued(client, admin, eng, rcp=other, number="RSH320AC0000")
     assert t2["portal"]["state"] == "active" and t2["portal"]["sent_at"] is None and len(mail) == 1
     r = client.post(f"/api/transmittals/{t2['id']}/portal", headers=eng, json={"action": "send"})
@@ -74,7 +74,7 @@ def test_public_view_and_downloads(client, admin, make_user):
     release(client, admin, pdf_doc)
     cad = upload(client, eng, "RSH320AC0000", "蓋板", filename="蓋板.dwg", data=b"AC1032 fake dwg")
     release(client, admin, cad)
-    t = create(client, eng, recipient_id=rcp["id"], purpose="for_construction", subject="施工圖", file_format="both", note="請轉知工地")
+    t = create(client, eng, recipient_id=rcp["id"], purpose="for_construction", subject="製造圖", file_format="both", note="請轉知組裝線")
     add(client, eng, t, pdf_doc, copies=2)
     add(client, eng, t, cad)
     t = client.post(f"/api/transmittals/{t['id']}/issue", headers=eng).json()
@@ -85,7 +85,7 @@ def test_public_view_and_downloads(client, admin, make_user):
     v = client.get(f"/api/portal/{token}")
     assert v.status_code == 200, v.text
     body = v.json()
-    assert body["company"] == "甲設計" and body["number"] == t["number"] and body["note"] == "請轉知工地"
+    assert body["company"] == "甲設計" and body["number"] == t["number"] and body["note"] == "請轉知組裝線"
     assert body["can_reply"] is False and body["acknowledged_at"] is None
     assert "created_by" not in body and "portal" not in body
     pdf_item, cad_item = body["items"]
@@ -98,7 +98,7 @@ def test_public_view_and_downloads(client, admin, make_user):
 
     # 單檔：PDF 有發圖浮水印、CAD 給原檔
     r = client.get(f"/api/portal/{token}/items/{pdf_item['id']}/files/0")
-    assert r.status_code == 200 and "施工用" in pdf_text(r.content) and "發給 甲營造" in pdf_text(r.content)
+    assert r.status_code == 200 and "製造用" in pdf_text(r.content) and "發給 甲機械" in pdf_text(r.content)
     r = client.get(f"/api/portal/{token}/items/{cad_item['id']}/files/0")
     assert r.status_code == 200 and r.content == b"AC1032 fake dwg"
     assert client.get(f"/api/portal/{token}/items/{cad_item['id']}/files/5").status_code == 404

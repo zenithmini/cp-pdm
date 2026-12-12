@@ -1336,7 +1336,7 @@ export type TransmittalStatus = "draft" | "issued" | "replied" | "cancelled";
 export type ReplyCode = "A" | "B" | "C" | "D";
 export const TRANSMITTAL_PURPOSE: Record<TransmittalPurpose, string> = {
   for_approval: "送審核可",
-  for_construction: "施工／製造",
+  for_construction: "製造／加工",
   for_reference: "參考",
   for_quotation: "報價",
 };
@@ -2069,7 +2069,7 @@ export type FieldReportStatus = "open" | "acknowledged" | "resolved" | "converte
 export const FIELD_REPORT_CATEGORIES: { value: string; label: string }[] = [
   { value: "dimension", label: "尺寸問題" },
   { value: "conflict", label: "干涉衝突" },
-  { value: "unbuildable", label: "無法施工或加工" },
+  { value: "unbuildable", label: "無法加工或組裝" },
   { value: "unclear", label: "圖面不清楚" },
   { value: "other", label: "其他" },
 ];

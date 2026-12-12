@@ -1,4 +1,4 @@
-"""發圖單（P17）：登記發給客戶、顧問、製造廠的文件與版次。
+"""發圖單（P17）：登記發給客戶、製造廠、協力廠的文件與版次。
 
 - 草稿可以增刪文件；發出後版次鎖定，產生封面 PDF 與檔案包（PDF 依設定蓋發圖浮水印）
 - 登記對方回覆代碼與意見（可附檔）；代碼 C（退回修改）通知發出人
@@ -38,11 +38,11 @@ log = logging.getLogger("pdm.transmittals")
 
 PURPOSE_LABEL = {
     "for_approval": "送審核可",
-    "for_construction": "施工／製造",
+    "for_construction": "製造／加工",
     "for_reference": "參考",
     "for_quotation": "報價",
 }
-STAMP_LABEL = {"for_approval": "送審用", "for_construction": "施工用", "for_reference": "參考用", "for_quotation": "報價用"}
+STAMP_LABEL = {"for_approval": "送審用", "for_construction": "製造用", "for_reference": "參考用", "for_quotation": "報價用"}
 STATUS_LABEL = {"draft": "草稿", "issued": "已發出", "replied": "已回覆", "cancelled": "作廢"}
 REPLY_CODES = {"A": "核可", "B": "依意見修改後核可", "C": "退回修改", "D": "僅供參考／不需回覆"}
 FORMATS = {"pdf": "PDF", "original": "原檔", "both": "PDF＋原檔"}
@@ -361,7 +361,7 @@ def create(db: Session, user: User, data: dict) -> Transmittal:
 def update(db: Session, t: Transmittal, user: User, data: dict) -> None:
     _ensure_draft(t)
     apply(db, t, data)
-    # 改成施工／送審用途時，已加入的未發行版本要先移除
+    # 改成製造／送審用途時，已加入的未發行版本要先移除
     if t.purpose not in UNRELEASED_OK:
         bad = [number_with_revision(i.document, i.version.revision) for i in t.items if i.version.released_at is None]
         if bad:
@@ -385,7 +385,7 @@ def _pick_version(db: Session, t: Transmittal, doc: Document, version_id: int | 
             409, f"{number_with_revision(doc, v.revision)} 尚未發行；{PURPOSE_LABEL[t.purpose.value]}用途只能發已發行的版本（參考、報價用途可以發未發行版）"
         )
     if t.purpose == TransmittalPurpose.for_construction and v.id != (doc.latest_released_version.id if doc.latest_released_version else None):
-        raise TransmittalError(409, f"施工／製造用途只能發最新發行版（{doc.full_number} 最新是 {doc.latest_released_version.revision} 版）")
+        raise TransmittalError(409, f"製造／加工用途只能發最新發行版（{doc.full_number} 最新是 {doc.latest_released_version.revision} 版）")
     return v
 
 
@@ -460,7 +460,7 @@ def issue(db: Session, t: Transmittal, user: User) -> None:
         raise TransmittalError(422, "發圖單裡沒有文件")
     for i in t.items:
         db.refresh(i.document)
-        _pick_version(db, t, i.document, i.version_id)  # 再檢查一次：作廢、施工用途須為最新發行版
+        _pick_version(db, t, i.document, i.version_id)  # 再檢查一次：作廢、製造用途須為最新發行版
     _snapshot_recipient(t)
     t.status = TransmittalStatus.issued
     t.issued_at = utcnow()

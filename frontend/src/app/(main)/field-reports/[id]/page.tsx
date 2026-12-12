@@ -114,7 +114,7 @@ export default function FieldReportPage() {
             showIcon
             style={{ marginBottom: 12 }}
             message={`回報的是舊版 ${r.version.revision}，最新發行版是 ${r.latest_revision}`}
-            description="現場可能拿著舊圖施工；請先確認新版是否已修正，並提醒現場改用新版。"
+            description="現場可能拿著舊圖加工或組裝；請先確認新版是否已修正，並提醒現場改用新版。"
           />
         )}
         {r.ecr && (

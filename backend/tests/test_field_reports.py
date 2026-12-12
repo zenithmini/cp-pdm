@@ -179,7 +179,7 @@ def test_old_version_and_actions(client, admin, make_user):
     d = client.post(f"/api/field-reports/{rid}/acknowledge", headers=eng).json()
     assert d["status"] == "acknowledged" and d["assignee"]["username"] == "eng"
     client.post(f"/api/field-reports/{rid}/reply", headers=eng, json={"body": "內部：查 BOM", "public": False})
-    d = client.post(f"/api/field-reports/{rid}/reply", headers=qa, json={"body": "已確認，請依 01 版施工", "public": True}).json()
+    d = client.post(f"/api/field-reports/{rid}/reply", headers=qa, json={"body": "已確認，請依 01 版加工", "public": True}).json()
     assert [x["public"] for x in d["replies"]] == [False, True]
     assert client.post(f"/api/field-reports/{rid}/resolve", headers=eng, json={"resolution": " "}).status_code == 422
     d = client.post(f"/api/field-reports/{rid}/resolve", headers=eng, json={"resolution": "舊版問題，01 版已修正"}).json()
@@ -193,7 +193,7 @@ def test_old_version_and_actions(client, admin, make_user):
         tt = s.get(FieldReport, rid).track_token
     client.cookies.clear()
     t = client.get(f"/api/field-reports/track/{tt}").json()
-    assert [x["body"] for x in t["replies"]] == ["已確認，請依 01 版施工"] and t["resolution"] == "舊版問題，01 版已修正"
+    assert [x["body"] for x in t["replies"]] == ["已確認，請依 01 版加工"] and t["resolution"] == "舊版問題，01 版已修正"
 
     d = client.post(f"/api/field-reports/{rid}/reopen", headers=qa).json()
     assert d["status"] == "acknowledged" and d["resolved_at"] is None

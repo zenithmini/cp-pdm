@@ -942,7 +942,7 @@ class Deliverable(Base):
 
 
 class Recipient(Base):
-    """發圖收件單位通訊錄（P17）：客戶、顧問、製造廠等。"""
+    """發圖收件單位通訊錄（P17）：客戶、製造廠、協力廠等。"""
 
     __tablename__ = "recipients"
 
@@ -958,7 +958,7 @@ class Recipient(Base):
 
 class TransmittalPurpose(str, enum.Enum):
     for_approval = "for_approval"  # 送審核可
-    for_construction = "for_construction"  # 施工／製造
+    for_construction = "for_construction"  # 製造／加工
     for_reference = "for_reference"  # 參考
     for_quotation = "for_quotation"  # 報價
 
