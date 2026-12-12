@@ -1,7 +1,7 @@
 // 後端 API 用戶端。所有 /api/* 請求由 Next.js 的 route handler 轉發到後端。
 
 export type Role = "admin" | "engineer" | "viewer";
-export type DocType = "model_3d" | "drawing_2d" | "standard" | "form" | "catalog" | "other";
+export type DocType = "model_3d" | "drawing_2d" | "standard" | "form" | "catalog" | "calculation" | "other";
 export type DocState = "in_work" | "in_review" | "released" | "obsolete";
 
 export interface UserBrief {
@@ -212,6 +212,7 @@ export const DOC_TYPES: Record<DocType, string> = {
   standard: "設計規範",
   form: "文書表單",
   catalog: "外購件型錄",
+  calculation: "計算書",
   other: "其他",
 };
 
@@ -381,6 +382,11 @@ export const ACTIONS: Record<string, string> = {
   lesson_archive: "封存設計經驗",
   lesson_restore: "恢復設計經驗",
   lesson_settings: "修改設計經驗設定",
+  calc_sheet_save: "修改計算資料",
+  calc_link_add: "新增計算書關聯",
+  calc_link_remove: "刪除計算書關聯",
+  calc_confirm: "確認計算書仍適用",
+  calc_settings: "修改計算書設定",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -2547,4 +2553,107 @@ export interface BomRollup {
   missing_weight: RollupMissing[];
   missing_cost: RollupMissing[];
   foreign: { currency: string; amount: number }[];
+}
+
+// ---------------------------------------------------------------- P34 設計計算書
+
+export type CalcKind = "strength" | "bearing" | "motor" | "bolt" | "spring" | "other";
+export const CALC_KINDS: Record<CalcKind, string> = {
+  strength: "強度",
+  bearing: "軸承壽命",
+  motor: "馬達選型",
+  bolt: "螺栓",
+  spring: "彈簧",
+  other: "其他",
+};
+export type CalcCriterion = "" | ">=" | "<=";
+
+export interface CalcResult {
+  name: string;
+  value: number | null;
+  unit: string;
+  criterion: CalcCriterion;
+  limit: number | null;
+  ok?: boolean | null;
+}
+
+export interface CalcSheet {
+  document_id: number;
+  kind: CalcKind;
+  kind_label: string;
+  summary: string;
+  results: CalcResult[];
+  ng_count: number;
+  min_safety: number | null;
+  updated_by: string | null;
+  updated_at: string | null;
+  exists: boolean;
+}
+
+export type CalcStatus = "valid" | "pending" | "unreleased";
+export const CALC_STATUS: Record<CalcStatus, { label: string; color: string }> = {
+  valid: { label: "有效", color: "green" },
+  pending: { label: "待確認", color: "orange" },
+  unreleased: { label: "計算書未發行", color: "default" },
+};
+
+export interface CalcDocBrief {
+  id: number;
+  full_number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  revision: string;
+}
+
+export interface CalcLink {
+  id: number;
+  calc: CalcDocBrief;
+  target: CalcDocBrief;
+  note: string;
+  checked_revision: string | null;
+  checked_calc_revision: string | null;
+  checked_by: string | null;
+  checked_at: string | null;
+  created_by: string | null;
+  status: CalcStatus;
+  status_label: string;
+  sheet?: CalcSheet;
+}
+
+export type CalcOnSubmit = "off" | "warn" | "block";
+export interface CalcSettings {
+  enabled: boolean;
+  on_submit: CalcOnSubmit;
+  notify_on_release: boolean;
+}
+
+export interface CalcRow extends CalcDocBrief {
+  kind: CalcKind;
+  kind_label: string;
+  summary: string;
+  ng_count: number;
+  min_safety: number | null;
+  results: CalcResult[];
+  released_revision: string | null;
+  link_count: number;
+  pending_count: number;
+  targets: string[];
+  owner: string | null;
+}
+
+export interface CalcPrecheck {
+  enabled: boolean;
+  on_submit: CalcOnSubmit;
+  blocked: boolean;
+  pending: {
+    link_id: number;
+    document_id: number;
+    full_number: string;
+    calc: CalcDocBrief;
+    status: CalcStatus;
+    status_label: string;
+    checked_revision: string | null;
+  }[];
+  ng: { document_id: number; full_number: string; title: string; items: string[] }[];
 }

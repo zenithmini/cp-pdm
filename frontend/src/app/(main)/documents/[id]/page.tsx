@@ -17,7 +17,7 @@ import {
   UnlockOutlined,
   ScanOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Badge, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -28,6 +28,8 @@ import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import DocItemCard from "@/components/DocItemCard";
+import CalcSheetPanel from "@/components/CalcSheetPanel";
+import DocCalcs from "@/components/DocCalcs";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -77,6 +79,13 @@ export default function DocumentPage() {
   const [previewId, setPreviewId] = useState<number | null>(search.get("version") ? Number(search.get("version")) : null);
   const page = search.get("page") ? Number(search.get("page")) : undefined;
   const [tab, setTab] = useState(search.get("tab") ?? "preview");
+  const [calcPending, setCalcPending] = useState(0);
+  const loadCalcPending = useCallback(() => {
+    api<{ pending: number; items: { status: string }[] }>(`/api/documents/${id}/calcs`)
+      .then((r) => setCalcPending(r.items.filter((x) => x.status === "pending").length))
+      .catch(() => setCalcPending(0));
+  }, [id]);
+  useEffect(loadCalcPending, [loadCalcPending]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -93,7 +102,8 @@ export default function DocumentPage() {
     setDoc(d);
     setVersions(vs);
     setHistory(h);
-  }, [id]);
+    loadCalcPending();
+  }, [id, loadCalcPending]);
 
   useEffect(() => {
     load().catch((e) => message.error(e.message));
@@ -361,6 +371,25 @@ export default function DocumentPage() {
                 </>
               ),
             },
+            doc.doc_type === "calculation"
+              ? {
+                  key: "calc",
+                  label: "計算資料",
+                  children:
+                    tab === "calc" ? (
+                      <CalcSheetPanel doc={doc} editable={editable && !lockedByOther} canLink={canEdit(user)} />
+                    ) : null,
+                }
+              : {
+                  key: "calc",
+                  label: (
+                    <Badge count={calcPending} size="small" offset={[8, -2]}>
+                      計算書
+                    </Badge>
+                  ),
+                  children:
+                    tab === "calc" ? <DocCalcs docId={doc.id} editable={canEdit(user)} onChanged={loadCalcPending} /> : null,
+                },
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
               ? [
                   {

@@ -4,6 +4,7 @@ import {
   SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
+  CalculatorOutlined,
   ExperimentOutlined,
   BarcodeOutlined,
   AuditOutlined,
@@ -133,6 +134,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "submittals",
     "paper-copies",
     "lessons",
+    "calcs",
     "delegations",
     "groups",
     "workflows",
@@ -183,6 +185,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "lessons",
           icon: <BulbOutlined />,
           label: <Link href="/lessons">設計經驗</Link>,
+        },
+        {
+          key: "calcs",
+          icon: <CalculatorOutlined />,
+          label: <Link href="/calcs">計算書</Link>,
         },
         {
           key: "forms",
