@@ -7,6 +7,7 @@ import {
   FilePdfOutlined,
   FileTextOutlined,
   LoginOutlined,
+  NotificationOutlined,
   StopOutlined,
   WarningFilled,
 } from "@ant-design/icons";
@@ -15,6 +16,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import FieldReportForm from "@/components/FieldReportForm";
 import { auth, fileUrl, type QrLookup, type QrVerdict } from "@/lib/api";
 
 const VERDICT: Record<QrVerdict, { color: string; bg: string; icon: React.ReactNode; text: (r: QrLookup) => string; hint: string }> = {
@@ -62,6 +64,7 @@ export default function QrPage() {
   const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<QrLookup | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     const headers: Record<string, string> = {};
@@ -154,6 +157,15 @@ export default function QrPage() {
           </Descriptions.Item>
         </Descriptions>
       </Card>
+
+      {data.report_enabled &&
+        (reporting ? (
+          <FieldReportForm token={token} data={data} onCancel={() => setReporting(false)} />
+        ) : (
+          <Button block size="large" danger icon={<NotificationOutlined />} onClick={() => setReporting(true)}>
+            回報圖面問題
+          </Button>
+        ))}
 
       {data.logged_in ? (
         <Space direction="vertical" style={{ width: "100%" }}>

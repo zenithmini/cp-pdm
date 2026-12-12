@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
+import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import TitleblockSettingsCard from "@/components/TitleblockSettingsCard";
 
@@ -227,6 +228,7 @@ export default function SystemPage() {
       {data.items.some((i) => i.key === "ldap" && !i.message.startsWith("未啟用")) && <LdapTools onSynced={load} />}
       <MarkupSettingsCard />
       <TitleblockSettingsCard />
+      <FieldReportSettingsCard />
     </Space>
   );
 }

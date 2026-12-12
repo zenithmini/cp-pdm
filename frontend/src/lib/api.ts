@@ -189,6 +189,8 @@ export interface Doc {
   active_review: ReviewBrief | null;
   /** 搜尋檔案內容時：最新版本第一個符合的頁與片段 */
   content_hit?: { page: number; snippet: string } | null;
+  /** 未結的現場回報（P26，只有單筆查詢會算） */
+  open_field_reports?: number;
 }
 export interface AuditEntry {
   id: number;
@@ -295,6 +297,13 @@ export const ACTIONS: Record<string, string> = {
   titleblock_check_all: "檢查全部圖面標題欄",
   approval_stamp_settings: "修改核准章設定",
   qr_scan: "掃描圖面 QR 碼",
+  field_report_create: "現場回報",
+  field_report_acknowledge: "認領現場回報",
+  field_report_reply: "回覆現場回報",
+  field_report_resolve: "現場回報結案",
+  field_report_reopen: "重新開啟現場回報",
+  field_report_convert: "現場回報轉 ECR",
+  field_report_settings: "修改現場回報設定",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -1034,7 +1043,10 @@ export interface Dashboard {
     transmittals_overdue: number;
     /** 我預約、即將到期或已過期的圖號（P21） */
     numbers_expiring?: number;
+    /** 我負責的未結現場回報（P26） */
+    field_reports?: number;
   };
+  field_reports?: FieldReport[];
   deliverables: Deliverable[];
   transmittals: TransmittalBrief[];
   pending: DashReview[];
@@ -1875,4 +1887,67 @@ export interface QrLookup {
   document_id?: number;
   version_id?: number;
   latest_version_id?: number | null;
+  /** 是否顯示「回報圖面問題」（P26） */
+  report_enabled?: boolean;
+}
+
+// ---------------------------------------------------------------- 現場回報（P26）
+
+export type FieldReportStatus = "open" | "acknowledged" | "resolved" | "converted";
+export const FIELD_REPORT_CATEGORIES: { value: string; label: string }[] = [
+  { value: "dimension", label: "尺寸問題" },
+  { value: "conflict", label: "干涉衝突" },
+  { value: "unbuildable", label: "無法施工或加工" },
+  { value: "unclear", label: "圖面不清楚" },
+  { value: "other", label: "其他" },
+];
+export const FIELD_REPORT_STATUS: Record<FieldReportStatus, { label: string; color: string }> = {
+  open: { label: "待處理", color: "red" },
+  acknowledged: { label: "處理中", color: "orange" },
+  resolved: { label: "已結案", color: "green" },
+  converted: { label: "已轉 ECR", color: "blue" },
+};
+export interface FieldReport {
+  id: number;
+  number: string;
+  category: string;
+  category_label: string;
+  description: string;
+  status: FieldReportStatus;
+  status_label: string;
+  document: { id: number; doc_number: string | null; title: string; doc_type: DocType };
+  version: { id: number; revision: string; full_number: string; label: string };
+  old_version: boolean;
+  latest_revision: string | null;
+  reporter: { name: string; company: string; contact: string; user: UserBrief | null; ip?: string };
+  assignee: UserBrief | null;
+  photo_count: number;
+  ecr: { id: number; number: string; status: ECRStatus } | null;
+  resolution: string;
+  resolved_by: UserBrief | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  photos?: { n: number; width: number; height: number; size: number }[];
+  replies?: { id: number; user: UserBrief; body: string; public: boolean; created_at: string }[];
+}
+export interface FieldReportTrack {
+  number: string;
+  status: FieldReportStatus;
+  status_label: string;
+  category_label: string;
+  description: string;
+  document: { number: string; title: string; revision: string };
+  created_at: string;
+  photo_count: number;
+  assignee: string | null;
+  replies: { by: string; body: string; created_at: string }[];
+  resolution: string;
+  resolved_at: string | null;
+  ecr_number: string | null;
+}
+export interface FieldReportSettings {
+  enabled: boolean;
+  public: boolean;
+  group_id: number | null;
 }
