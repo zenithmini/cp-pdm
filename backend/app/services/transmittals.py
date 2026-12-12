@@ -178,6 +178,10 @@ def brief(t: Transmittal, now: date | None = None) -> dict:
         "superseded": is_active(t) and any(newer_release(i) for i in t.items),
         "created_by": t.created_by.display_name,
         "created_at": t.created_at,
+        "acknowledged_at": t.acknowledged_at,
+        "portal_opened_at": t.portal_opened_at,
+        "portal_link": bool(t.portal_token),
+        "reply_source": t.reply_source or "internal",
     }
 
 
@@ -189,7 +193,7 @@ def out(t: Transmittal) -> dict:
         "stamp": t.stamp,
         "reply_note": t.reply_note,
         "reply_filename": t.reply_filename if t.reply_file_id else "",
-        "replied_by": t.replied_by.display_name if t.replied_by else None,
+        "replied_by": t.replied_by.display_name if t.replied_by else (t.reply_name or None),
         "cancel_reason": t.cancel_reason,
         "ecn": {"id": t.ecn.id, "number": t.ecn.number} if t.ecn else None,
         "items": [item_out(i, t) for i in t.items],
@@ -466,9 +470,31 @@ def issue(db: Session, t: Transmittal, user: User) -> None:
         purpose=t.purpose.value, documents=[number_with_revision(i.document, i.version.revision) for i in t.items],
     )
     db.flush()
+    from app.services import portal
+
+    portal.on_issued(db, t, user)
 
 
 def record_reply(db: Session, t: Transmittal, user: User, code: str, reply_on: date | None, note: str, upload=None) -> None:
+    code = apply_reply(db, t, code, reply_on, note, upload)
+    t.replied_by = user
+    t.reply_source = "internal"
+    t.reply_name = ""
+    audit.log(db, user, "transmittal_reply", "transmittal", t.id, number=t.number, code=code)
+    if code == "C":
+        notify(
+            db,
+            [t.issued_by, t.created_by],
+            f"發圖單被退回修改：{t.number} {t.recipient_name}",
+            f"回覆代碼 C（退回修改），回覆日 {t.reply_on}。\n{t.reply_note}".strip(),
+            f"/transmittals/{t.id}",
+            exclude=user,
+        )
+    db.flush()
+
+
+def apply_reply(db: Session, t: Transmittal, code: str, reply_on: date | None, note: str, upload=None) -> str:
+    """寫入回覆內容（內部登記與廠商入口共用），回傳正規化後的代碼。"""
     from app.services.versioning import store_file
 
     if not is_active(t):
@@ -482,19 +508,8 @@ def record_reply(db: Session, t: Transmittal, user: User, code: str, reply_on: d
     if upload is not None:
         t.reply_file = store_file(db, upload)
         t.reply_filename = upload.filename
-    t.replied_by = user
     t.status = TransmittalStatus.replied
-    audit.log(db, user, "transmittal_reply", "transmittal", t.id, number=t.number, code=code)
-    if code == "C":
-        notify(
-            db,
-            [t.issued_by, t.created_by],
-            f"發圖單被退回修改：{t.number} {t.recipient_name}",
-            f"回覆代碼 C（退回修改），回覆日 {t.reply_on}。\n{t.reply_note}".strip(),
-            f"/transmittals/{t.id}",
-            exclude=user,
-        )
-    db.flush()
+    return code
 
 
 def cancel(db: Session, t: Transmittal, user: User, reason: str) -> None:
@@ -653,22 +668,70 @@ def _footer(company: str, t: Transmittal, i: TransmittalItem) -> str:
     return "｜".join(x for x in parts if x)
 
 
-def package(db: Session, t: Transmittal, user: User) -> tuple[Path, str]:
+def item_sources(t: Transmittal, i: TransmittalItem, fmt: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """這一項要給的檔案：([(storage_key, 檔名, 種類 pdf/original)], 備註)。檔名以圖號開頭。"""
+    from app.services import watermark
+
+    d, v = i.document, i.version
+    number = number_with_revision(d, v.revision)
+    original_is_pdf = watermark.is_pdf(v.filename)
+    sources: list[tuple[str, str, str]] = []
+    notes: list[str] = []
+    if fmt in ("pdf", "both"):
+        if original_is_pdf:
+            sources.append((v.file.storage_key, v.filename, "pdf"))
+        else:
+            pdf = next((r for r in v.file.renditions if r.kind == "pdf"), None)
+            if pdf:
+                sources.append((pdf.rendition_file.storage_key, Path(v.filename).stem + ".pdf", "pdf"))
+            else:
+                notes.append("沒有 PDF（CAD Worker 尚未轉出）")
+    if fmt in ("original", "both") and not (original_is_pdf and fmt == "both"):
+        sources.append((v.file.storage_key, v.filename, "pdf" if original_is_pdf else "original"))
+    return [(key, fname if fname.startswith(number) else f"{number}_{fname}", kind) for key, fname, kind in sources], notes
+
+
+def processed_pdf(db: Session, t: Transmittal, i: TransmittalItem, key: str, do_stamp: bool, cfg: dict) -> tuple[bytes | None, str]:
+    """PDF 依設定加核准章與發圖浮水印。不需處理時回 (None, "PDF")；處理失敗丟 WatermarkError。"""
+    from app.services import approval_stamp, watermark
+    from app.storage import get_storage
+
+    d, v = i.document, i.version
+    planned = approval_stamp.plan(db, d, v)
+    if not (do_stamp or planned):
+        return None, "PDF"
+    data = get_storage().read_bytes(key)
+    if planned:
+        data = approval_stamp.apply(db, d, v, data, planned)
+    if do_stamp:
+        data = watermark.stamp_pdf(data, STAMP_LABEL[t.purpose.value], _footer(cfg["company"], t, i), cfg["opacity"])
+    return data, "PDF（" + "、".join(x for x in ("核准章" if planned else "", "浮水印" if do_stamp else "") if x) + "）"
+
+
+def package_options(db: Session, t: Transmittal, user: User | None) -> tuple[str, bool, bool, dict]:
+    """(格式, 可拿原檔, 加浮水印, 浮水印設定)。user 為 None 代表廠商入口：完全依發圖單設定。"""
+    from app.services import watermark
+
+    cfg = watermark.get(db)
+    allowed = True if user is None else watermark.can_download_original(user)
+    fmt = t.file_format if allowed else "pdf"
+    do_stamp = cfg["enabled"] and (t.stamp or not allowed)
+    return fmt, allowed, do_stamp, cfg
+
+
+def package(db: Session, t: Transmittal, user: User | None) -> tuple[Path, str]:
     """封面 PDF＋文件檔案＋清單.xlsx 打包成 zip。回傳（暫存檔路徑, 下載檔名）。
 
     file_format 決定放 PDF（CAD 檔用 CAD Worker 轉出的 PDF）、原檔或兩者。PDF 依設定蓋發圖浮水印。
-    檢視者一律只拿 PDF 並強制加浮水印（浮水印總開關關閉時除外）。
+    檢視者一律只拿 PDF 並強制加浮水印（浮水印總開關關閉時除外）。user 為 None 時是廠商入口下載。
     """
-    from app.services import approval_stamp, watermark
+    from app.services import watermark
     from app.services.bom import _safe
     from app.storage import get_storage
 
     if not is_active(t):
         raise TransmittalError(409, "草稿或作廢的發圖單不能下載檔案包")
-    cfg = watermark.get(db)
-    allowed = watermark.can_download_original(user)
-    fmt = t.file_format if allowed else "pdf"
-    do_stamp = cfg["enabled"] and (t.stamp or not allowed)
+    fmt, allowed, do_stamp, cfg = package_options(db, t, user)
     storage = get_storage()
     used: set[str] = set()
     listing: list[list] = []
@@ -690,37 +753,16 @@ def package(db: Session, t: Transmittal, user: User) -> tuple[Path, str]:
         for n, i in enumerate(t.items, 1):
             d, v = i.document, i.version
             number = number_with_revision(d, v.revision)
-            original_is_pdf = watermark.is_pdf(v.filename)
-            sources: list[tuple[str, str, str]] = []  # (storage_key, 檔名, 種類)
-            notes: list[str] = []
-            if fmt in ("pdf", "both"):
-                if original_is_pdf:
-                    sources.append((v.file.storage_key, v.filename, "pdf"))
-                else:
-                    pdf = next((r for r in v.file.renditions if r.kind == "pdf"), None)
-                    if pdf:
-                        sources.append((pdf.rendition_file.storage_key, Path(v.filename).stem + ".pdf", "pdf"))
-                    else:
-                        notes.append("沒有 PDF（CAD Worker 尚未轉出）")
-            if fmt in ("original", "both") and not (original_is_pdf and fmt == "both"):
-                sources.append((v.file.storage_key, v.filename, "pdf" if original_is_pdf else "original"))
-            for key, fname, kind in sources:
-                name = fname if fname.startswith(number) else f"{number}_{fname}"
+            sources, notes = item_sources(t, i, fmt)
+            for key, name, kind in sources:
                 path = unique(name)
-                planned = approval_stamp.plan(db, d, v) if kind == "pdf" else None
-                if kind == "pdf" and (do_stamp or planned):
+                if kind == "pdf":
                     try:
-                        data = storage.read_bytes(key)
-                        if planned:
-                            data = approval_stamp.apply(db, d, v, data, planned)
-                        if do_stamp:
-                            data = watermark.stamp_pdf(
-                                data, STAMP_LABEL[t.purpose.value], _footer(cfg["company"], t, i), cfg["opacity"]
-                            )
-                        zf.writestr(path, data)
-                        label = "PDF（" + "、".join(x for x in ("核准章" if planned else "", "浮水印" if do_stamp else "") if x) + "）"
-                        listing.append([n, number, v.revision, d.title, path, label, i.copies])
-                        continue
+                        data, label = processed_pdf(db, t, i, key, do_stamp, cfg)
+                        if data is not None:
+                            zf.writestr(path, data)
+                            listing.append([n, number, v.revision, d.title, path, label, i.copies])
+                            continue
                     except watermark.WatermarkError as e:
                         if not allowed:
                             used.discard(path)

@@ -48,6 +48,7 @@ x-backend-env: &backend-env
   PDM_DELIVERABLE_REMIND_HOUR: ${PDM_DELIVERABLE_REMIND_HOUR:-8}
   PDM_APP_BASE_URL: ${PDM_APP_BASE_URL:-https://${PDM_SITE_ADDRESS:-localhost}}
   PDM_QR_BASE_URL: ${PDM_QR_BASE_URL:-}
+  PDM_PORTAL_BASE_URL: ${PDM_PORTAL_BASE_URL:-}
   # 下載用登入 Cookie 是否只走 HTTPS（auto：依 Caddy 轉來的 X-Forwarded-Proto 判斷）
   PDM_COOKIE_SECURE: ${PDM_COOKIE_SECURE:-auto}
   # ERP webhook（選用）

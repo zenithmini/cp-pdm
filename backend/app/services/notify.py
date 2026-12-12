@@ -68,3 +68,11 @@ def _send_after_commit(session: Session) -> None:
 @event.listens_for(Session, "after_rollback")
 def _drop_after_rollback(session: Session) -> None:
     session.info.pop(_PENDING, None)
+
+
+def queue_email(db: Session, to: str, subject: str, body: str) -> bool:
+    """寄信給系統外的人（例如廠商）：commit 之後才寄。沒設定 SMTP 或沒有信箱時回 False。"""
+    if not get_settings().smtp_host or not (to or "").strip():
+        return False
+    db.info.setdefault(_PENDING, []).append((to.strip(), subject, body, ""))
+    return True
