@@ -4,7 +4,7 @@ import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 const OLD_CHECKOUT_DAYS = 14;
@@ -64,6 +64,9 @@ export default function HomePage() {
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
     { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
+    ...(c.field_reports
+      ? [{ key: "field_reports", title: "待處理的現場回報", value: c.field_reports, href: "/field-reports?mine=1" }]
+      : []),
     ...(c.numbers_expiring
       ? [{ key: "numbers", title: "預約圖號即將到期", value: c.numbers_expiring, href: "/numbers?tab=list&mine=1" }]
       : []),
@@ -258,6 +261,32 @@ export default function HomePage() {
             />
           </ListCard>
         </Col>
+        {!!c.field_reports && (
+          <Col xs={24}>
+            <ListCard title="待處理的現場回報" count={c.field_reports} more="/field-reports?mine=1">
+              <List
+                size="small"
+                data-testid="my-field-reports"
+                dataSource={data.field_reports ?? []}
+                renderItem={(r) => (
+                  <List.Item extra={<Tag color={FIELD_REPORT_STATUS[r.status].color}>{FIELD_REPORT_STATUS[r.status].label}</Tag>}>
+                    <Space wrap>
+                      <Link href={`/field-reports/${r.id}`}>{r.number}</Link>
+                      <span>
+                        {r.version.full_number || r.document.doc_number} {r.document.title}（{r.version.revision} 版）
+                      </span>
+                      <Tag>{r.category_label}</Tag>
+                      {r.old_version && <Tag color="orange">舊版</Tag>}
+                      <Typography.Text type="secondary" ellipsis style={{ maxWidth: 320 }}>
+                        {r.description}
+                      </Typography.Text>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
         {c.transmittals > 0 && (
           <Col xs={24}>
             <ListCard title="我發出待回覆的發圖單" count={c.transmittals} more="/transmittals?flag=pending">

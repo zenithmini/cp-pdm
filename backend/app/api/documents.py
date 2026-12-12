@@ -228,7 +228,11 @@ def create_document(
 
 def _full(db, doc_id: int) -> DocumentOut:
     doc = _load(db, doc_id)
-    return DocumentOut.build(doc, with_parts=True, review=workflow.active_review_for(db, doc))
+    out = DocumentOut.build(doc, with_parts=True, review=workflow.active_review_for(db, doc))
+    from app.services import field_reports
+
+    out.open_field_reports = field_reports.open_count(db, doc.id)
+    return out
 
 
 @router.get("/attribute-keys")

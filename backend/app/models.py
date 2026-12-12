@@ -1250,3 +1250,72 @@ class TitleblockCheck(Base):
         backref=backref("titleblock", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
     )
     ignored_by: Mapped[User | None] = relationship()
+
+
+class FieldReport(Base):
+    """現場回報（P26）：現場人員掃描圖面 QR 碼後回報的圖面問題。"""
+
+    __tablename__ = "field_reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"))
+    category: Mapped[str] = mapped_column(String(16), default="other")
+    description: Mapped[str] = mapped_column(Text, default="")
+    reporter_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reporter_name: Mapped[str] = mapped_column(String(100), default="")
+    reporter_company: Mapped[str] = mapped_column(String(100), default="")
+    reporter_contact: Mapped[str] = mapped_column(String(200), default="")
+    reporter_ip: Mapped[str] = mapped_column(String(64), default="")
+    # open 待處理 / acknowledged 處理中 / resolved 已結案 / converted 已轉 ECR
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"))
+    resolution: Mapped[str] = mapped_column(Text, default="")
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    track_token: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+    reporter_user: Mapped[User | None] = relationship(foreign_keys=[reporter_user_id])
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    resolved_by: Mapped[User | None] = relationship(foreign_keys=[resolved_by_id])
+    ecr: Mapped["ChangeRequest | None"] = relationship()
+    photos: Mapped[list["FieldReportPhoto"]] = relationship(
+        back_populates="report", order_by="FieldReportPhoto.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    replies: Mapped[list["FieldReportReply"]] = relationship(
+        back_populates="report", order_by="FieldReportReply.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class FieldReportPhoto(Base):
+    __tablename__ = "field_report_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("field_reports.id", ondelete="CASCADE"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(64), default="image/jpeg")
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+
+    report: Mapped[FieldReport] = relationship(back_populates="photos")
+
+
+class FieldReportReply(Base):
+    __tablename__ = "field_report_replies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("field_reports.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text, default="")
+    public: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    report: Mapped[FieldReport] = relationship(back_populates="replies")
+    user: Mapped[User] = relationship()

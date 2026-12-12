@@ -135,6 +135,13 @@ export default function DocumentPage() {
             <span>{doc.title}</span>
             <Tag>{versionText(latest)}</Tag>
             <Tag color={DOC_STATES[doc.state].color}>{DOC_STATES[doc.state].label}</Tag>
+            {!!doc.open_field_reports && (
+              <Link href={`/field-reports?document=${doc.id}&status=open`}>
+                <Tag color="red" data-testid="doc-field-reports">
+                  現場回報 {doc.open_field_reports} 件未結
+                </Tag>
+              </Link>
+            )}
           </Space>
         }
         extra={
