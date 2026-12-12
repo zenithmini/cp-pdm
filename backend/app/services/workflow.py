@@ -263,7 +263,7 @@ def _activate(db: Session, req: ReviewRequest, step: ReviewStep, note: str = "")
 
 
 def submit_release(
-    db: Session, docs: list[Document], user: User, title: str = "", comment: str = ""
+    db: Session, docs: list[Document], user: User, title: str = "", comment: str = "", checklist_confirmed: list[str] | None = None
 ) -> ReviewRequest:
     """送審文件發行。可以一次送多份文件，必須都屬於同一個審核流程。"""
     if not docs:
@@ -287,6 +287,9 @@ def submit_release(
     from app.services import titleblock
 
     titleblock.submit_guard(db, docs)
+    from app.services import lessons
+
+    checklist = lessons.submit_guard(db, docs, user, checklist_confirmed)
 
     first = docs[0]
     default_title = f"{first.full_number} {first.title}" + (f" 等 {len(docs)} 份" if len(docs) > 1 else "")
@@ -298,6 +301,7 @@ def submit_release(
         comment=comment,
         submitted_by=user,
         ecn_id=ecn_ids.pop() if len(ecn_ids) == 1 else None,
+        checklist=checklist,
     )
     for d in docs:
         req.items.append(ReviewItem(document=d, version=d.latest_version))
@@ -307,6 +311,7 @@ def submit_release(
     audit.log(
         db, user, "submit", "review", req.id, number=req.number, documents=numbers,
         skipped_steps=skipped or None,
+        checklist=sum(1 for i in checklist["items"] if i["checked"]) if checklist else None,
     )
     for d in docs:
         audit.log(db, user, "submit_review", "document", d.id, review=req.number, version=d.latest_version.label)

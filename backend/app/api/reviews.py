@@ -131,6 +131,7 @@ def review_out(db, r: ReviewRequest, user: User, warnings: list[str] | None = No
         markup_block=markups.get_config(db)["block_approval"],
         can_markup=can_markup,
         warnings=warnings or [],
+        checklist=r.checklist,
     )
 
 
@@ -146,7 +147,7 @@ def submit(db: DB, user: Editor, body: ReviewSubmitIn):
     if len(docs) != len(ids):
         raise HTTPException(404, "找不到部分文件")
     by_id = {d.id: d for d in docs}
-    req = workflow.submit_release(db, [by_id[i] for i in ids], user, body.title, body.comment)
+    req = workflow.submit_release(db, [by_id[i] for i in ids], user, body.title, body.comment, body.checklist_confirmed)
     db.commit()
     return review_out(db, load_review(db, req.id), user)
 
