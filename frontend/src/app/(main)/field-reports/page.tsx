@@ -43,9 +43,12 @@ function List() {
     <Card
       title="現場回報"
       extra={
-        <Checkbox checked={mine} onChange={(e) => (setMine(e.target.checked), setPage(1))}>
-          只看我負責的
-        </Checkbox>
+        <Space>
+          <Link href="/reports#field-reports">統計</Link>
+          <Checkbox checked={mine} onChange={(e) => (setMine(e.target.checked), setPage(1))}>
+            只看我負責的
+          </Checkbox>
+        </Space>
       }
     >
       <Typography.Paragraph type="secondary">

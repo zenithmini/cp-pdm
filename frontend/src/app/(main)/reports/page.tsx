@@ -24,6 +24,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { GroupedBarChart, StackedBar, StackedLegend } from "@/components/BarChart";
+import FieldReportStatsCard from "@/components/FieldReportStatsCard";
 import WorkloadTable from "@/components/WorkloadTable";
 import {
   api,
@@ -498,6 +499,8 @@ export default function ReportsPage() {
                 />
               </Card>
             )}
+
+            {data.field_reports && <FieldReportStatsCard fr={data.field_reports} />}
 
             <Card
               title="每月趨勢"

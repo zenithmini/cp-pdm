@@ -226,6 +226,11 @@ def create(
 # ---------------------------------------------------------------- 處理
 
 
+def _responded(r: FieldReport) -> None:
+    if r.first_response_at is None:
+        r.first_response_at = utcnow()
+
+
 def _check_editor(user: User) -> None:
     if user.role not in (Role.admin, Role.engineer):
         raise VersioningError(403, "只有工程師與管理員可以處理現場回報")
@@ -246,6 +251,7 @@ def acknowledge(db: Session, r: FieldReport, user: User) -> FieldReport:
         raise VersioningError(409, "這筆回報已經結案")
     r.status = "acknowledged"
     r.assignee = user
+    _responded(r)
     audit.log(db, user, "field_report_acknowledge", "field_report", r.id, number=r.number)
     _notify_others(db, r, user, f"現場回報處理中：{_subject(r)}", f"{user.display_name} 已認領這筆回報。")
     return r
@@ -260,6 +266,7 @@ def reply(db: Session, r: FieldReport, user: User, body: str, public: bool = Tru
         raise VersioningError(422, "回覆最多 2000 字")
     rep = FieldReportReply(user=user, body=body, public=bool(public))
     r.replies.append(rep)
+    _responded(r)
     if r.status == "open":
         r.status = "acknowledged"
         r.assignee = r.assignee or user
@@ -280,6 +287,7 @@ def resolve(db: Session, r: FieldReport, user: User, resolution: str) -> FieldRe
     r.resolution = resolution[:2000]
     r.resolved_by = user
     r.resolved_at = utcnow()
+    _responded(r)
     audit.log(db, user, "field_report_resolve", "field_report", r.id, number=r.number)
     _notify_others(db, r, user, f"現場回報已結案：{_subject(r)}", f"{user.display_name}：{resolution[:200]}")
     return r
@@ -318,6 +326,7 @@ def convert_to_ecr(db: Session, r: FieldReport, user: User):
     r.assignee = r.assignee or user
     r.resolved_by, r.resolved_at = user, utcnow()
     r.resolution = f"已轉成 {ecr.number}"
+    _responded(r)
     db.flush()
     audit.log(db, user, "field_report_convert", "field_report", r.id, number=r.number, ecr=ecr.number)
     _notify_others(db, r, user, f"現場回報已轉 ECR：{_subject(r)}", f"{user.display_name} 已轉成 {ecr.number}，將依變更流程處理。")
@@ -358,6 +367,7 @@ def out(r: FieldReport, detail: bool = False) -> dict:
         "resolution": r.resolution,
         "resolved_by": _user_brief(r.resolved_by),
         "resolved_at": r.resolved_at,
+        "first_response_at": r.first_response_at,
         "created_at": r.created_at,
         "updated_at": r.updated_at,
     }
@@ -445,3 +455,189 @@ def for_user(db: Session, user: User, limit: int = 10) -> tuple[int, list[dict]]
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(FieldReport.id.desc()).limit(limit)).all()
     return total, [out(r) for r in rows]
+
+
+# ---------------------------------------------------------------- 統計（P28）
+
+SLOW_RESPONSE_DAYS = 3
+
+
+def _days(a, b) -> float | None:
+    from app.services.reports import days_between
+
+    return days_between(a, b) if a and b else None
+
+
+def _stat(values: list[float]) -> dict:
+    import statistics
+
+    from app.services.reports import _round
+
+    if not values:
+        return {"count": 0, "avg_days": None, "median_days": None, "max_days": None}
+    return {
+        "count": len(values),
+        "avg_days": _round(statistics.mean(values)),
+        "median_days": _round(statistics.median(values)),
+        "max_days": _round(max(values)),
+    }
+
+
+def _ratio(n: int, total: int) -> float | None:
+    return round(n / total, 3) if total else None
+
+
+def _source(r: FieldReport) -> str:
+    if r.reporter_company:
+        return r.reporter_company
+    return "內部同仁" if r.reporter_user_id else "未填公司"
+
+
+def _is_old(r: FieldReport) -> bool:
+    """回報當下是否已經有更新的發行版（現場拿舊圖）。"""
+    from app.services.reports import _aware
+
+    mine = r.version.released_at
+    if mine is None:
+        return False
+    at = _aware(r.created_at)
+    return any(
+        v.id != r.version_id and v.released_at and _aware(mine) < _aware(v.released_at) <= at for v in r.document.versions
+    )
+
+
+def report_stats(db: Session, start, end, project_id: int | None = None, top: int = 10) -> dict:
+    """管理報表的現場回報統計：期間依回報建立時間；未結清單反映目前狀態、不受期間限制。"""
+    from sqlalchemy.orm import selectinload
+
+    from app.models import Project
+    from app.services.reports import NO_PROJECT, _in_range, _round, _utc_bounds, local, months
+
+    lo, hi = _utc_bounds(start, end)
+    now = utcnow()
+    stmt = select(FieldReport).options(
+        selectinload(FieldReport.document).selectinload(Document.versions),
+        selectinload(FieldReport.version),
+        selectinload(FieldReport.photos),
+        selectinload(FieldReport.assignee),
+        selectinload(FieldReport.ecr),
+    )
+    rows = db.scalars(stmt).all()
+    if project_id is not None:
+        rows = [r for r in rows if (r.document.project_id or NO_PROJECT) == project_id]
+    period = [r for r in rows if _in_range(r.created_at, lo, hi)]
+    closed = [r for r in period if r.status in ("resolved", "converted")]
+    total = len(period)
+    resolve_days = [_days(r.created_at, r.resolved_at) for r in closed if r.resolved_at]
+    response_days = [_days(r.created_at, r.first_response_at) for r in period if r.first_response_at]
+    slow = [
+        r for r in period
+        if (r.first_response_at and _days(r.created_at, r.first_response_at) > SLOW_RESPONSE_DAYS)
+        or (not r.first_response_at and _days(r.created_at, now) > SLOW_RESPONSE_DAYS)
+    ]
+
+    by_cat = []
+    for key, label in CATEGORIES.items():
+        rs = [r for r in period if r.category == key]
+        days = [_days(r.created_at, r.resolved_at) for r in rs if r.status in ("resolved", "converted") and r.resolved_at]
+        by_cat.append({"category": key, "label": label, "count": len(rs), "converted": sum(r.status == "converted" for r in rs),
+                       "avg_resolve_days": _stat(days)["avg_days"]})
+
+    docs: dict[int, dict] = {}
+    for r in period:
+        d = docs.setdefault(r.document_id, {
+            "id": r.document_id, "doc_number": r.document.full_number or r.document.doc_number or "", "title": r.document.title,
+            "count": 0, "open": 0, "converted": 0, "old_version": 0,
+        })
+        d["count"] += 1
+        d["open"] += r.status in OPEN
+        d["converted"] += r.status == "converted"
+        d["old_version"] += _is_old(r)
+    top_docs = sorted(docs.values(), key=lambda d: (-d["count"], -d["open"], d["doc_number"]))[:top]
+
+    projects = {p.id: p for p in db.scalars(select(Project)).all()}
+    by_proj: dict[int, dict] = {}
+    for r in period:
+        pid = r.document.project_id or NO_PROJECT
+        p = projects.get(pid)
+        e = by_proj.setdefault(pid, {"project_id": pid, "code": p.code if p else "", "name": p.name if p else "未指定專案", "count": 0, "open": 0})
+        e["count"] += 1
+        e["open"] += r.status in OPEN
+
+    by_src: dict[str, dict] = {}
+    for r in period:
+        e = by_src.setdefault(_source(r), {"source": _source(r), "count": 0, "converted": 0})
+        e["count"] += 1
+        e["converted"] += r.status == "converted"
+
+    by_handler: dict[int, dict] = {}
+    for r in period:
+        if not r.assignee:
+            continue
+        e = by_handler.setdefault(r.assignee_id, {"user": r.assignee.display_name, "count": 0, "open": 0, "_days": []})
+        e["count"] += 1
+        e["open"] += r.status in OPEN
+        if r.status in ("resolved", "converted") and r.resolved_at:
+            e["_days"].append(_days(r.created_at, r.resolved_at))
+    handlers_out = [
+        {"user": e["user"], "count": e["count"], "open": e["open"], "avg_resolve_days": _stat(e.pop("_days"))["avg_days"]}
+        for e in sorted(by_handler.values(), key=lambda e: -e["count"])
+    ]
+    unassigned = sum(1 for r in period if not r.assignee_id)
+
+    ms = months(start, end)
+    new_series = dict.fromkeys(ms, 0)
+    closed_series = dict.fromkeys(ms, 0)
+    for r in period:
+        m = local(r.created_at).strftime("%Y-%m")
+        new_series[m] = new_series.get(m, 0) + 1
+    for r in rows:
+        if r.status in ("resolved", "converted") and _in_range(r.resolved_at, lo, hi):
+            m = local(r.resolved_at).strftime("%Y-%m")
+            if m in closed_series:
+                closed_series[m] += 1
+
+    open_rows = sorted((r for r in rows if r.status in OPEN), key=lambda r: r.created_at)
+    return {
+        "total": total,
+        "status": {s: sum(r.status == s for r in period) for s in STATUS_LABEL},
+        "converted_ratio": _ratio(sum(r.status == "converted" for r in period), total),
+        "old_version": sum(_is_old(r) for r in period),
+        "old_version_ratio": _ratio(sum(_is_old(r) for r in period), total),
+        "with_photos_ratio": _ratio(sum(bool(r.photos) for r in period), total),
+        "response": _stat(response_days),
+        "resolve": _stat(resolve_days),
+        "slow_response": len(slow),
+        "slow_response_days": SLOW_RESPONSE_DAYS,
+        "categories": by_cat,
+        "documents": top_docs,
+        "projects": sorted(by_proj.values(), key=lambda e: -e["count"]),
+        "sources": sorted(by_src.values(), key=lambda e: (-e["count"], e["source"])),
+        "handlers": handlers_out,
+        "unassigned": unassigned,
+        "trend": {"months": ms, "new": [new_series[m] for m in ms], "closed": [closed_series[m] for m in ms]},
+        "open": [
+            {"id": r.id, "number": r.number, "doc_number": r.version.full_number or r.document.doc_number or "", "title": r.document.title,
+             "revision": r.version.revision, "category_label": CATEGORIES.get(r.category, r.category), "status": r.status,
+             "assignee": r.assignee.display_name if r.assignee else None, "age_days": _round(_days(r.created_at, now)),
+             "old_version": _is_old(r)}
+            for r in open_rows
+        ],
+        "_rows": period,  # 匯出明細用，API 回傳前移除
+    }
+
+
+def detail_rows(period: list[FieldReport]) -> list[list]:
+    """Excel「現場回報明細」。"""
+    from app.services.reports import _round, local
+
+    out = []
+    for r in sorted(period, key=lambda r: r.id):
+        out.append([
+            r.number, local(r.created_at).strftime("%Y-%m-%d %H:%M"), r.version.full_number or r.document.doc_number or "", r.document.title,
+            r.version.revision, "是" if _is_old(r) else "", CATEGORIES.get(r.category, r.category), r.description,
+            r.reporter_name, _source(r), STATUS_LABEL.get(r.status, r.status), r.assignee.display_name if r.assignee else "",
+            _round(_days(r.created_at, r.first_response_at)), _round(_days(r.created_at, r.resolved_at)) if r.status in ("resolved", "converted") else None,
+            r.ecr.number if r.ecr else "",
+        ])
+    return out

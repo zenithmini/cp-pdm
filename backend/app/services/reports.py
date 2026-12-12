@@ -460,7 +460,13 @@ def monthly_trend(db: Session, start: date, end: date, project_id: int | None = 
     return {"months": keys, "series": {k: [v[m] for m in keys] for k, v in series.items()}}
 
 
-def summary(db: Session, start: date, end: date, project_id: int | None = None, stuck_days: float = 3) -> dict:
+def summary(db: Session, start: date, end: date, project_id: int | None = None, stuck_days: float = 3, with_rows: bool = False) -> dict:
+    from app.services import field_reports
+
+    fr = field_reports.report_stats(db, start, end, project_id)
+    rows = fr.pop("_rows")
+    if with_rows:
+        fr["_rows"] = rows
     return {
         "start": start,
         "end": end,
@@ -471,6 +477,7 @@ def summary(db: Session, start: date, end: date, project_id: int | None = None, 
         "changes": change_stats(db, start, end, project_id),
         "trend": monthly_trend(db, start, end, project_id),
         "deliverables": _deliverable_stats(db, start, end, project_id),
+        "field_reports": fr,
     }
 
 
@@ -585,6 +592,47 @@ def export_excel(data: dict, project_label: str) -> bytes:
         [[m, tr["series"]["documents"][i], tr["series"]["releases"][i], tr["series"]["reviews"][i], tr["series"]["ecns"][i]] for i, m in enumerate(tr["months"])],
         [10, 10, 10, 10, 10],
     )
+
+    fr = data.get("field_reports")
+    if fr is not None:
+        from app.services import field_reports
+
+        pct = lambda x: f"{x * 100:.0f}%" if x is not None else "—"  # noqa: E731
+        rows = [
+            ["回報數", fr["total"]],
+            *[[field_reports.STATUS_LABEL[k], v] for k, v in fr["status"].items()],
+            ["轉 ECR 比例", pct(fr["converted_ratio"])],
+            ["回報舊版", fr["old_version"]],
+            ["回報舊版比例", pct(fr["old_version_ratio"])],
+            ["附照片比例", pct(fr["with_photos_ratio"])],
+            ["首次回應平均天數", fr["response"]["avg_days"]],
+            ["首次回應中位數天數", fr["response"]["median_days"]],
+            ["結案平均天數", fr["resolve"]["avg_days"]],
+            ["結案中位數天數", fr["resolve"]["median_days"]],
+            ["結案最長天數", fr["resolve"]["max_days"]],
+            [f"超過 {fr['slow_response_days']} 天才回應或未回應", fr["slow_response"]],
+            [],
+            ["類別", "件數", "轉 ECR", "平均結案天數"],
+            *[[c["label"], c["count"], c["converted"], c["avg_resolve_days"]] for c in fr["categories"]],
+            [],
+            ["問題最多的圖面", "名稱", "件數", "未結", "轉 ECR", "回報舊版"],
+            *[[d["doc_number"], d["title"], d["count"], d["open"], d["converted"], d["old_version"]] for d in fr["documents"]],
+            [],
+            ["回報來源", "件數", "轉 ECR"],
+            *[[x["source"], x["count"], x["converted"]] for x in fr["sources"]],
+            [],
+            ["處理人", "件數", "未結", "平均結案天數"],
+            *[[h["user"], h["count"], h["open"], h["avg_resolve_days"]] for h in fr["handlers"]],
+            *([["（未指派）", fr["unassigned"]]] if fr["unassigned"] else []),
+        ]
+        sheet(wb.create_sheet(), "現場回報統計", ["項目", "數值", "", "", "", ""], rows, [24, 28, 10, 10, 10, 10])
+        sheet(
+            wb.create_sheet(),
+            "現場回報明細",
+            ["單號", "回報時間", "圖號", "名稱", "版次", "舊版", "類別", "說明", "回報者", "來源", "狀態", "處理人", "首次回應天數", "結案天數", "ECR"],
+            field_reports.detail_rows(fr.get("_rows") or []),
+            [10, 16, 16, 20, 6, 6, 12, 40, 10, 14, 10, 10, 12, 10, 12],
+        )
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
