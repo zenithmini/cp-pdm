@@ -17,8 +17,9 @@ from app.services import audit, erp
 from app.services.deliverables import _norm, _text
 from app.services.versioning import VersioningError, revision_key, split_number
 
-FIELDS = ("name", "spec", "material", "unit", "category", "weight", "note")
-SYNC_FIELDS = ("name", "spec", "material", "unit", "category", "weight")  # 改了要通知 ERP
+FIELDS = ("name", "spec", "material", "unit", "category", "weight", "note", "heat_treatment", "surface_treatment", "unit_cost")
+SYNC_FIELDS = ("name", "spec", "material", "unit", "category", "weight", "heat_treatment", "surface_treatment")  # 改了要通知 ERP
+NUMBER_FIELDS = ("weight", "unit_cost")
 STATUS_LABEL = {"draft": "草稿", "active": "使用中", "inactive": "停用"}
 ERP_LABEL = {
     "none": "未送出",
@@ -83,6 +84,8 @@ def item_out(db: Session, item: Item, event: ErpOutbox | None = None, with_event
         "id": item.id,
         "number": item.number,
         **{k: getattr(item, k) for k in FIELDS},
+        "material_ref": {"id": m.id, "code": m.code, "density": m.density, "price_per_kg": m.price_per_kg, "is_active": m.is_active}
+        if (m := item.material_ref) else None,
         "status": item.status.value,
         "released_revision": item.released_revision,
         "activated_at": item.activated_at,
@@ -154,6 +157,9 @@ def suggest(doc: Document) -> dict:
         "category": "",
         "weight": None,
         "note": "",
+        "heat_treatment": "",
+        "surface_treatment": "",
+        "unit_cost": None,
     }
 
 
@@ -163,7 +169,7 @@ def _clean(data: dict) -> dict:
         if k not in data:
             continue
         v = data[k]
-        if k == "weight":
+        if k in NUMBER_FIELDS:
             out[k] = None if v in (None, "") else float(v)
         else:
             out[k] = (v or "").strip() if isinstance(v, str) or v is None else str(v)
@@ -173,7 +179,19 @@ def _clean(data: dict) -> dict:
         out["unit"] = "PCS"
     if out.get("weight") is not None and out["weight"] < 0:
         raise VersioningError(422, "重量不能是負數")
+    if out.get("unit_cost") is not None and out["unit_cost"] < 0:
+        raise VersioningError(422, "單價不能是負數")
     return out
+
+
+def _link_material(db: Session, values: dict) -> int | None:
+    """材質文字對到材料主檔時改成標準代號（P33），回傳 material_id。"""
+    from app.services import materials
+
+    m = materials.find_material(db, values.get("material"))
+    if m:
+        values["material"] = m.code
+    return m.id if m else None
 
 
 def _latest_release(docs: list[Document]) -> str:
@@ -194,8 +212,9 @@ def create(db: Session, user: User, data: dict, action: str = "item_create") -> 
     if not docs:
         raise VersioningError(422, f"找不到圖號主體 {number} 的圖面或 3D（料號就是圖號主體）")
     values = _clean({**suggest(docs[0]), **{k: v for k, v in data.items() if k in FIELDS}})
+    material_id = _link_material(db, values)
     warnings = [f"已有相同品名與規格的料號：{'、'.join(d)}"] if (d := duplicates(db, values["name"], values.get("spec", ""))) else []
-    item = Item(number=number, created_by_id=user.id, status=ItemStatus.draft, released_revision="", **values)
+    item = Item(number=number, created_by_id=user.id, status=ItemStatus.draft, released_revision="", material_id=material_id, **values)
     db.add(item)
     db.flush()
     rev = _latest_release(docs)
@@ -209,6 +228,10 @@ def create(db: Session, user: User, data: dict, action: str = "item_create") -> 
 
 def update(db: Session, item: Item, user: User, data: dict) -> list[str]:
     values = _clean(data)
+    if "material" in values:
+        material_id = _link_material(db, values)
+        if item.material_id != material_id:
+            item.material_id = material_id
     before = {k: getattr(item, k) for k in values}
     changed = {k: v for k, v in values.items() if before[k] != v}
     if not changed:

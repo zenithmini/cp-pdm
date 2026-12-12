@@ -28,6 +28,9 @@ class ItemFields(BaseModel):
     category: str | None = Field(default=None, max_length=100)
     weight: float | None = Field(default=None, ge=0)
     note: str | None = None
+    heat_treatment: str | None = Field(default=None, max_length=100)
+    surface_treatment: str | None = Field(default=None, max_length=100)
+    unit_cost: float | None = Field(default=None, ge=0)
 
 
 class ItemIn(ItemFields):

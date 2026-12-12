@@ -333,6 +333,7 @@ class PurchasedPart(Base):
     specs: Mapped[dict] = mapped_column(JSON, default=dict)
     unit_price: Mapped[float | None] = mapped_column(Float)
     currency: Mapped[str] = mapped_column(String(8), default="TWD")
+    weight: Mapped[float | None] = mapped_column(Float)  # kg（P33，BOM 重量彙總用）
     lead_time_days: Mapped[int | None] = mapped_column(Integer)
     unit: Mapped[str] = mapped_column(String(16), default="PCS", server_default="PCS")  # 單位（P19，送 ERP 用）
     status: Mapped[PartStatus] = mapped_column(_enum(PartStatus), default=PartStatus.active)
@@ -1081,6 +1082,11 @@ class Item(Base):
     category: Mapped[str] = mapped_column(String(100), default="")
     weight: Mapped[float | None] = mapped_column(Float)
     note: Mapped[str] = mapped_column(Text, default="")
+    # P33：材質文字對到材料主檔時自動連結；熱處理、表面處理、自製件估價（TWD）
+    material_id: Mapped[int | None] = mapped_column(ForeignKey("materials.id", ondelete="SET NULL"), index=True)
+    heat_treatment: Mapped[str] = mapped_column(String(100), default="")
+    surface_treatment: Mapped[str] = mapped_column(String(100), default="")
+    unit_cost: Mapped[float | None] = mapped_column(Float)
     status: Mapped[ItemStatus] = mapped_column(_enum(ItemStatus), default=ItemStatus.draft, index=True)
     released_revision: Mapped[str] = mapped_column(String(8), default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
@@ -1089,6 +1095,7 @@ class Item(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     created_by: Mapped[User] = relationship()
+    material_ref: Mapped["Material | None"] = relationship()
 
 
 class ErpOutbox(Base):
@@ -1613,3 +1620,42 @@ class ChecklistItem(Base):
     checklist_id: Mapped[int] = mapped_column(ForeignKey("checklists.id", ondelete="CASCADE"), index=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     text: Mapped[str] = mapped_column(Text, default="")
+
+
+# ---------------------------------------------------------------- P33 材料主檔
+
+
+class Material(Base):
+    """公司標準材料：代號（料號材質欄填這個）、密度（g/cm³）與每公斤單價（估價用）。"""
+
+    __tablename__ = "materials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    category: Mapped[str] = mapped_column(String(40), default="")
+    density: Mapped[float] = mapped_column(Float)
+    standard: Mapped[str] = mapped_column(String(100), default="")
+    price_per_kg: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ProcessOption(Base):
+    """熱處理（heat）與表面處理（surface）清單；每公斤單價選填。"""
+
+    __tablename__ = "process_options"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    price_per_kg: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (UniqueConstraint("kind", "name"),)
