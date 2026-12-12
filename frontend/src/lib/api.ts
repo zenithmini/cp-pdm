@@ -371,6 +371,12 @@ export const ACTIONS: Record<string, string> = {
   paper_extend: "延長紙本借期",
   paper_settings: "修改紙本圖設定",
   lesson_create: "新增設計經驗",
+  material_create: "新增材料",
+  material_update: "修改材料",
+  material_delete: "刪除材料",
+  process_option_create: "新增熱處理／表面處理",
+  process_option_update: "修改熱處理／表面處理",
+  process_option_delete: "刪除熱處理／表面處理",
   lesson_update: "修改設計經驗",
   lesson_archive: "封存設計經驗",
   lesson_restore: "恢復設計經驗",
@@ -526,6 +532,7 @@ export interface Part extends PartBrief {
   specs: Record<string, string | number>;
   unit_price: number | null;
   currency: string;
+  weight?: number | null;
   lead_time_days: number | null;
   unit: string;
   status: PartStatus;
@@ -1586,6 +1593,10 @@ export interface Item {
   category: string;
   weight: number | null;
   note: string;
+  heat_treatment: string;
+  surface_treatment: string;
+  unit_cost: number | null;
+  material_ref: { id: number; code: string; density: number; price_per_kg: number | null; is_active: boolean } | null;
   status: ItemStatus;
   released_revision: string;
   activated_at: string | null;
@@ -1601,7 +1612,9 @@ export interface ItemPage {
   items: Item[];
   categories: string[];
 }
-export type ItemFieldsIn = Partial<Pick<Item, "name" | "spec" | "material" | "unit" | "category" | "weight" | "note">>;
+export type ItemFieldsIn = Partial<
+  Pick<Item, "name" | "spec" | "material" | "unit" | "category" | "weight" | "note" | "heat_treatment" | "surface_treatment" | "unit_cost">
+>;
 export interface DocItem {
   applicable: boolean;
   item: Item | null;
@@ -2458,4 +2471,80 @@ export interface ReviewChecklist {
     lesson_id?: number;
     number?: string;
   }[];
+}
+
+// ---------------------------------------------------------------- 材料主檔與 BOM 重量成本（P33）
+
+export interface Material {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  density: number;
+  standard: string;
+  price_per_kg: number | null;
+  note: string;
+  is_active: boolean;
+  used: number;
+}
+export type ProcessKind = "heat" | "surface";
+export const PROCESS_KINDS: Record<ProcessKind, string> = { heat: "熱處理", surface: "表面處理" };
+export interface ProcessOption {
+  id: number;
+  kind: ProcessKind;
+  name: string;
+  price_per_kg: number | null;
+  note: string;
+  is_active: boolean;
+  sort: number;
+  used: number;
+}
+export type RollupSource = "item" | "part" | "sum" | "manual" | "estimate";
+export const ROLLUP_SOURCES: Record<RollupSource, string> = { item: "料號", part: "外購件", sum: "子件加總", manual: "手填", estimate: "估算" };
+export interface RollupInfo {
+  category: "make" | "buy" | null;
+  material: string;
+  heat_treatment: string;
+  surface_treatment: string;
+  unit_weight: number | null;
+  total_weight: number | null;
+  weight_source: RollupSource | null;
+  weight_partial: boolean;
+  measured_weight: number | null;
+  unit_cost: number | null;
+  total_cost: number | null;
+  cost_source: RollupSource | null;
+  cost_partial: boolean;
+  cost_note: string;
+}
+export interface RollupNode extends BomNode {
+  rollup: RollupInfo;
+  children: RollupNode[];
+}
+export interface RollupMissing {
+  path: string;
+  number: string;
+  name: string;
+  total_quantity: number;
+  reason: string;
+}
+export interface BomRollup {
+  document: BomDocBrief;
+  version_id: number;
+  number: string;
+  revision: string;
+  released: boolean;
+  unresolved: number;
+  lines: RollupNode[];
+  total_weight: number;
+  total_cost: number;
+  currency: string;
+  measured_weight: number | null;
+  weight_complete: boolean;
+  cost_complete: boolean;
+  categories: Record<"make" | "buy", { weight: number; cost: number; count: number }>;
+  materials: { material: string; weight: number; count: number; share: number }[];
+  missing_weight: RollupMissing[];
+  missing_cost: RollupMissing[];
+  foreign: { currency: string; amount: number }[];
 }

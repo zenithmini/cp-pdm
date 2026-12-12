@@ -65,6 +65,7 @@ export default function PartPage() {
             {part.unit_price != null ? `${part.unit_price.toLocaleString()} ${part.currency}` : "—"}
           </Descriptions.Item>
           <Descriptions.Item label="交期">{part.lead_time_days != null ? `${part.lead_time_days} 天` : "—"}</Descriptions.Item>
+          <Descriptions.Item label="重量">{part.weight != null ? `${part.weight} kg` : "—"}</Descriptions.Item>
           <Descriptions.Item label="單位">{part.unit}</Descriptions.Item>
           <Descriptions.Item label="ERP 同步">
             <ErpStatusTag erp={part.erp} />

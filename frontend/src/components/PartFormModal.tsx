@@ -44,6 +44,7 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
       vendor_id: v.vendor_id ?? null,
       unit_price: v.unit_price ?? null,
       lead_time_days: v.lead_time_days ?? null,
+      weight: v.weight ?? null,
       specs,
     };
     setSaving(true);
@@ -138,6 +139,11 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
           <Col span={4}>
             <Form.Item name="lead_time_days" label="交期（天）">
               <InputNumber min={0} style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+          <Col span={4}>
+            <Form.Item name="weight" label="重量（kg）">
+              <InputNumber min={0} step={0.1} style={{ width: "100%" }} />
             </Form.Item>
           </Col>
           <Col span={6}>

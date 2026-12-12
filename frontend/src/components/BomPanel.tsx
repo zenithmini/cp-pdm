@@ -9,12 +9,13 @@ import {
   ReloadOutlined,
   ShareAltOutlined,
 } from "@ant-design/icons";
-import { Alert, App, Button, Dropdown, Empty, Modal, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, App, Button, Dropdown, Empty, Modal, Segmented, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import BomEditor, { nodeToRow, rowToLine } from "@/components/BomEditor";
 import BomImportModal from "@/components/BomImportModal";
+import BomRollup from "@/components/BomRollup";
 import ItemPicker from "@/components/ItemPicker";
 import { canEdit as canEditUser, useCurrentUser } from "@/lib/session";
 import { api, authUrl, BOM_KINDS, BOM_SOURCES, DOC_TYPES, type BomNode, type BomSearchItem, type BomTree } from "@/lib/api";
@@ -48,6 +49,7 @@ export default function BomPanel({
   const [mapping, setMapping] = useState<BomNode | null>(null);
   const [mapItem, setMapItem] = useState<BomSearchItem | null>(null);
   const [expanded, setExpanded] = useState<React.Key[]>([]);
+  const [view, setView] = useState<"structure" | "rollup">("structure");
 
   const load = useCallback(async () => {
     const sp = new URLSearchParams({ levels: "0" });
@@ -167,7 +169,21 @@ export default function BomPanel({
         />
       )}
 
-      {rows.length === 0 ? (
+      {rows.length > 0 && (
+        <Segmented
+          value={view}
+          onChange={(v) => setView(v as "structure" | "rollup")}
+          options={[
+            { value: "structure", label: "BOM 結構" },
+            { value: "rollup", label: "重量與成本" },
+          ]}
+          data-testid="bom-view"
+        />
+      )}
+
+      {view === "rollup" && rows.length > 0 ? (
+        <BomRollup docId={docId} versionId={tree.version_id} />
+      ) : rows.length === 0 ? (
         <Empty
           description={
             canEdit ? "還沒有 BOM，可以手動編輯、匯入 Excel 或從組立 STEP 產生" : "沒有 BOM"
