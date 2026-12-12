@@ -8,6 +8,7 @@ import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
+import PortalSettingsCard from "@/components/PortalSettingsCard";
 import TitleblockSettingsCard from "@/components/TitleblockSettingsCard";
 
 type Level = "ok" | "warn" | "error";
@@ -229,6 +230,7 @@ export default function SystemPage() {
       <MarkupSettingsCard />
       <TitleblockSettingsCard />
       <FieldReportSettingsCard />
+      <PortalSettingsCard />
     </Space>
   );
 }

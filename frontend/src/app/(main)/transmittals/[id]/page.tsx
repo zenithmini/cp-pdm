@@ -36,6 +36,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import PortalCard from "@/components/PortalCard";
 import TransmittalFlags from "@/components/TransmittalFlags";
 import TransmittalHeaderForm, { headerBody, type HeaderValues } from "@/components/TransmittalHeaderForm";
 import {
@@ -401,7 +402,7 @@ export default function TransmittalDetailPage() {
               <>
                 <Descriptions.Item label="回覆">
                   <Tag color={REPLY_CODES[t.reply_code].color}>{REPLY_CODES[t.reply_code].label}</Tag>
-                  {t.reply_on}（{t.replied_by} 登記）
+                  {t.reply_on}（{t.reply_source === "portal" ? `廠商線上回覆：${t.replied_by}` : `${t.replied_by} 登記`}）
                 </Descriptions.Item>
                 <Descriptions.Item label="回覆附檔">
                   {t.reply_filename ? <a href={`/api/transmittals/${t.id}/reply-file`}>{t.reply_filename}</a> : "—"}
@@ -414,6 +415,8 @@ export default function TransmittalDetailPage() {
           </Descriptions>
         )}
       </Card>
+
+      {t.status !== "draft" && <PortalCard t={t} editable={editable} onChange={apply} />}
 
       <Card
         title={`文件（${t.items.length} 項，共 ${t.items.reduce((s, i) => s + i.copies, 0)} 份）`}
