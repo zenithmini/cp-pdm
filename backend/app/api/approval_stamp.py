@@ -4,21 +4,25 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.deps import DB, Admin, CurrentUser
-from app.services import approval_stamp
+from app.services import approval_stamp, qr
 
 router = APIRouter(prefix="/api/approval-stamp", tags=["approval-stamp"])
 
 
+def _out(cfg: dict) -> dict:
+    return {**cfg, "qr_base_url": qr.base_url()}
+
+
 @router.get("/settings")
 def get_settings(db: DB, _: CurrentUser):
-    return approval_stamp.get_config(db)
+    return _out(approval_stamp.get_config(db))
 
 
 @router.put("/settings")
 def put_settings(db: DB, user: Admin, body: dict):
     cfg = approval_stamp.save_config(db, body, user)
     db.commit()
-    return cfg
+    return _out(cfg)
 
 
 @router.post("/preview")

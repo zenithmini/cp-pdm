@@ -156,10 +156,13 @@ class VersionOut(ORM):
     titleblock: dict | None = None
     # 發行核准章（P24）：發行當下的簽核快照
     approval: dict | None = None
+    # 圖面 QR 碼查詢代碼（P25，只有已發行版本）
+    qr_token: str | None = None
 
     @classmethod
     def build(cls, v) -> "VersionOut":
         from app.services.cad import version_status
+        from app.services.qr import token_for as qr_token_for
         from app.services.titleblock import summary as titleblock_summary
         from app.services.watermark import state_of
 
@@ -190,6 +193,7 @@ class VersionOut(ORM):
             watermark_state=state_of(v.document, v),
             titleblock=titleblock_summary(v),
             approval=v.approval,
+            qr_token=qr_token_for(v.id) if v.released_at else None,
         )
 
 
