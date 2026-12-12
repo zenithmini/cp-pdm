@@ -145,10 +145,17 @@ class Document(Base):
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    # 定期複審（P27，只用於規範、表單、型錄）：負責人空白時用建立者；週期空白用類別預設，0 = 不需複審
+    review_owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_documents_review_owner_id"))
+    review_months: Mapped[int | None] = mapped_column(Integer)
+    last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_due: Mapped[date | None] = mapped_column(Date, index=True)
+    review_reminded_on: Mapped[date | None] = mapped_column(Date)
 
     project: Mapped[Project | None] = relationship()
     category: Mapped[Category | None] = relationship()
-    created_by: Mapped[User] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    review_owner: Mapped[User | None] = relationship(foreign_keys=[review_owner_id])
     versions: Mapped[list["DocumentVersion"]] = relationship(
         back_populates="document", order_by="DocumentVersion.id", cascade="all, delete-orphan"
     )
@@ -1318,4 +1325,25 @@ class FieldReportReply(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     report: Mapped[FieldReport] = relationship(back_populates="replies")
+    user: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P27：定期複審
+
+
+class PeriodicReview(Base):
+    """規範、表單、型錄的定期複審紀錄。result：valid 仍有效／revise 需改版。"""
+
+    __tablename__ = "document_periodic_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    result: Mapped[str] = mapped_column(String(16))
+    comment: Mapped[str] = mapped_column(Text, default="")
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion | None] = relationship()
     user: Mapped[User] = relationship()

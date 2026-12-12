@@ -349,6 +349,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
 
     items.on_released(db, doc, user, v.revision)
     erp.on_released(db, doc, v)
+    from app.services import periodic_review
+
+    periodic_review.on_released(db, doc, user)
     return v
 
 
@@ -402,5 +405,8 @@ def obsolete(db: Session, doc: Document, user: User) -> None:
     if doc.checkout:
         raise VersioningError(409, f"文件被 {doc.checkout.user.display_name} 簽出中，請先簽入或取消簽出")
     doc.state = DocState.obsolete
+    from app.services import periodic_review
+
+    periodic_review.recompute(db, doc)
     db.flush()
     audit.log(db, user, "obsolete", "document", doc.id)
