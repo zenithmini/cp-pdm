@@ -68,8 +68,11 @@ def _load(db, transmittal_id: int):
 
 
 def _detail(db, transmittal_id: int) -> dict:
+    from app.services import portal
+
     db.expire_all()
-    return transmittals.out(_load(db, transmittal_id))
+    t = _load(db, transmittal_id)
+    return {**transmittals.out(t), "portal": portal.out(db, t)}
 
 
 def _item(t, item_id: int) -> TransmittalItem:
@@ -176,7 +179,7 @@ def create_transmittal(db: DB, user: Editor, body: TransmittalIn):
 
 @router.get("/transmittals/{transmittal_id}")
 def get_transmittal(db: DB, _: CurrentUser, transmittal_id: int):
-    return transmittals.out(_load(db, transmittal_id))
+    return _detail(db, transmittal_id)
 
 
 @router.put("/transmittals/{transmittal_id}")

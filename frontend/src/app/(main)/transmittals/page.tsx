@@ -173,6 +173,9 @@ function List() {
                 <Tag color={TRANSMITTAL_STATUS[t.status].color}>{TRANSMITTAL_STATUS[t.status].label}</Tag>
                 {t.reply_code && <Tag color={REPLY_CODES[t.reply_code].color}>{REPLY_CODES[t.reply_code].label}</Tag>}
                 <TransmittalFlags t={t} />
+                {t.status === "issued" && t.acknowledged_at && <Tag color="cyan">已簽收</Tag>}
+                {t.status === "issued" && !t.acknowledged_at && t.portal_link && !t.portal_opened_at && <Tag>廠商未開啟</Tag>}
+                {t.reply_source === "portal" && t.reply_code && <Tag color="blue">線上回覆</Tag>}
               </Space>
             ),
           },

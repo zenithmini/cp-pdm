@@ -337,6 +337,14 @@ export const ACTIONS: Record<string, string> = {
   number_release: "釋出圖號",
   number_settings: "修改圖號申請設定",
   transmittal_download: "下載發圖檔案包",
+  portal_link: "產生／延長廠商連結",
+  portal_send: "寄送廠商連結",
+  portal_revoke: "收回廠商連結",
+  portal_view: "廠商開啟連結",
+  portal_download: "廠商下載檔案",
+  portal_ack: "廠商簽收",
+  portal_reply: "廠商線上回覆",
+  portal_settings: "修改廠商入口設定",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
   recipient_update: "修改收件單位",
@@ -1332,6 +1340,10 @@ export interface TransmittalBrief {
   superseded: boolean;
   created_by: string;
   created_at: string;
+  acknowledged_at: string | null;
+  portal_opened_at: string | null;
+  portal_link: boolean;
+  reply_source: "internal" | "portal";
 }
 export interface TransmittalItem {
   id: number;
@@ -1355,6 +1367,71 @@ export interface Transmittal extends TransmittalBrief {
   cancel_reason: string;
   ecn: { id: number; number: string } | null;
   items: TransmittalItem[];
+  portal: TransmittalPortal;
+}
+/** 廠商入口（P29）：發圖單的專屬連結狀態（內部看）。 */
+export interface TransmittalPortal {
+  url: string;
+  state: "none" | "active" | "expired";
+  expires_at: string | null;
+  sent_at: string | null;
+  opened_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_name: string;
+  reply_source: "internal" | "portal";
+  reply_name: string;
+  can_email: boolean;
+  recipient_email: string;
+  smtp: boolean;
+  enabled: boolean;
+}
+export interface PortalActivity {
+  at: string;
+  action: string;
+  user: string | null;
+  detail: Record<string, unknown>;
+}
+export interface PortalSettings {
+  enabled: boolean;
+  expire_days: number;
+  auto_email: boolean;
+}
+/** 廠商入口頁（免登入）看到的發圖單。 */
+export interface PortalView {
+  company: string;
+  number: string;
+  recipient_name: string;
+  recipient_contact: string;
+  project: { code: string; name: string } | null;
+  purpose: TransmittalPurpose;
+  purpose_label: string;
+  subject: string;
+  note: string;
+  file_format: string;
+  status: TransmittalStatus;
+  cancelled: boolean;
+  cancel_reason: string;
+  issued_on: string | null;
+  issued_by: string;
+  reply_due: string | null;
+  expires_on: string | null;
+  items: {
+    id: number;
+    seq: number;
+    number: string;
+    revision: string;
+    title: string;
+    copies: number;
+    note: string;
+    files: { n: number; name: string; kind: "pdf" | "original" }[];
+    file_notes: string[];
+    newer_revision: string | null;
+  }[];
+  acknowledged_at: string | null;
+  acknowledged_name: string;
+  can_reply: boolean;
+  reply_codes: Record<string, string>;
+  reply: { code: string; label: string; on: string; note: string; filename: string; name: string; source: string } | null;
 }
 export interface TransmittalList {
   items: TransmittalBrief[];

@@ -999,6 +999,15 @@ class Transmittal(Base):
     reminded_on: Mapped[date | None] = mapped_column(Date)
     # 依哪張 ECN 重發（P22）
     ecn_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id", ondelete="SET NULL"), index=True)
+    # 廠商入口（P29）：專屬連結、開啟、簽收與線上回覆
+    portal_token: Mapped[str | None] = mapped_column(String(32), unique=True)
+    portal_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    portal_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    portal_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_name: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    reply_source: Mapped[str] = mapped_column(String(16), default="internal", server_default="internal")  # internal / portal
+    reply_name: Mapped[str] = mapped_column(String(100), default="", server_default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
