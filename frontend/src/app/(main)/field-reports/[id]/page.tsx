@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import LessonFromSource from "@/components/LessonFromSource";
 import { api, FIELD_REPORT_STATUS, type FieldReport } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -82,6 +83,7 @@ export default function FieldReportPage() {
         extra={
           editable && (
             <Space wrap>
+              <LessonFromSource sourceType="field_report" sourceId={r.id} />
               {r.status === "open" && (
                 <Button icon={<UserAddOutlined />} loading={busy} onClick={() => act("acknowledge")}>
                   認領

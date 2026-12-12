@@ -370,6 +370,14 @@ export const ACTIONS: Record<string, string> = {
   paper_return: "歸還紙本正本",
   paper_extend: "延長紙本借期",
   paper_settings: "修改紙本圖設定",
+  lesson_create: "新增設計經驗",
+  lesson_update: "修改設計經驗",
+  lesson_archive: "封存設計經驗",
+  lesson_restore: "恢復設計經驗",
+  lesson_settings: "修改設計經驗設定",
+  checklist_create: "新增送審檢查表",
+  checklist_update: "修改送審檢查表",
+  checklist_delete: "刪除送審檢查表",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
   recipient_update: "修改收件單位",
@@ -681,6 +689,8 @@ export interface Review extends ReviewBrief {
   markup_block: boolean;
   can_markup: boolean;
   warnings: string[];
+  /** 送審前檢查快照（P32） */
+  checklist?: ReviewChecklist | null;
 }
 export interface ECRBrief {
   id: number;
@@ -2343,4 +2353,109 @@ export interface PaperSettings {
   recall_days: number;
   loan_days: number;
   include_reference: boolean;
+}
+
+// ---------------------------------------------------------------- P32：設計經驗庫與送審檢查表
+export type LessonSeverity = "info" | "important" | "critical";
+export const LESSON_SEVERITY: Record<LessonSeverity, { label: string; color: string }> = {
+  info: { label: "參考", color: "default" },
+  important: { label: "重要", color: "gold" },
+  critical: { label: "必看", color: "red" },
+};
+export const LESSON_SOURCES: Record<string, string> = { manual: "手動", field_report: "現場回報", ecr: "ECR", submittal: "廠商送審" };
+export interface Lesson {
+  id: number;
+  number: string;
+  title: string;
+  problem: string;
+  cause: string;
+  recommendation: string;
+  severity: LessonSeverity;
+  tags: string[];
+  doc_types: string[];
+  category: { id: number; name: string } | null;
+  project: { id: number; code: string; name: string } | null;
+  scope: string;
+  status: "active" | "archived";
+  source: { type: string; id: number | null; label: string; link: string };
+  documents: { id: number; number: string; title: string }[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  can_edit: boolean;
+  linked?: boolean;
+}
+export interface LessonDraft {
+  title: string;
+  problem: string;
+  cause: string;
+  recommendation: string;
+  severity: LessonSeverity;
+  tags: string[];
+  doc_types: string[];
+  project_id: number | null;
+  category_id?: number | null;
+  document_ids: number[];
+  documents: { id: number; number: string; title: string }[];
+  source_type: string;
+  source_id: number | null;
+  source_label: string;
+}
+export interface LessonList {
+  items: Lesson[];
+  total: number;
+  counts: Record<LessonSeverity, number>;
+}
+export interface Checklist {
+  id: number;
+  name: string;
+  description: string;
+  doc_types: string[];
+  category: { id: number; name: string } | null;
+  project: { id: number; code: string; name: string } | null;
+  scope: string;
+  is_active: boolean;
+  items: { id: number; text: string }[];
+  created_by: string;
+  updated_at: string;
+}
+export interface LessonSettings {
+  enabled: boolean;
+  enforce: boolean;
+  lesson_min_severity: LessonSeverity;
+}
+export interface SubmitChecklist extends LessonSettings {
+  checklists: { id: number; name: string; description: string; documents: string[]; items: { key: string; text: string; required: boolean }[] }[];
+  lessons: {
+    key: string;
+    id: number;
+    number: string;
+    title: string;
+    problem: string;
+    recommendation: string;
+    severity: LessonSeverity;
+    required: boolean;
+    documents: string[];
+    linked: boolean;
+  }[];
+  required: number;
+}
+export interface ReviewChecklist {
+  confirmed_at: string;
+  by: string;
+  enforce: boolean;
+  missing: number;
+  items: {
+    key: string;
+    kind: "check" | "lesson";
+    group: string;
+    text: string;
+    recommendation?: string;
+    severity?: LessonSeverity;
+    required: boolean;
+    checked: boolean;
+    documents: string[];
+    lesson_id?: number;
+    number?: string;
+  }[];
 }

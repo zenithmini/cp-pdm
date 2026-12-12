@@ -27,6 +27,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FileViewer from "@/components/FileViewer";
+import ReviewChecklistCard from "@/components/ReviewChecklistCard";
 import { useCurrentUser } from "@/lib/session";
 import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, TITLEBLOCK_STATUS, type Review, type Version } from "@/lib/api";
 import DownloadButton from "@/components/DownloadButton";
@@ -295,6 +296,8 @@ export default function ReviewPage() {
           ]}
         />
       </Card>
+
+      {r.checklist && <ReviewChecklistCard data={r.checklist} />}
 
       {r.ecr && <EcrImpactCard ecrId={r.ecr.id} />}
 

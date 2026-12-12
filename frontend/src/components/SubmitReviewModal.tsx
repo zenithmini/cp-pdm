@@ -3,8 +3,9 @@
 import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type Review, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import PrecheckPanel from "./ai/PrecheckPanel";
+import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
 
 export interface SubmitDoc {
   id: number;
@@ -31,6 +32,8 @@ export default function SubmitReviewModal({
   const [unresolved, setUnresolved] = useState<string[]>([]);
   const [tbIssues, setTbIssues] = useState<{ number: string; messages: string[]; error: boolean }[]>([]);
   const [tbBlock, setTbBlock] = useState(false);
+  const [checklist, setChecklist] = useState<SubmitChecklist | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -44,6 +47,11 @@ export default function SubmitReviewModal({
           .catch(() => null),
       ),
     ).then((r) => setUnresolved(r.filter((x): x is string => !!x)));
+    // 送審前檢查（P32）：適用的檢查表與必看設計經驗
+    setChecked([]);
+    api<SubmitChecklist>(`/api/lessons/for-submit?document_ids=${docKey}`)
+      .then((c) => setChecklist(c.enabled && (c.checklists.length || c.lessons.length) ? c : null))
+      .catch(() => setChecklist(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -74,7 +82,7 @@ export default function SubmitReviewModal({
     try {
       const r = await api<Review>("/api/reviews", {
         method: "POST",
-        json: { document_ids: docs.map((d) => d.id), title: v.title ?? "", comment: v.comment ?? "" },
+        json: { document_ids: docs.map((d) => d.id), title: v.title ?? "", comment: v.comment ?? "", checklist_confirmed: checked },
       });
       message.success(`已送審：${r.number}，目前在「${r.current_step_name}」`);
       form.resetFields();
@@ -87,8 +95,21 @@ export default function SubmitReviewModal({
     }
   }
 
+  const missing = missingCount(checklist, checked);
+  const blocked = !!checklist?.enforce && missing > 0;
+
   return (
-    <Modal title="送審發行" width={720} open={open} onOk={submit} okText="送出" confirmLoading={saving} onCancel={onClose} destroyOnHidden>
+    <Modal
+      title="送審發行"
+      width={720}
+      open={open}
+      onOk={submit}
+      okText={blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okButtonProps={{ disabled: blocked }}
+      confirmLoading={saving}
+      onCancel={onClose}
+      destroyOnHidden
+    >
       <List
         size="small"
         bordered
@@ -137,6 +158,7 @@ export default function SubmitReviewModal({
           }
         />
       )}
+      {checklist && <SubmitChecklistPanel data={checklist} checked={checked} onChange={setChecked} multi={docs.length > 1} />}
       <div style={{ marginBottom: 16 }}>
         <PrecheckPanel documentIds={docs.map((d) => d.id)} />
       </div>
