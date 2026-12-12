@@ -51,7 +51,7 @@ def export(
     stuck_days: float = Query(3, ge=0, le=365),
 ):
     start, end = _params(start, end)
-    data = reports.summary(db, start, end, project_id, stuck_days)
+    data = reports.summary(db, start, end, project_id, stuck_days, with_rows=True)
     if project_id is None:
         label = "全部專案"
     elif project_id == 0:

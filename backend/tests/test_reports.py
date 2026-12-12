@@ -245,7 +245,7 @@ def test_export_for_viewer(client, admin, make_user):
     r = client.get("/api/reports/export.xlsx", headers=view, params={"project_id": p1["id"]})
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     wb = load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["專案進度", "未發行文件", "審核", "卡關清單", "ECR_ECN", "交付逾期", "每月趨勢"]
+    assert wb.sheetnames == ["專案進度", "未發行文件", "審核", "卡關清單", "ECR_ECN", "交付逾期", "每月趨勢", "現場回報統計", "現場回報明細"]
     assert "P1 專案P1" in wb["專案進度"]["A1"].value
     assert wb["專案進度"]["A3"].value == "P1" and wb["未發行文件"]["C3"].value == "RSH320AA0000"
     logs = client.get("/api/audit", headers=admin, params={"action": "report_export"}).json()
