@@ -68,11 +68,12 @@ def _load(db, transmittal_id: int):
 
 
 def _detail(db, transmittal_id: int) -> dict:
-    from app.services import portal
+    from app.services import paper_copies, portal
 
     db.expire_all()
     t = _load(db, transmittal_id)
-    return {**transmittals.out(t), "portal": portal.out(db, t)}
+    n, total = paper_copies.count_for_transmittal(db, t.id)
+    return {**transmittals.out(t), "portal": portal.out(db, t), "paper_copies": {"count": n, "copies": total}}
 
 
 def _item(t, item_id: int) -> TransmittalItem:

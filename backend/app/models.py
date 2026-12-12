@@ -1471,3 +1471,74 @@ class SubmittalComment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     user: Mapped[User] = relationship()
+
+
+class PaperCopy(Base):
+    """紙本圖登記（P31）：某一版發給某個持有者的若干份，或資料室正本（可借閱）。
+    文件出新版或作廢時改為待回收，追蹤到已回收／已銷毀為止。"""
+
+    __tablename__ = "paper_copies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id"))
+    copies: Mapped[int] = mapped_column(Integer, default=1)
+    holder_name: Mapped[str] = mapped_column(String(200), default="")
+    holder_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    recipient_id: Mapped[int | None] = mapped_column(ForeignKey("recipients.id"))
+    location: Mapped[str] = mapped_column(String(200), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="issued", index=True)  # issued / master
+    transmittal_id: Mapped[int | None] = mapped_column(ForeignKey("transmittals.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    recall_reason: Mapped[str] = mapped_column(String(32), default="")  # superseded / obsolete / transmittal_cancelled
+    recalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recall_due: Mapped[date | None] = mapped_column(Date)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    return_note: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+    holder_user: Mapped[User | None] = relationship(foreign_keys=[holder_user_id])
+    recipient: Mapped[Recipient | None] = relationship()
+    transmittal: Mapped[Transmittal | None] = relationship()
+    returned_by: Mapped[User | None] = relationship(foreign_keys=[returned_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    loans: Mapped[list["PaperLoan"]] = relationship(back_populates="copy", order_by="PaperLoan.id", cascade="all, delete-orphan")
+
+    @property
+    def open_loan(self) -> "PaperLoan | None":
+        return next((x for x in self.loans if x.returned_at is None), None)
+
+
+class PaperLoan(Base):
+    """資料室正本借閱（P31）：同一份正本同時只能有一筆未歸還。"""
+
+    __tablename__ = "paper_loans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    copy_id: Mapped[int] = mapped_column(ForeignKey("paper_copies.id", ondelete="CASCADE"), index=True)
+    borrower_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    borrower_name: Mapped[str] = mapped_column(String(100), default="")
+    borrowed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    due_on: Mapped[date] = mapped_column(Date)
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+    copy: Mapped[PaperCopy] = relationship(back_populates="loans")
+    borrower_user: Mapped[User | None] = relationship(foreign_keys=[borrower_user_id])
+    received_by: Mapped[User | None] = relationship(foreign_keys=[received_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+
+    @property
+    def borrower_label(self) -> str:
+        return self.borrower_user.display_name if self.borrower_user else self.borrower_name

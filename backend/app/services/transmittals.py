@@ -470,8 +470,9 @@ def issue(db: Session, t: Transmittal, user: User) -> None:
         purpose=t.purpose.value, documents=[number_with_revision(i.document, i.version.revision) for i in t.items],
     )
     db.flush()
-    from app.services import portal
+    from app.services import paper_copies, portal
 
+    paper_copies.on_transmittal_issued(db, t, user)
     portal.on_issued(db, t, user)
 
 
@@ -521,6 +522,9 @@ def cancel(db: Session, t: Transmittal, user: User, reason: str) -> None:
     t.cancel_reason = reason.strip()
     audit.log(db, user, "transmittal_cancel", "transmittal", t.id, number=t.number, reason=t.cancel_reason)
     db.flush()
+    from app.services import paper_copies
+
+    paper_copies.on_transmittal_cancelled(db, t, user)
 
 
 # ---------------------------------------------------------------- 提醒

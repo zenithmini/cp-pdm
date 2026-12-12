@@ -352,6 +352,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
     from app.services import periodic_review
 
     periodic_review.on_released(db, doc, user)
+    from app.services import paper_copies
+
+    paper_copies.on_released(db, doc, user)
     return v
 
 
@@ -410,3 +413,6 @@ def obsolete(db: Session, doc: Document, user: User) -> None:
     periodic_review.recompute(db, doc)
     db.flush()
     audit.log(db, user, "obsolete", "document", doc.id)
+    from app.services import paper_copies
+
+    paper_copies.on_obsolete(db, doc, user)

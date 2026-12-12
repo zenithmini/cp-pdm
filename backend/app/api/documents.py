@@ -240,6 +240,9 @@ def _full(db, doc_id: int) -> DocumentOut:
     from app.services import periodic_review
 
     out.periodic_review = periodic_review.info(db, doc)
+    from app.services import paper_copies
+
+    out.paper_recall_count = paper_copies.recall_count(db, doc.id)
     return out
 
 
