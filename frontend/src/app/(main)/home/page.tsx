@@ -4,8 +4,9 @@ import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
+import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const OLD_CHECKOUT_DAYS = 14;
 
@@ -64,6 +65,9 @@ export default function HomePage() {
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
     { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
+    ...(c.periodic_review
+      ? [{ key: "periodic_review", title: "待複審的規範型錄", value: c.periodic_review, href: "/periodic-review?mine=1" }]
+      : []),
     ...(c.field_reports
       ? [{ key: "field_reports", title: "待處理的現場回報", value: c.field_reports, href: "/field-reports?mine=1" }]
       : []),
@@ -261,6 +265,27 @@ export default function HomePage() {
             />
           </ListCard>
         </Col>
+        {!!c.periodic_review && (
+          <Col xs={24}>
+            <ListCard title="待複審的規範與型錄" count={c.periodic_review} more="/periodic-review?mine=1">
+              <List
+                size="small"
+                data-testid="my-periodic-review"
+                dataSource={data.periodic_review ?? []}
+                renderItem={(d) => (
+                  <List.Item extra={<PeriodicReviewTag info={d.periodic_review} />}>
+                    <Space wrap>
+                      <Link href={`/documents/${d.id}`}>{d.doc_number || d.title}</Link>
+                      <span>{d.title}</span>
+                      <Tag>{DOC_TYPES[d.doc_type]}</Tag>
+                      <Typography.Text type="secondary">到期日 {d.periodic_review.due}</Typography.Text>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
         {!!c.field_reports && (
           <Col xs={24}>
             <ListCard title="待處理的現場回報" count={c.field_reports} more="/field-reports?mine=1">

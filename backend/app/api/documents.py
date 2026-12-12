@@ -175,6 +175,11 @@ def search_documents(
         .limit(limit)
     ).all()
     items = [DocumentOut.build(d) for d in docs]
+    from app.services import periodic_review
+
+    pr_cfg = periodic_review.get_config(db)
+    for d, out in zip(docs, items):
+        out.periodic_review = periodic_review.info(db, d, pr_cfg)
     if q and content:
         hits = content_svc.content_hits(db, [d.id for d in docs], q)
         for it in items:
@@ -232,6 +237,9 @@ def _full(db, doc_id: int) -> DocumentOut:
     from app.services import field_reports
 
     out.open_field_reports = field_reports.open_count(db, doc.id)
+    from app.services import periodic_review
+
+    out.periodic_review = periodic_review.info(db, doc)
     return out
 
 
