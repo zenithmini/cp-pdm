@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.deps import DB, OptionalUser
 from app.models import DocState, DocumentVersion
-from app.services import approval_stamp, audit, impact, login_guard, qr
+from app.services import approval_stamp, audit, field_reports, impact, login_guard, qr
 
 router = APIRouter(prefix="/api/qr", tags=["qr"])
 
@@ -16,6 +16,11 @@ def _rev(v: DocumentVersion | None) -> dict | None:
     if not v:
         return None
     return {"revision": v.revision, "released_at": v.released_at, "full_number": v.full_number}
+
+
+def _report_enabled(db, user) -> bool:
+    fr = field_reports.get_config(db)
+    return bool(fr["enabled"] and (user is not None or fr["public"]))
 
 
 @router.get("/{token}")
@@ -68,6 +73,7 @@ def lookup(db: DB, user: OptionalUser, token: str, request: Request):
         "verdict": verdict,
         "changes": changes,
         "logged_in": user is not None,
+        "report_enabled": _report_enabled(db, user),
     }
     if user:
         out |= {"document_id": doc.id, "latest_version_id": latest.id if latest else None, "version_id": v.id}

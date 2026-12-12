@@ -225,6 +225,7 @@ class DocumentOut(BaseModel):
     parts: list["PartBrief"] = []
     active_review: "ReviewBrief | None" = None
     content_hit: dict | None = None  # 搜尋檔案內容時：{page, snippet}
+    open_field_reports: int = 0  # 未結的現場回報（P26，只在單筆查詢時計算）
 
     @classmethod
     def build(cls, d, with_parts: bool = False, review=None) -> "DocumentOut":
