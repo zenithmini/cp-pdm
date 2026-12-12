@@ -1107,6 +1107,46 @@ export interface ReportSummary {
   changes: ChangeReport;
   trend: { months: string[]; series: Record<"documents" | "releases" | "reviews" | "ecns", number[]> };
   deliverables: DeliverableReport;
+  /** 現場回報統計（P28） */
+  field_reports?: FieldReportStats;
+}
+
+export interface FieldReportDayStat {
+  count: number;
+  avg_days: number | null;
+  median_days: number | null;
+  max_days: number | null;
+}
+export interface FieldReportStats {
+  total: number;
+  status: Record<FieldReportStatus, number>;
+  converted_ratio: number | null;
+  old_version: number;
+  old_version_ratio: number | null;
+  with_photos_ratio: number | null;
+  response: FieldReportDayStat;
+  resolve: FieldReportDayStat;
+  slow_response: number;
+  slow_response_days: number;
+  categories: { category: string; label: string; count: number; converted: number; avg_resolve_days: number | null }[];
+  documents: { id: number; doc_number: string; title: string; count: number; open: number; converted: number; old_version: number }[];
+  projects: { project_id: number; code: string; name: string; count: number; open: number }[];
+  sources: { source: string; count: number; converted: number }[];
+  handlers: { user: string; count: number; open: number; avg_resolve_days: number | null }[];
+  unassigned: number;
+  trend: { months: string[]; new: number[]; closed: number[] };
+  open: {
+    id: number;
+    number: string;
+    doc_number: string;
+    title: string;
+    revision: string;
+    category_label: string;
+    status: FieldReportStatus;
+    assignee: string | null;
+    age_days: number;
+    old_version: boolean;
+  }[];
 }
 
 // ---------------------------------------------------------------- 圖面版本比對（P15）
@@ -1935,6 +1975,7 @@ export interface FieldReport {
   resolution: string;
   resolved_by: UserBrief | null;
   resolved_at: string | null;
+  first_response_at?: string | null;
   created_at: string;
   updated_at: string;
   photos?: { n: number; width: number; height: number; size: number }[];
