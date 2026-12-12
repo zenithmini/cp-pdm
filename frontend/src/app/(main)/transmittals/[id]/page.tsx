@@ -421,7 +421,11 @@ export default function TransmittalDetailPage() {
       <Card
         title={`文件（${t.items.length} 項，共 ${t.items.reduce((s, i) => s + i.copies, 0)} 份）`}
         extra={
-          canChange && (
+          !canChange && t.paper_copies?.count ? (
+            <Link href={`/paper-copies?tab=all&transmittal_id=${t.id}`} data-testid="transmittal-paper">
+              已自動登記 {t.paper_copies.copies} 份紙本
+            </Link>
+          ) : canChange && (
             <Space wrap>
               <div style={{ width: 340 }}>
                 <DocPicker value={picked} onChange={setPicked} placeholder="輸入圖號或名稱加入文件" />

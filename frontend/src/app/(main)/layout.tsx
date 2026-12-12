@@ -33,6 +33,7 @@ import {
   SendOutlined,
   NotificationOutlined,
   ScheduleOutlined,
+  CopyOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -127,6 +128,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "transmittals",
     "field-reports",
     "submittals",
+    "paper-copies",
     "delegations",
     "groups",
     "workflows",
@@ -229,6 +231,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "submittals",
           icon: <FileDoneOutlined />,
           label: <Link href="/submittals">廠商送審</Link>,
+        },
+        {
+          key: "paper-copies",
+          icon: <CopyOutlined />,
+          label: <Link href="/paper-copies">紙本圖</Link>,
         },
         {
           key: "field-reports",
