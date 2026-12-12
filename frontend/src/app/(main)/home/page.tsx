@@ -4,7 +4,7 @@ import { ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS } from "@/lib/api";
+import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS, SUBMITTAL_STATUS } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
@@ -65,6 +65,9 @@ export default function HomePage() {
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
     { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
+    ...(c.submittals
+      ? [{ key: "submittals", title: "待我審查的廠商送審", value: c.submittals, href: "/submittals?mine=1" }]
+      : []),
     ...(c.periodic_review
       ? [{ key: "periodic_review", title: "待複審的規範型錄", value: c.periodic_review, href: "/periodic-review?mine=1" }]
       : []),
@@ -265,6 +268,39 @@ export default function HomePage() {
             />
           </ListCard>
         </Col>
+        {!!c.submittals && (
+          <Col xs={24}>
+            <ListCard title="待我審查的廠商送審" count={c.submittals} more="/submittals?mine=1">
+              <List
+                size="small"
+                data-testid="my-submittals"
+                dataSource={data.submittals ?? []}
+                renderItem={(s) => (
+                  <List.Item
+                    extra={
+                      s.overdue === "review" ? (
+                        <Tag color="red">審查逾期</Tag>
+                      ) : s.overdue === "vendor" ? (
+                        <Tag color="orange">廠商逾期未送</Tag>
+                      ) : (
+                        <Tag color={SUBMITTAL_STATUS[s.status].color}>{SUBMITTAL_STATUS[s.status].label}</Tag>
+                      )
+                    }
+                  >
+                    <Space wrap>
+                      <Link href={`/submittals/${s.id}`}>{s.number}</Link>
+                      <span>{s.title}</span>
+                      <Typography.Text type="secondary">
+                        {s.vendor_name}・第 {s.round_count} 次{s.review_due ? `・審查期限 ${s.review_due}` : ""}
+                        {s.role === "co_reviewer" ? "・會簽" : ""}
+                      </Typography.Text>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
         {!!c.periodic_review && (
           <Col xs={24}>
             <ListCard title="待複審的規範與型錄" count={c.periodic_review} more="/periodic-review?mine=1">

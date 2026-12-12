@@ -216,12 +216,13 @@ def template(_: CurrentUser):
 @router.post("/system/deliverable-reminders")
 def run_reminders(db: DB, user: Admin):
     """立即執行交付提醒（平常由背景排程每天執行）。"""
-    from app.services import numbering, periodic_review, transmittals
+    from app.services import numbering, periodic_review, submittals, transmittals
 
     stats = deliverables.send_reminders(db)
     stats.update(transmittals.send_reminders(db))
     stats.update(numbering.send_reminders(db))
     stats.update(periodic_review.send_reminders(db))
+    stats.update(submittals.send_reminders(db))
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats
