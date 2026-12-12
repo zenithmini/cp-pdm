@@ -243,6 +243,7 @@ def test_avoid_content(client, admin, monkeypatch):
     from app.services import approval_stamp
 
     client.put("/api/watermark/settings", headers=admin, json={"enabled": False})
+    settings(client, admin, qr=False)  # QR 碼是黑色，會被當成黑塊；QR 碼的位置另在 test_qr 驗證
     renders = []
     real = approval_stamp._render_ink
     monkeypatch.setattr(approval_stamp, "_render_ink", lambda page: renders.append(1) or real(page))
@@ -260,10 +261,10 @@ def test_avoid_content(client, admin, monkeypatch):
     assert len(renders) == 1  # 同一份檔案用快取，不再轉圖
 
     # 關閉避開：蓋在設定的位置（和黑塊重疊）
-    settings(client, admin, avoid_content=False)
+    settings(client, admin, avoid_content=False, qr=False)
     data = dl(client, admin, doc, v)
     assert overlaps(red_box(data), black_box(data))
-    settings(client, admin, avoid_content=True)
+    settings(client, admin, avoid_content=True, qr=False)
 
     # 整頁塗黑：找不到空白處，退回設定的位置（章仍然蓋得上去）
     full = upload(client, admin, "RSH320AG0000", "全黑", data=block_pdf(full=True))

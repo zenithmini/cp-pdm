@@ -385,6 +385,13 @@ export default function DocumentPage() {
                                         {a.proxy ? `（${a.proxy} 代）` : ""} {a.date}
                                       </div>
                                     ))}
+                                    {r.qr_token && (
+                                      <div style={{ marginTop: 4 }}>
+                                        <a href={`/q/${r.qr_token}`} target="_blank" rel="noreferrer" style={{ color: "#91caff" }}>
+                                          QR 查詢頁
+                                        </a>
+                                      </div>
+                                    )}
                                   </div>
                                 }
                               >

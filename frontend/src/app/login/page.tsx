@@ -6,6 +6,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, auth } from "@/lib/api";
 
+/** 登入後要回去的站內頁面（例如圖面 QR 碼查詢頁）；只接受 / 開頭、不是 // 開頭的路徑，避免被導到外站。 */
+function safeNext(): string | null {
+  if (typeof window === "undefined") return null;
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
+  return next;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { message } = App.useApp();
@@ -67,7 +75,7 @@ export default function LoginPage() {
         body: new URLSearchParams(values),
       });
       auth.set(res.access_token);
-      router.replace("/home");
+      router.replace(safeNext() ?? "/home");
     } catch (e) {
       message.error((e as Error).message);
     } finally {

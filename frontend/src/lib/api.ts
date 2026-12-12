@@ -63,6 +63,7 @@ export interface Version {
   watermark_state: WatermarkState;
   titleblock: TitleblockSummary | null;
   approval: ApprovalSnapshot | null;
+  qr_token: string | null;
 }
 
 // ---------------------------------------------------------------- 浮水印（P13）
@@ -293,6 +294,7 @@ export const ACTIONS: Record<string, string> = {
   titleblock_settings: "修改標題欄檢查設定",
   titleblock_check_all: "檢查全部圖面標題欄",
   approval_stamp_settings: "修改核准章設定",
+  qr_scan: "掃描圖面 QR 碼",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -1842,6 +1844,35 @@ export interface ApprovalStampSettings {
   submitter_label: string;
   direct_release: boolean;
   avoid_content: boolean;
+  qr: boolean;
+  qr_public: boolean;
+  qr_base_url?: string;
 }
 
 export const STAMP_CORNERS: Record<StampCorner, string> = { br: "右下", bl: "左下", tr: "右上", tl: "左上" };
+
+// ---------------------------------------------------------------- 圖面 QR 碼查詢（P25）
+
+export type QrVerdict = "latest" | "superseded" | "obsolete" | "unreleased";
+
+export interface QrRev {
+  revision: string;
+  released_at: string | null;
+  full_number: string;
+}
+
+export interface QrLookup {
+  number: string;
+  title: string;
+  doc_type: DocType;
+  scanned: QrRev;
+  latest: QrRev | null;
+  is_latest: boolean;
+  state: string;
+  verdict: QrVerdict;
+  changes: { kind: "review" | "ecr" | "ecn"; label: string; number: string; title?: string; link?: string }[];
+  logged_in: boolean;
+  document_id?: number;
+  version_id?: number;
+  latest_version_id?: number | null;
+}

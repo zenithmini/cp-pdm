@@ -26,7 +26,7 @@ from app.models import (
     SystemSetting,
     User,
 )
-from app.services import audit, watermark
+from app.services import audit, qr, watermark
 from app.services.versioning import VersioningError
 
 log = logging.getLogger("pdm.approval_stamp")
@@ -44,6 +44,8 @@ DEFAULTS: dict = {
     "submitter_label": "設計",
     "direct_release": True,
     "avoid_content": True,
+    "qr": True,  # 章旁印 QR 碼（P25）
+    "qr_public": True,  # 免登入可查詢圖面狀態（P25）
 }
 MM = 72 / 25.4
 RED = (0.78, 0.08, 0.08)
@@ -93,6 +95,8 @@ def validate(value: dict) -> dict:
         "submitter_label": label or DEFAULTS["submitter_label"],
         "direct_release": bool(v["direct_release"]),
         "avoid_content": bool(v["avoid_content"]),
+        "qr": bool(v["qr"]),
+        "qr_public": bool(v["qr_public"]),
     }
 
 
@@ -293,6 +297,50 @@ def _draw(c, x: float, y: float, cfg: dict, approval: dict, company: str, number
     c.restoreState()
 
 
+QR_GAP_MM = 2
+QR_CAPTION = "掃描確認最新版"
+
+
+def block_size(cfg: dict, approval: dict, with_qr: bool) -> tuple[float, float]:
+    """章（含 QR 碼時連同左邊的 QR 碼）的整體大小。QR 碼區是邊長等於章高的正方形。"""
+    w, h = stamp_size(cfg, approval)
+    return (w + QR_GAP_MM * MM + h, h) if with_qr else (w, h)
+
+
+def _draw_qr(c, x: float, y: float, side: float, url: str) -> None:
+    """在 (x, y) 畫邊長 side 的 QR 碼區：白底黑碼，下方一行紅色說明。"""
+    from reportlab.graphics import renderPDF
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+
+    font = watermark._font_name(watermark.font_path())
+    cap = max(4.0, side * 0.09)
+    c.saveState()
+    c.setFillColorRGB(1, 1, 1)
+    c.setStrokeColorRGB(*RED)
+    c.setLineWidth(max(0.6, side * 0.008))
+    c.rect(x, y, side, side, stroke=1, fill=1)
+    widget = QrCodeWidget(url, barLevel="M")
+    bx0, by0, bx1, by1 = widget.getBounds()
+    code = side - cap * 1.8
+    d = Drawing(code, code, transform=[code / (bx1 - bx0), 0, 0, code / (by1 - by0), 0, 0])
+    d.add(widget)
+    renderPDF.draw(d, c, x + (side - code) / 2, y + cap * 1.5)
+    c.setFillColorRGB(*RED)
+    size = _fit(QR_CAPTION, font, cap, side * 0.92)
+    c.setFont(font, size)
+    c.drawCentredString(x + side / 2, y + cap * 0.45, QR_CAPTION)
+    c.restoreState()
+
+
+def _draw_block(c, x: float, y: float, cfg: dict, approval: dict, company: str, number: str, qr_url: str | None) -> None:
+    if qr_url:
+        _, h = stamp_size(cfg, approval)
+        _draw_qr(c, x, y, h, qr_url)
+        x += h + QR_GAP_MM * MM
+    _draw(c, x, y, cfg, approval, company, number)
+
+
 def position(cfg: dict, page_w: float, page_h: float, w: float, h: float) -> tuple[float, float]:
     ox, oy = cfg["offset_x_mm"] * MM, cfg["offset_y_mm"] * MM
     corner = cfg["corner"]
@@ -408,16 +456,19 @@ def _spots(data: bytes, page_indexes: list[int], cfg: dict, w: float, h: float) 
     return out
 
 
-def _overlay(vw: float, vh: float, cfg: dict, approval: dict, company: str, number: str, at: tuple[float, float] | None = None):
+def _overlay(
+    vw: float, vh: float, cfg: dict, approval: dict, company: str, number: str,
+    at: tuple[float, float] | None = None, qr_url: str | None = None,
+):
     from pypdf import PdfReader
     from reportlab.pdfgen import canvas
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(vw, vh))
-    w, h = stamp_size(cfg, approval)
+    w, h = block_size(cfg, approval, bool(qr_url))
     x, y = at if at is not None else position(cfg, vw, vh, w, h)
     x, y = max(0.0, min(x, vw - w)), max(0.0, min(y, vh - h))
-    _draw(c, x, y, cfg, approval, company, number)
+    _draw_block(c, x, y, cfg, approval, company, number, qr_url)
     c.showPage()
     c.save()
     return PdfReader(io.BytesIO(buf.getvalue())).pages[0]
@@ -432,17 +483,18 @@ def _page_count(data: bytes) -> int:
         return 0
 
 
-def stamp_pdf(data: bytes, cfg: dict, approval: dict, company: str, number: str) -> bytes:
+def stamp_pdf(data: bytes, cfg: dict, approval: dict, company: str, number: str, qr_url: str | None = None) -> bytes:
+    """蓋核准章；qr_url 有值時在章的左邊加 QR 碼。"""
     if not cfg.get("avoid_content"):
         return watermark.overlay_pdf(
-            data, lambda vw, vh: _overlay(vw, vh, cfg, approval, company, number), pages=cfg["pages"], what="核准章"
+            data, lambda vw, vh: _overlay(vw, vh, cfg, approval, company, number, qr_url=qr_url), pages=cfg["pages"], what="核准章"
         )
-    w, h = stamp_size(cfg, approval)
+    w, h = block_size(cfg, approval, bool(qr_url))
     pages = [0] if cfg["pages"] == "first" else list(range(_page_count(data)))
     spots = _spots(data, pages, cfg, w, h)
     return watermark.overlay_pdf(
         data,
-        lambda vw, vh, i: _overlay(vw, vh, cfg, approval, company, number, spots.get(i)),
+        lambda vw, vh, i: _overlay(vw, vh, cfg, approval, company, number, spots.get(i), qr_url),
         pages=cfg["pages"],
         what="核准章",
         per_page=True,
@@ -460,7 +512,8 @@ def apply(db: Session, doc: Document, v: DocumentVersion, data: bytes, planned: 
     if not p:
         return data
     cfg, approval = p
-    return stamp_pdf(data, cfg, approval, watermark.get(db)["company"], number_label(doc, v))
+    qr_url = qr.url_for(v.id) if cfg["qr"] else None
+    return stamp_pdf(data, cfg, approval, watermark.get(db)["company"], number_label(doc, v), qr_url)
 
 
 def sample(db: Session, cfg: dict) -> bytes:
@@ -514,4 +567,5 @@ def sample(db: Session, cfg: dict) -> bytes:
             {"role": "核准", "name": "陳經理", "date": "2026-12-03", "proxy": "張副理"},
         ],
     }
-    return stamp_pdf(buf.getvalue(), cfg, approval, watermark.get(db)["company"], "RSH320AB0003　03 版")
+    qr_url = f"{qr.base_url()}/q/0-sample" if cfg["qr"] else None
+    return stamp_pdf(buf.getvalue(), cfg, approval, watermark.get(db)["company"], "RSH320AB0003　03 版", qr_url)

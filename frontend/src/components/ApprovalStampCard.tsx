@@ -1,7 +1,7 @@
 "use client";
 
 import { EyeOutlined, SaveOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Radio, Row, Space, Spin, Switch } from "antd";
+import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Radio, Row, Space, Spin, Switch, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
 import { api, auth, STAMP_CORNERS, type ApprovalStampSettings, type StampCorner } from "@/lib/api";
 
@@ -10,11 +10,14 @@ export default function ApprovalStampCard() {
   const { message } = App.useApp();
   const [form] = Form.useForm<ApprovalStampSettings>();
   const [loaded, setLoaded] = useState(false);
+  const [qrBase, setQrBase] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [sample, setSample] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    form.setFieldsValue(await api<ApprovalStampSettings>("/api/approval-stamp/settings"));
+    const cfg = await api<ApprovalStampSettings>("/api/approval-stamp/settings");
+    form.setFieldsValue(cfg);
+    setQrBase(cfg.qr_base_url ?? "");
     setLoaded(true);
   }, [form]);
 
@@ -148,6 +151,43 @@ export default function ApprovalStampCard() {
           >
             <Switch aria-label="自動避開圖面內容" />
           </Form.Item>
+          <Row gutter={24}>
+            <Col xs={24} md={8}>
+              <Form.Item
+                name="qr"
+                label="章旁印 QR 碼"
+                valuePropName="checked"
+                extra="現場用手機掃描，確認手上的圖是不是最新版、有沒有變更進行中"
+              >
+                <Switch aria-label="章旁印 QR 碼" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item
+                name="qr_public"
+                label="免登入可查詢圖面狀態"
+                valuePropName="checked"
+                extra="不登入只看得到圖號、品名、版次與是否最新，看不到檔案；關閉後掃描要先登入"
+              >
+                <Switch aria-label="免登入可查詢圖面狀態" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item label="QR 碼網址開頭">
+                <Typography.Text code data-testid="qr-base-url">
+                  {qrBase}/q/…
+                </Typography.Text>
+              </Form.Item>
+            </Col>
+          </Row>
+          {/^https?:\/\/(localhost|127\.)/.test(qrBase) && (
+            <Alert
+              type="warning"
+              showIcon
+              data-testid="qr-base-warning"
+              message="QR 碼網址是 localhost，手機掃不到。請在 deploy/.env 設定 PDM_APP_BASE_URL（或另外設定 PDM_QR_BASE_URL）為同仁連線用的網址。"
+            />
+          )}
         </Form>
       )}
       {sample && <iframe src={sample} title="核准章範例" style={{ width: "100%", height: 560, border: 0 }} />}

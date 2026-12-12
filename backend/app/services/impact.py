@@ -83,6 +83,32 @@ def _flatten(entries: list[dict], path: list[str], level: int, out: "OrderedDict
             _flatten(e["used_in"], p, level + 1, out)
 
 
+def open_work(db: Session, d: Document) -> dict:
+    """文件進行中的工作：發行審核單（審核中或退回修改）、未結的 ECR、進行中的 ECN。"""
+    reviews = db.scalars(
+        select(ReviewRequest)
+        .join(ReviewItem, ReviewItem.request_id == ReviewRequest.id)
+        .where(
+            ReviewItem.document_id == d.id,
+            ReviewRequest.kind == ReviewKind.release,
+            ReviewRequest.status.in_([ReviewStatus.in_progress, ReviewStatus.returned]),
+        )
+    ).all()
+    ecrs = db.scalars(
+        select(ChangeRequest)
+        .join(ecr_documents, ecr_documents.c.ecr_id == ChangeRequest.id)
+        .where(ecr_documents.c.document_id == d.id, ChangeRequest.status.in_(OPEN_ECR))
+        .order_by(ChangeRequest.id)
+    ).all()
+    ecns = db.scalars(
+        select(ChangeNotice)
+        .join(ChangeNoticeItem)
+        .where(ChangeNoticeItem.document_id == d.id, ChangeNotice.status == ECNStatus.open)
+        .order_by(ChangeNotice.id)
+    ).all()
+    return {"reviews": list(reviews), "ecrs": list(ecrs), "ecns": list(ecns)}
+
+
 def analyze(
     db: Session,
     docs: list[Document],
@@ -202,30 +228,14 @@ def analyze(
                 warn("state", f"目前是「{STATE_LABEL[d.state.value]}」，ECN 執行時必須是已發行", f"/documents/{d.id}")
             if d.checkout:
                 warn("checkout", f"{d.checkout.user.display_name} 簽出中", f"/documents/{d.id}")
-            for req in db.scalars(
-                select(ReviewRequest)
-                .join(ReviewItem, ReviewItem.request_id == ReviewRequest.id)
-                .where(
-                    ReviewItem.document_id == d.id,
-                    ReviewRequest.kind == ReviewKind.release,
-                    ReviewRequest.status.in_([ReviewStatus.in_progress, ReviewStatus.returned]),
-                )
-            ).all():
+        work = open_work(db, d)
+        if not executed:
+            for req in work["reviews"]:
                 warn("review", f"發行審核單 {req.number} 進行中", f"/reviews/{req.id}")
-        for e in db.scalars(
-            select(ChangeRequest)
-            .join(ecr_documents, ecr_documents.c.ecr_id == ChangeRequest.id)
-            .where(ecr_documents.c.document_id == d.id, ChangeRequest.status.in_(OPEN_ECR))
-            .order_by(ChangeRequest.id)
-        ).all():
+        for e in work["ecrs"]:
             if e.id != exclude_ecr_id and not (exclude_ecn_id and any(n.id == exclude_ecn_id for n in e.notices)):
                 warn("ecr", f"{e.number} {e.title} 也在變更這份文件", f"/changes/ecr/{e.id}")
-        for n in db.scalars(
-            select(ChangeNotice)
-            .join(ChangeNoticeItem)
-            .where(ChangeNoticeItem.document_id == d.id, ChangeNotice.status == ECNStatus.open)
-            .order_by(ChangeNotice.id)
-        ).all():
+        for n in work["ecns"]:
             if n.id != exclude_ecn_id:
                 warn("ecn", f"{n.number} {n.title} 進行中", f"/changes/ecn/{n.id}")
         cnt = db.scalar(

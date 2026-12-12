@@ -38,6 +38,24 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def optional_user(
+    db: DB,
+    request: Request,
+    token: Annotated[str | None, Depends(oauth2_scheme)],
+) -> User | None:
+    """不強制登入的 API（例如圖面 QR 碼查詢）：有登入就回傳使用者，否則 None。"""
+    if not token and request.method in ("GET", "HEAD"):
+        token = request.cookies.get(COOKIE_NAME)
+    user_id = decode_access_token(token or "")
+    user = db.get(User, user_id) if user_id else None
+    if not user or not user.is_active or user.must_change_password:
+        return None
+    return user
+
+
+OptionalUser = Annotated[User | None, Depends(optional_user)]
+
+
 def require_roles(*roles: Role):
     def checker(user: CurrentUser) -> User:
         if user.role not in roles:
