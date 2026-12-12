@@ -1841,6 +1841,7 @@ export interface ApprovalStampSettings {
   title: string;
   submitter_label: string;
   direct_release: boolean;
+  avoid_content: boolean;
 }
 
 export const STAMP_CORNERS: Record<StampCorner, string> = { br: "右下", bl: "左下", tr: "右上", tl: "左上" };

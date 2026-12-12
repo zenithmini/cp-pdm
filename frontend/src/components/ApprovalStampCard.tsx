@@ -110,7 +110,7 @@ export default function ApprovalStampCard() {
           </Row>
           <Row gutter={24}>
             <Col xs={24} md={8}>
-              <Form.Item name="corner" label="位置">
+              <Form.Item name="corner" label="優先位置">
                 <Radio.Group optionType="button" options={(Object.keys(STAMP_CORNERS) as StampCorner[]).map((k) => ({ value: k, label: STAMP_CORNERS[k] }))} />
               </Form.Item>
             </Col>
@@ -140,6 +140,14 @@ export default function ApprovalStampCard() {
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item
+            name="avoid_content"
+            label="自動避開圖面內容"
+            valuePropName="checked"
+            extra="蓋章前先看頁面上的線條與文字，找優先位置附近的空白處；整頁都畫滿、找不到空白時蓋在優先位置"
+          >
+            <Switch aria-label="自動避開圖面內容" />
+          </Form.Item>
         </Form>
       )}
       {sample && <iframe src={sample} title="核准章範例" style={{ width: "100%", height: 560, border: 0 }} />}

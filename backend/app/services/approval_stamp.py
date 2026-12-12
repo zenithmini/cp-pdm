@@ -4,8 +4,12 @@
 （預覽、下載、BOM 打包、發圖單檔案包）時，在設定的角落疊一個紅色簽核欄章。原檔不修改。
 """
 
+import hashlib
 import io
+import logging
+from collections import OrderedDict
 from datetime import datetime, timezone
+from itertools import accumulate
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,6 +29,8 @@ from app.models import (
 from app.services import audit, watermark
 from app.services.versioning import VersioningError
 
+log = logging.getLogger("pdm.approval_stamp")
+
 KEY = "approval_stamp"
 CORNERS = {"br": "右下", "bl": "左下", "tr": "右上", "tl": "左上"}
 DEFAULTS: dict = {
@@ -37,6 +43,7 @@ DEFAULTS: dict = {
     "title": "核准發行",
     "submitter_label": "設計",
     "direct_release": True,
+    "avoid_content": True,
 }
 MM = 72 / 25.4
 RED = (0.78, 0.08, 0.08)
@@ -85,6 +92,7 @@ def validate(value: dict) -> dict:
         "title": title or DEFAULTS["title"],
         "submitter_label": label or DEFAULTS["submitter_label"],
         "direct_release": bool(v["direct_release"]),
+        "avoid_content": bool(v["avoid_content"]),
     }
 
 
@@ -294,23 +302,150 @@ def position(cfg: dict, page_w: float, page_h: float, w: float, h: float) -> tup
     return max(0.0, min(x, page_w - w)), max(0.0, min(y, page_h - h))
 
 
-def _overlay(vw: float, vh: float, cfg: dict, approval: dict, company: str, number: str):
+# ---------------------------------------------------------------- 自動避開圖面內容
+
+PX_PER_MM = 3  # 轉圖解析度；再以 3×3 平均縮成每格約 1 mm
+INK = 230  # 亮度低於這個值算「有內容」（含反鋸齒的細線）
+PAD_MM = 2  # 章四周至少留白
+EDGE_MM = 5  # 離紙邊至少
+STEP_MM = 2  # 候選位置間距
+NOISE = 0.002  # 框內允許的內容比例（掃描雜點）
+_SPOT_CACHE: "OrderedDict[tuple, tuple[float, float] | None]" = OrderedDict()
+_SPOT_CACHE_SIZE = 512
+
+
+def _render_ink(page):
+    """把一頁轉成「每格約 1 mm」的內容格子：回傳（(寬格數, 高格數, 每格是否有內容的 bytes), 檢視寬, 檢視高）。
+
+    pdfium 轉圖時已套用頁面旋轉，檢視寬高（pt）直接由圖片大小換算。"""
+    from PIL import Image
+
+    scale = PX_PER_MM / MM
+    img = page.render(scale=scale, grayscale=True).to_pil().convert("L")
+    ink = img.point(lambda p: 255 if p < INK else 0)
+    grid = ink.reduce(PX_PER_MM) if min(ink.size) >= PX_PER_MM * 4 else ink.resize((max(1, ink.width // PX_PER_MM), max(1, ink.height // PX_PER_MM)), Image.BOX)
+    return (grid.width, grid.height, bytes(1 if b else 0 for b in grid.tobytes())), img.width / scale, img.height / scale
+
+
+def find_spot(grid: tuple[int, int, bytes], vw: float, vh: float, w: float, h: float, prefer: tuple[float, float]) -> tuple[float, float] | None:
+    """在內容格子裡找能放下章（含留白）的空白位置，選離 prefer（章左下角，pt）最近的；找不到回傳 None。"""
+    gw, gh, cells = grid
+    cw, ch = vw / gw, vh / gh  # 每格的 pt 寬高
+    pad_x, pad_y = max(1, round(PAD_MM * MM / cw)), max(1, round(PAD_MM * MM / ch))
+    rw = int(-(-w // cw)) + 2 * pad_x
+    rh = int(-(-h // ch)) + 2 * pad_y
+    ex, ey = round(EDGE_MM * MM / cw), round(EDGE_MM * MM / ch)
+    if rw + 2 * ex > gw or rh + 2 * ey > gh:
+        return None
+    # 二維累加表：S[y][x] = 左上 (0,0) 到 (x-1, y-1) 的內容格數
+    S = [[0] * (gw + 1)]
+    for y in range(gh):
+        row = list(accumulate(cells[y * gw:(y + 1) * gw], initial=0))
+        prev = S[-1]
+        S.append([a + b for a, b in zip(prev, row)])
+    limit = int(rw * rh * NOISE)
+    sx, sy = max(1, round(STEP_MM * MM / cw)), max(1, round(STEP_MM * MM / ch))
+    xs = list(range(ex, gw - ex - rw + 1, sx)) + [gw - ex - rw]
+    ys = list(range(ey, gh - ey - rh + 1, sy)) + [gh - ey - rh]
+    best, best_d = None, None
+    for y0 in ys:
+        top, bottom = S[y0], S[y0 + rh]
+        # 章左下角（pt）：格子 y 由上往下，PDF 由下往上
+        py = vh - (y0 + rh - pad_y) * ch
+        dy = (py - prefer[1]) ** 2
+        if best_d is not None and dy >= best_d:
+            continue
+        for x0 in xs:
+            if bottom[x0 + rw] - bottom[x0] - top[x0 + rw] + top[x0] > limit:
+                continue
+            px = (x0 + pad_x) * cw
+            d = (px - prefer[0]) ** 2 + dy
+            if best_d is None or d < best_d:
+                best, best_d = (px, py), d
+    return best
+
+
+def _spots(data: bytes, page_indexes: list[int], cfg: dict, w: float, h: float) -> dict[int, tuple[float, float]]:
+    """每頁要蓋章的位置（只回傳找到空白處的頁）；結果依檔案內容快取。"""
+    import pypdfium2 as pdfium
+
+    digest = hashlib.sha256(data).hexdigest()
+    conf = (round(w, 1), round(h, 1), cfg["corner"], cfg["offset_x_mm"], cfg["offset_y_mm"])
+    out: dict[int, tuple[float, float]] = {}
+    missing = []
+    for i in page_indexes:
+        key = (digest, i, conf)
+        if key in _SPOT_CACHE:
+            _SPOT_CACHE.move_to_end(key)
+            if _SPOT_CACHE[key] is not None:
+                out[i] = _SPOT_CACHE[key]
+        else:
+            missing.append(i)
+    if not missing:
+        return out
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception:  # noqa: BLE001
+        log.warning("核准章：PDF 無法轉圖，改蓋在設定的位置")
+        return out
+    try:
+        for i in missing:
+            if i >= len(pdf):
+                continue
+            spot = None
+            try:
+                grid, vw, vh = _render_ink(pdf[i])
+                spot = find_spot(grid, vw, vh, w, h, position(cfg, vw, vh, w, h))
+            except Exception:  # noqa: BLE001
+                log.warning("核准章：第 %s 頁無法轉圖，改蓋在設定的位置", i + 1, exc_info=True)
+            _SPOT_CACHE[(digest, i, conf)] = spot
+            if len(_SPOT_CACHE) > _SPOT_CACHE_SIZE:
+                _SPOT_CACHE.popitem(last=False)
+            if spot is not None:
+                out[i] = spot
+    finally:
+        pdf.close()
+    return out
+
+
+def _overlay(vw: float, vh: float, cfg: dict, approval: dict, company: str, number: str, at: tuple[float, float] | None = None):
     from pypdf import PdfReader
     from reportlab.pdfgen import canvas
 
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(vw, vh))
     w, h = stamp_size(cfg, approval)
-    x, y = position(cfg, vw, vh, w, h)
+    x, y = at if at is not None else position(cfg, vw, vh, w, h)
+    x, y = max(0.0, min(x, vw - w)), max(0.0, min(y, vh - h))
     _draw(c, x, y, cfg, approval, company, number)
     c.showPage()
     c.save()
     return PdfReader(io.BytesIO(buf.getvalue())).pages[0]
 
 
+def _page_count(data: bytes) -> int:
+    from pypdf import PdfReader
+
+    try:
+        return len(PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def stamp_pdf(data: bytes, cfg: dict, approval: dict, company: str, number: str) -> bytes:
+    if not cfg.get("avoid_content"):
+        return watermark.overlay_pdf(
+            data, lambda vw, vh: _overlay(vw, vh, cfg, approval, company, number), pages=cfg["pages"], what="核准章"
+        )
+    w, h = stamp_size(cfg, approval)
+    pages = [0] if cfg["pages"] == "first" else list(range(_page_count(data)))
+    spots = _spots(data, pages, cfg, w, h)
     return watermark.overlay_pdf(
-        data, lambda vw, vh: _overlay(vw, vh, cfg, approval, company, number), pages=cfg["pages"], what="核准章"
+        data,
+        lambda vw, vh, i: _overlay(vw, vh, cfg, approval, company, number, spots.get(i)),
+        pages=cfg["pages"],
+        what="核准章",
+        per_page=True,
     )
 
 
@@ -350,6 +485,23 @@ def sample(db: Session, cfg: dict) -> bytes:
     c.drawString(tx + 6 * MM, ty + 4 * MM, "比例 1:2")
     c.setFont(font, 18)
     c.drawString(30 * MM, H - 30 * MM, "核准章範例 SAMPLE DRAWING")
+    # 範例圖面內容：零件外形與尺寸線，其中一塊佔住右下角的優先位置，讓預覽看得出章會自動避開
+    c.setLineWidth(0.8)
+    c.rect(40 * MM, 90 * MM, 160 * MM, 150 * MM)
+    c.circle(120 * MM, 165 * MM, 40 * MM)
+    c.rect(W - 120 * MM, 65 * MM, 100 * MM, 60 * MM)
+    c.saveState()  # 詳圖剖面線（裁切在詳圖框內）
+    clip = c.beginPath()
+    clip.rect(W - 120 * MM, 65 * MM, 100 * MM, 60 * MM)
+    c.clipPath(clip, stroke=0, fill=0)
+    c.setLineWidth(0.4)
+    for k in range(-60, 100, 5):
+        c.line(W - 120 * MM + k * MM, 65 * MM, W - 120 * MM + (k + 60) * MM, 125 * MM)
+    c.restoreState()
+    c.setFont(font, 10)
+    c.drawString(W - 115 * MM, 115 * MM, "詳圖 A（比例 2:1）")
+    c.line(40 * MM, 80 * MM, 200 * MM, 80 * MM)
+    c.drawCentredString(120 * MM, 75 * MM, "160")
     c.showPage()
     c.save()
     approval = {

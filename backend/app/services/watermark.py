@@ -251,8 +251,11 @@ def merge_overlay(page, make_overlay, cache: dict | None = None) -> None:
     page.merge_transformed_page(ov, t)
 
 
-def overlay_pdf(data: bytes, make_overlay, pages: str = "all", what: str = "浮水印") -> bytes:
-    """在 PDF 的每一頁（pages="first" 時只有第一頁）疊上圖層。加密、損壞的 PDF 丟 WatermarkError。"""
+def overlay_pdf(data: bytes, make_overlay, pages: str = "all", what: str = "浮水印", per_page: bool = False) -> bytes:
+    """在 PDF 的每一頁（pages="first" 時只有第一頁）疊上圖層。加密、損壞的 PDF 丟 WatermarkError。
+
+    per_page=True 時 make_overlay 多收一個頁碼參數 (vw, vh, i)，每頁各自產生圖層（不共用快取）。
+    """
     from pypdf import PdfReader, PdfWriter
     from pypdf.errors import PdfReadError
 
@@ -265,7 +268,10 @@ def overlay_pdf(data: bytes, make_overlay, pages: str = "all", what: str = "浮�
         for i, page in enumerate(writer.pages):
             if pages == "first" and i > 0:
                 break
-            merge_overlay(page, make_overlay, cache)
+            if per_page:
+                merge_overlay(page, lambda vw, vh, i=i: make_overlay(vw, vh, i))
+            else:
+                merge_overlay(page, make_overlay, cache)
         out = io.BytesIO()
         writer.write(out)
         return out.getvalue()
