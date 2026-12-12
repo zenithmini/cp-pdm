@@ -160,6 +160,8 @@ def item_payload(db: Session, item: Item) -> dict:
         "unit": item.unit,
         "category": item.category,
         "weight": item.weight,
+        "heat_treatment": item.heat_treatment,
+        "surface_treatment": item.surface_treatment,
         "status": item.status.value,
         "revision": item.released_revision or None,
         "assembly": assembly,

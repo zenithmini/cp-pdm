@@ -4,6 +4,7 @@ import {
   SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
+  ExperimentOutlined,
   BarcodeOutlined,
   AuditOutlined,
   BarChartOutlined,
@@ -119,6 +120,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "forms",
     "periodic-review",
     "parts",
+    "materials",
     "vendors",
     "part-classes",
     "projects",
@@ -269,6 +271,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "items",
           icon: <BarcodeOutlined />,
           label: <Link href="/items">料號主檔</Link>,
+        },
+        {
+          key: "materials",
+          icon: <ExperimentOutlined />,
+          label: <Link href="/materials">材料與處理</Link>,
         },
         {
           key: "parts",

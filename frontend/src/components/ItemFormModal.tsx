@@ -1,8 +1,10 @@
 "use client";
 
-import { App, AutoComplete, Col, Form, Input, InputNumber, Modal, Row } from "antd";
-import { useEffect, useState } from "react";
-import { api, type Item, type ItemFieldsIn } from "@/lib/api";
+import { App, AutoComplete, Button, Col, Form, Input, InputNumber, Modal, Row, Space, Typography } from "antd";
+import { useEffect, useMemo, useState } from "react";
+import { api, type Item, type ItemFieldsIn, type Material, type ProcessOption } from "@/lib/api";
+
+const norm = (s?: string) => (s ?? "").replace(/\s/g, "").toUpperCase();
 
 type Values = ItemFieldsIn & { number?: string };
 
@@ -25,9 +27,21 @@ export default function ItemFormModal({
   const { message } = App.useApp();
   const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [options, setOptions] = useState<ProcessOption[]>([]);
+  const [volume, setVolume] = useState<number | null>(null);
+  const materialText = Form.useWatch("material", form);
+  const mat = useMemo(() => materials.find((m) => norm(m.code) === norm(materialText)), [materials, materialText]);
 
   useEffect(() => {
     if (!open) return;
+    api<{ items: Material[] }>("/api/materials")
+      .then((r) => setMaterials(r.items))
+      .catch(() => {});
+    api<ProcessOption[]>("/api/process-options")
+      .then(setOptions)
+      .catch(() => {});
+    setVolume(null);
     form.resetFields();
     form.setFieldsValue(item ? { ...item } : { unit: "PCS", ...(initial ?? {}) });
   }, [open, item, initial, form]);
@@ -42,6 +56,9 @@ export default function ItemFormModal({
       category: v.category ?? "",
       weight: v.weight ?? null,
       note: v.note ?? "",
+      heat_treatment: v.heat_treatment ?? "",
+      surface_treatment: v.surface_treatment ?? "",
+      unit_cost: v.unit_cost ?? null,
     };
     setSaving(true);
     try {
@@ -60,7 +77,7 @@ export default function ItemFormModal({
   }
 
   return (
-    <Modal title={item ? `編輯料號 ${item.number}` : "建立料號"} open={open} onOk={save} confirmLoading={saving} onCancel={onClose} width={620}>
+    <Modal title={item ? `編輯料號 ${item.number}` : "建立料號"} open={open} onOk={save} confirmLoading={saving} onCancel={onClose} width={680}>
       <Form form={form} layout="vertical">
         {!item && (
           <Form.Item
@@ -82,8 +99,29 @@ export default function ItemFormModal({
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item name="material" label="材質">
-              <Input maxLength={100} placeholder="例如 SPCC" />
+            <Form.Item
+              name="material"
+              label="材質"
+              extra={
+                mat ? (
+                  <span data-testid="item-density">
+                    {mat.name} · 密度 {mat.density} g/cm³{mat.price_per_kg != null ? ` · ${mat.price_per_kg} 元/kg` : ""}
+                    {!mat.is_active && "（已停用）"}
+                  </span>
+                ) : materialText ? (
+                  "不在材料主檔：無法換算重量與估價"
+                ) : undefined
+              }
+            >
+              <AutoComplete
+                maxLength={100}
+                placeholder="例如 S45C"
+                filterOption={(input, o) => norm(String(o?.value)).includes(norm(input)) || String(o?.label ?? "").includes(input)}
+                options={materials
+                  .filter((m) => m.is_active)
+                  .map((m) => ({ value: m.code, label: `${m.code}　${m.name}` }))}
+                data-testid="item-material"
+              />
             </Form.Item>
           </Col>
         </Row>
@@ -100,7 +138,59 @@ export default function ItemFormModal({
           </Col>
           <Col span={8}>
             <Form.Item name="weight" label="重量（kg）">
-              <InputNumber min={0} step={0.1} style={{ width: "100%" }} />
+              <InputNumber min={0} step={0.1} style={{ width: "100%" }} data-testid="item-weight" />
+            </Form.Item>
+          </Col>
+        </Row>
+        {mat && (
+          <div style={{ marginTop: -8, marginBottom: 16 }}>
+            <Space>
+              <Typography.Text type="secondary">用體積換算重量</Typography.Text>
+              <InputNumber
+                min={0}
+                value={volume}
+                onChange={(v) => setVolume(v)}
+                addonAfter="cm³"
+                style={{ width: 180 }}
+                placeholder="CAD 量測的體積"
+                data-testid="item-volume"
+              />
+              <Button
+                disabled={!volume}
+                onClick={() => form.setFieldValue("weight", Math.round((volume ?? 0) * mat.density) / 1000)}
+                data-testid="item-volume-apply"
+              >
+                換算（× {mat.density}）
+              </Button>
+            </Space>
+          </div>
+        )}
+        <Row gutter={12}>
+          <Col span={8}>
+            <Form.Item name="heat_treatment" label="熱處理">
+              <AutoComplete
+                allowClear
+                maxLength={100}
+                filterOption
+                options={options.filter((o) => o.kind === "heat" && o.is_active).map((o) => ({ value: o.name }))}
+                data-testid="item-heat"
+              />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="surface_treatment" label="表面處理">
+              <AutoComplete
+                allowClear
+                maxLength={100}
+                filterOption
+                options={options.filter((o) => o.kind === "surface" && o.is_active).map((o) => ({ value: o.name }))}
+                data-testid="item-surface"
+              />
+            </Form.Item>
+          </Col>
+          <Col span={8}>
+            <Form.Item name="unit_cost" label="自製件單價（估，元）" tooltip="空白時依 重量 ×（材料＋處理每公斤單價）估算">
+              <InputNumber min={0} step={10} style={{ width: "100%" }} data-testid="item-unit-cost" />
             </Form.Item>
           </Col>
         </Row>

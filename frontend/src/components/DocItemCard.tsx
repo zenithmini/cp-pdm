@@ -79,6 +79,10 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
             <Descriptions.Item label="單位">{item.unit}</Descriptions.Item>
             <Descriptions.Item label="類別">{item.category || "—"}</Descriptions.Item>
             <Descriptions.Item label="重量">{item.weight != null ? `${item.weight} kg` : "—"}</Descriptions.Item>
+            {(item.heat_treatment || item.surface_treatment) && (
+              <Descriptions.Item label="熱處理／表面處理">{[item.heat_treatment, item.surface_treatment].filter(Boolean).join("、")}</Descriptions.Item>
+            )}
+            {item.unit_cost != null && <Descriptions.Item label="自製件單價（估）">{item.unit_cost.toLocaleString()} 元</Descriptions.Item>}
             <Descriptions.Item label="發行版次">{item.released_revision || "—"}</Descriptions.Item>
           </Descriptions>
           {item.status === "draft" && (

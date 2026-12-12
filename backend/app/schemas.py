@@ -361,6 +361,7 @@ class PartIn(BaseModel):
     specs: dict = {}
     unit_price: float | None = Field(default=None, ge=0)
     currency: str = "TWD"
+    weight: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=None, ge=0)
     unit: str = Field(default="PCS", min_length=1, max_length=16)
     status: PartStatus = PartStatus.active
@@ -377,6 +378,7 @@ class PartUpdate(BaseModel):
     specs: dict | None = None
     unit_price: float | None = Field(default=None, ge=0)
     currency: str | None = None
+    weight: float | None = Field(default=None, ge=0)
     lead_time_days: int | None = Field(default=None, ge=0)
     unit: str | None = Field(default=None, min_length=1, max_length=16)
     status: PartStatus | None = None
@@ -399,6 +401,7 @@ class PartOut(BaseModel):
     specs: dict
     unit_price: float | None
     currency: str
+    weight: float | None = None
     lead_time_days: int | None
     unit: str = "PCS"
     status: PartStatus
@@ -422,6 +425,7 @@ class PartOut(BaseModel):
             specs=p.specs or {},
             unit_price=p.unit_price,
             currency=p.currency,
+            weight=p.weight,
             lead_time_days=p.lead_time_days,
             unit=p.unit or "PCS",
             status=p.status,
