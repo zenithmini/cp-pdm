@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import NewDocumentModal from "@/components/NewDocumentModal";
+import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import { api, DOC_STATES, DOC_TYPES, fileUrl, versionText, type Category, type Doc, type DocType, type Project } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -291,6 +292,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
             render: (_, d) => (
               <Space size={4}>
                 <Tag color={DOC_STATES[d.state].color}>{DOC_STATES[d.state].label}</Tag>
+                <PeriodicReviewTag info={d.periodic_review} onlyAttention />
                 {d.checkout && (
                   <Tooltip title={`${d.checkout.user.display_name} 於 ${dayjs(d.checkout.checked_out_at).format("YYYY-MM-DD HH:mm")} 簽出`}>
                     <Tag icon={<LockOutlined />} color={d.checkout.user.id === user.id ? "gold" : "red"}>

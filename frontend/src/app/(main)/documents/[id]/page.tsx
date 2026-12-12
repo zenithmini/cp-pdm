@@ -58,6 +58,8 @@ import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
 import TitleblockCard from "@/components/TitleblockCard";
+import PeriodicReviewCard from "@/components/PeriodicReviewCard";
+import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -135,6 +137,7 @@ export default function DocumentPage() {
             <span>{doc.title}</span>
             <Tag>{versionText(latest)}</Tag>
             <Tag color={DOC_STATES[doc.state].color}>{DOC_STATES[doc.state].label}</Tag>
+            <PeriodicReviewTag info={doc.periodic_review} onlyAttention />
             {!!doc.open_field_reports && (
               <Link href={`/field-reports?document=${doc.id}&status=open`}>
                 <Tag color="red" data-testid="doc-field-reports">
@@ -302,6 +305,16 @@ export default function DocumentPage() {
           canCheck={canEdit(user) && doc.state !== "obsolete"}
           isAdmin={user.role === "admin"}
           refresh={`${latest.id}-${doc.title}-${doc.doc_number}-${latest.content_status}`}
+        />
+      )}
+
+      {doc.periodic_review && (
+        <PeriodicReviewCard
+          docId={doc.id}
+          editable={canEdit(user)}
+          released={doc.state === "released"}
+          refresh={`${doc.state}-${latest.id}`}
+          onChanged={load}
         />
       )}
 

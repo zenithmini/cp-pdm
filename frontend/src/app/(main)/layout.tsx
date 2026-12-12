@@ -31,6 +31,7 @@ import {
   UserSwitchOutlined,
   SendOutlined,
   NotificationOutlined,
+  ScheduleOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -113,6 +114,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "ai",
     "standards",
     "forms",
+    "periodic-review",
     "parts",
     "vendors",
     "part-classes",
@@ -173,6 +175,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "forms",
           icon: <FormOutlined />,
           label: <Link href="/forms">表單範本</Link>,
+        },
+        {
+          key: "periodic-review",
+          icon: <ScheduleOutlined />,
+          label: <Link href="/periodic-review">定期複審</Link>,
         },
         ...(aiStatus && aiStatus.features.ask.mode !== "off"
           ? [

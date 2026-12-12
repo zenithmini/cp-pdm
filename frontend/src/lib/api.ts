@@ -191,6 +191,8 @@ export interface Doc {
   content_hit?: { page: number; snippet: string } | null;
   /** 未結的現場回報（P26，只有單筆查詢會算） */
   open_field_reports?: number;
+  /** 定期複審（P27，只有規範、表單、型錄） */
+  periodic_review?: PeriodicReviewInfo | null;
 }
 export interface AuditEntry {
   id: number;
@@ -304,6 +306,10 @@ export const ACTIONS: Record<string, string> = {
   field_report_reopen: "重新開啟現場回報",
   field_report_convert: "現場回報轉 ECR",
   field_report_settings: "修改現場回報設定",
+  periodic_review_confirm: "定期複審：確認仍有效",
+  periodic_review_revise: "定期複審：需改版",
+  periodic_review_update: "修改複審負責人或週期",
+  periodic_review_settings: "修改定期複審設定",
   transmittal_reply: "登記發圖回覆",
   transmittal_cancel: "作廢發圖單",
   milestone_create: "新增專案階段",
@@ -1045,8 +1051,11 @@ export interface Dashboard {
     numbers_expiring?: number;
     /** 我負責的未結現場回報（P26） */
     field_reports?: number;
+    /** 我負責、即將到期或逾期的複審（P27） */
+    periodic_review?: number;
   };
   field_reports?: FieldReport[];
+  periodic_review?: PeriodicReviewDoc[];
   deliverables: Deliverable[];
   transmittals: TransmittalBrief[];
   pending: DashReview[];
@@ -1950,4 +1959,56 @@ export interface FieldReportSettings {
   enabled: boolean;
   public: boolean;
   group_id: number | null;
+}
+
+// ---------------------------------------------------------------- 定期複審（P27）
+
+export type PeriodicReviewStatus = "none" | "ok" | "due_soon" | "overdue" | "revising";
+export const PERIODIC_REVIEW_STATUS: Record<PeriodicReviewStatus, { label: string; color: string }> = {
+  none: { label: "不需複審", color: "default" },
+  ok: { label: "有效", color: "green" },
+  due_soon: { label: "即將複審", color: "orange" },
+  overdue: { label: "逾期未複審", color: "red" },
+  revising: { label: "改版中", color: "blue" },
+};
+export const PERIODIC_REVIEW_TYPES = ["standard", "form", "catalog"] as const;
+export interface PeriodicReviewInfo {
+  status: PeriodicReviewStatus;
+  status_label: string;
+  due: string | null;
+  days_left: number | null;
+  owner: UserBrief;
+  owner_custom: boolean;
+  months: number;
+  months_source: "custom" | "default";
+  last_reviewed_at: string | null;
+  last_result: "valid" | "revise" | null;
+  enabled: boolean;
+}
+export interface PeriodicReviewRecord {
+  id: number;
+  result: "valid" | "revise";
+  comment: string;
+  user: UserBrief;
+  revision: string | null;
+  created_at: string;
+}
+export interface PeriodicReviewDetail {
+  periodic_review: PeriodicReviewInfo | null;
+  history: PeriodicReviewRecord[];
+}
+export interface PeriodicReviewDoc {
+  id: number;
+  doc_number: string;
+  title: string;
+  doc_type: DocType;
+  state: DocState;
+  revision: string;
+  released_at: string | null;
+  periodic_review: PeriodicReviewInfo;
+}
+export interface PeriodicReviewSettings {
+  enabled: boolean;
+  months: Record<(typeof PERIODIC_REVIEW_TYPES)[number], number>;
+  remind_days: number;
 }
