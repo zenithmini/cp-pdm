@@ -28,6 +28,7 @@ import EditDocumentModal from "@/components/EditDocumentModal";
 import FileViewer from "@/components/FileViewer";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import DocItemCard from "@/components/DocItemCard";
+import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
@@ -544,6 +545,11 @@ export default function DocumentPage() {
               key: "paper",
               label: "紙本",
               children: tab === "paper" ? <DocPaperCopies doc={doc} editable={canEdit(user)} onChanged={load} /> : null,
+            },
+            {
+              key: "lessons",
+              label: "設計經驗",
+              children: tab === "lessons" ? <DocLessons doc={doc} editable={canEdit(user)} /> : null,
             },
             {
               key: "history",

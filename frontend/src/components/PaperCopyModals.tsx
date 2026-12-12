@@ -48,7 +48,7 @@ interface RegisterValues {
   note?: string;
 }
 
-/** 手動登記紙本：發給工地、內部單位，或資料室正本。 */
+/** 手動登記紙本：發給加工廠、組裝線、內部單位，或資料室正本。 */
 export function RegisterModal({
   open,
   doc,
@@ -169,7 +169,7 @@ export function RegisterModal({
             </Form.Item>
             {holderType === "text" && (
               <Form.Item name="holder_name" rules={[{ required: true, message: "請填寫持有者" }]}>
-                <Input placeholder="例如：三廠組裝線、甲營造工地辦公室" maxLength={200} data-testid="paper-holder" />
+                <Input placeholder="例如：三廠組裝線、大成機械加工課" maxLength={200} data-testid="paper-holder" />
               </Form.Item>
             )}
             {holderType === "recipient" && (
@@ -252,7 +252,7 @@ export function MarkModal({ copies, onClose, onDone }: { copies: PaperCopyBrief[
           { value: "lost", label: "遺失" },
         ]}
       />
-      <Input.TextArea style={{ marginTop: 12 }} rows={2} placeholder="說明（選填），例如：工地自行銷毀，林經理電話確認" value={note} onChange={(e) => setNote(e.target.value)} />
+      <Input.TextArea style={{ marginTop: 12 }} rows={2} placeholder="說明（選填），例如：廠商自行銷毀，林經理電話確認" value={note} onChange={(e) => setNote(e.target.value)} />
     </Modal>
   );
 }
@@ -320,7 +320,7 @@ export function LendModal({ copy, loanDays, onClose, onDone }: { copy: PaperCopy
             options={users.filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.display_name }))}
           />
         ) : (
-          <Input placeholder="借閱人（例如：顧問 王技師）" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+          <Input placeholder="借閱人（例如：客戶 王工程師）" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
         )}
         <Space>
           <Typography.Text>應還日</Typography.Text>

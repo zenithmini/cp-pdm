@@ -26,7 +26,7 @@ def reviewers(client, admin, username):
 
 
 def setup_tree(client, admin):
-    """零件 3D＋同號 2D → 組立 → 頂層組立；零件掛在外購件上，並發給甲營造。"""
+    """零件 3D＋同號 2D → 組立 → 頂層組立；零件掛在外購件上，並發給甲機械。"""
     part3d = up(client, admin, number="RSH320AB0100", title="蓋板", doc_type="model_3d")
     part2d = up(client, admin, number="RSH320AB0100", title="蓋板", doc_type="drawing_2d")
     asm = up(client, admin, number="RSH320AA0000", title="主機組立", doc_type="model_3d")
@@ -63,7 +63,7 @@ def test_analyze_document(client, admin, make_user):
     assert parents[top["id"]]["level"] == 2 and parents[top["id"]]["top"]
     assert parents[top["id"]]["path"] == ["RSH320AB0100", "RSH320AA0000", "RSH320A00000"]
     assert [x["number"] for x in res["transmittals"]] == [t["number"]]
-    assert res["transmittals"][0]["recipient_name"] == "甲營造" and res["transmittals"][0]["revision"] == "00"
+    assert res["transmittals"][0]["recipient_name"] == "甲機械" and res["transmittals"][0]["revision"] == "00"
     assert res["parts"][0]["part_number"] == "BRG-6204ZZ" and res["parts"][0]["role_label"] == "3D 模型"
     assert res["warnings"] == []
     s = res["summary"]
@@ -114,7 +114,7 @@ def test_ecr_snapshot_diff_and_ecn_reissue(client, admin, make_user):
     reviewers(client, admin, "lead2")
     part3d, part2d, asm, top = setup_tree(client, admin)
     rc = recipient(client, admin)
-    rc2 = recipient(client, admin, name="乙顧問")
+    rc2 = recipient(client, admin, name="乙精密")
     t1 = create_tr(client, admin, recipient_id=rc["id"], purpose="for_construction")
     add_item(client, admin, t1, part3d)
     add_item(client, admin, t1, part2d)
@@ -157,14 +157,14 @@ def test_ecr_snapshot_diff_and_ecn_reissue(client, admin, make_user):
     ecn = client.post("/api/changes/ecn", headers=eng, json={"ecr_id": ecr["id"]}).json()
     # 執行前：待重發列出，但新版還沒有
     groups = client.get(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng).json()
-    assert {g["recipient_name"] for g in groups} == {"甲營造", "乙顧問"}
+    assert {g["recipient_name"] for g in groups} == {"甲機械", "乙精密"}
     client.post(f"/api/changes/ecn/{ecn['id']}/execute", headers=eng)
     res = client.get(f"/api/changes/ecn/{ecn['id']}/impact", headers=eng).json()
     assert not any(w["kind"] in ("state", "ecr", "ecn") for w in res["warnings"])
     groups = {g["recipient_name"]: g for g in client.get(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng).json()}
-    assert len(groups["甲營造"]["rows"]) == 2 and groups["甲營造"]["ready"] == 0
-    assert groups["甲營造"]["rows"][0]["new_revision"] == "01"
-    r = client.post(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng, json={"group_key": groups["甲營造"]["key"]})
+    assert len(groups["甲機械"]["rows"]) == 2 and groups["甲機械"]["ready"] == 0
+    assert groups["甲機械"]["rows"][0]["new_revision"] == "01"
+    r = client.post(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng, json={"group_key": groups["甲機械"]["key"]})
     assert r.status_code == 409
 
     # 兩份新版發行 → ECN 結案，通知開立人待重發
@@ -176,24 +176,24 @@ def test_ecr_snapshot_diff_and_ecn_reissue(client, admin, make_user):
     assert any("待重發" in n["title"] and "2 個收件單位" in n["title"] for n in notifications(client, eng))
 
     groups = {g["recipient_name"]: g for g in client.get(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng).json()}
-    g = groups["甲營造"]
+    g = groups["甲機械"]
     assert g["ready"] == 2 and g["purpose"] == "for_construction"
     r = client.post(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng, json={"group_key": g["key"]})
     assert r.status_code == 201, r.text
     tr = client.get(f"/api/transmittals/{r.json()['id']}", headers=eng).json()
-    assert tr["status"] == "draft" and tr["recipient_name"] == "甲營造" and tr["ecn"]["number"] == ecn["number"]
+    assert tr["status"] == "draft" and tr["recipient_name"] == "甲機械" and tr["ecn"]["number"] == ecn["number"]
     assert sorted(i["revision"] for i in tr["items"]) == ["01", "01"] and ecn["number"] in tr["subject"]
     groups = {g["recipient_name"]: g for g in client.get(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng).json()}
-    assert groups["甲營造"]["ready"] == 0 and groups["甲營造"]["reissued"][0]["number"] == tr["number"]
-    assert all(r["reissued"] for r in groups["甲營造"]["rows"])
-    assert groups["乙顧問"]["ready"] == 1
+    assert groups["甲機械"]["ready"] == 0 and groups["甲機械"]["reissued"][0]["number"] == tr["number"]
+    assert all(r["reissued"] for r in groups["甲機械"]["rows"])
+    assert groups["乙精密"]["ready"] == 1
     assert client.post(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng, json={"group_key": g["key"]}).status_code == 409
     assert client.post(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng, json={"group_key": "r999"}).status_code == 404
 
-    # 重發的發圖單發出後，甲營造不再出現在待重發
+    # 重發的發圖單發出後，甲機械不再出現在待重發
     client.post(f"/api/transmittals/{tr['id']}/issue", headers=eng)
     names = {g["recipient_name"] for g in client.get(f"/api/changes/ecn/{ecn['id']}/reissue", headers=eng).json()}
-    assert names == {"乙顧問"}
+    assert names == {"乙精密"}
 
 
 def test_migration_downgrade():

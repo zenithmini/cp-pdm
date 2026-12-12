@@ -8,6 +8,7 @@ import {
   AuditOutlined,
   BarChartOutlined,
   BookOutlined,
+  BulbOutlined,
   CheckSquareOutlined,
   ClusterOutlined,
   CloudServerOutlined,
@@ -129,6 +130,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "field-reports",
     "submittals",
     "paper-copies",
+    "lessons",
     "delegations",
     "groups",
     "workflows",
@@ -174,6 +176,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "standards",
           icon: <BookOutlined />,
           label: <Link href="/standards">設計規範</Link>,
+        },
+        {
+          key: "lessons",
+          icon: <BulbOutlined />,
+          label: <Link href="/lessons">設計經驗</Link>,
         },
         {
           key: "forms",

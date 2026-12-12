@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import DocRefTable from "@/components/DocRefTable";
 import ImpactPanel from "@/components/ImpactPanel";
+import LessonFromSource from "@/components/LessonFromSource";
 import {
   api,
   ECN_STATUS,
@@ -109,6 +110,7 @@ export default function ECRPage() {
         }
         extra={
           <Space>
+            {canEdit(user) && <LessonFromSource sourceType="ecr" sourceId={e.id} />}
             {editable && (
               <>
                 <Button

@@ -24,6 +24,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import LessonFromSource from "@/components/LessonFromSource";
 import SubmittalFields, { submittalBody, type SubmittalFormValues } from "@/components/SubmittalFields";
 import VendorLinkCard from "@/components/VendorLinkCard";
 import {
@@ -335,7 +336,10 @@ export default function SubmittalPage() {
         </Descriptions>
       </Card>
 
-      <Card title={`送審紀錄（${s.rounds.length} 次）`}>
+      <Card
+        title={`送審紀錄（${s.rounds.length} 次）`}
+        extra={canEdit(user) && s.rounds.some((r) => r.code === "B" || r.code === "C") && <LessonFromSource sourceType="submittal" sourceId={s.id} />}
+      >
         {s.rounds.length === 0 ? (
           <Empty description="廠商還沒送審。把下方的廠商連結傳給對方，對方上傳後會通知主審與會簽同仁。" />
         ) : (

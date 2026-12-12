@@ -37,7 +37,7 @@ DEFAULTS: dict = {"enabled": True, "public": True, "group_id": None}
 CATEGORIES = {
     "dimension": "尺寸問題",
     "conflict": "干涉衝突",
-    "unbuildable": "無法施工或加工",
+    "unbuildable": "無法加工或組裝",
     "unclear": "圖面不清楚",
     "other": "其他",
 }

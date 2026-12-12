@@ -41,7 +41,7 @@ def new_revision(client, headers, doc, data):
     assert r.status_code == 201, r.text
 
 
-def recipient(client, headers, name="甲營造", **kw):
+def recipient(client, headers, name="甲機械", **kw):
     r = client.post("/api/recipients", headers=headers, json={"name": name, "contact": "林經理", **kw})
     assert r.status_code == 201, r.text
     return r.json()
@@ -66,10 +66,10 @@ def test_recipients(client, admin, make_user):
     viewer = make_user("view1", role="viewer")
     assert client.post("/api/recipients", headers=viewer, json={"name": "x"}).status_code == 403
     r = recipient(client, eng)
-    assert client.post("/api/recipients", headers=eng, json={"name": "甲營造"}).status_code == 409
-    r2 = recipient(client, eng, "乙顧問")
-    assert client.put(f"/api/recipients/{r2['id']}", headers=eng, json={"name": "甲營造"}).status_code == 409
-    up = client.put(f"/api/recipients/{r2['id']}", headers=eng, json={"name": "乙顧問", "email": "b@example.test", "is_active": False})
+    assert client.post("/api/recipients", headers=eng, json={"name": "甲機械"}).status_code == 409
+    r2 = recipient(client, eng, "乙精密")
+    assert client.put(f"/api/recipients/{r2['id']}", headers=eng, json={"name": "甲機械"}).status_code == 409
+    up = client.put(f"/api/recipients/{r2['id']}", headers=eng, json={"name": "乙精密", "email": "b@example.test", "is_active": False})
     assert up.status_code == 200 and up.json()["is_active"] is False
     assert [x["name"] for x in client.get("/api/recipients", headers=viewer).json()] == [r["name"]]
     assert len(client.get("/api/recipients", headers=viewer, params={"include_inactive": True}).json()) == 2
@@ -88,17 +88,17 @@ def test_draft_rules(client, admin, make_user):
 
     assert client.post("/api/transmittals", headers=viewer, json={}).status_code == 403
     t = create(client, eng, recipient_id=rcp["id"], purpose="for_construction", subject="一樓結構")
-    assert t["number"] == f"TR-{t['id']:05d}" and t["status"] == "draft" and t["recipient_name"] == "甲營造"
+    assert t["number"] == f"TR-{t['id']:05d}" and t["status"] == "draft" and t["recipient_name"] == "甲機械"
 
     r = add(client, eng, t, released)
     assert r.status_code == 201
     item = r.json()["items"][0]
     assert item["revision"] == "00" and item["released"] is True
     assert add(client, eng, t, released).status_code == 409  # 同一份不能重複
-    assert add(client, eng, t, draft_doc).status_code == 409  # 施工用途不能發未發行
+    assert add(client, eng, t, draft_doc).status_code == 409  # 製造用途不能發未發行
     assert "已作廢" in add(client, eng, t, dead).json()["detail"]
 
-    # 改成參考用途後可以加未發行版；再改回施工用途會被擋
+    # 改成參考用途後可以加未發行版；再改回製造用途會被擋
     body = {"recipient_id": rcp["id"], "purpose": "for_reference", "subject": "一樓結構"}
     assert client.put(f"/api/transmittals/{t['id']}", headers=eng, json=body).status_code == 200
     r = add(client, eng, t, draft_doc, copies=2)
@@ -125,8 +125,8 @@ def test_draft_rules(client, admin, make_user):
     assert add(client, eng, t, draft_doc).status_code == 409
     assert client.delete(f"/api/transmittals/{t['id']}", headers=eng).status_code == 409
     # 改了通訊錄不影響已發出的單
-    client.put(f"/api/recipients/{rcp['id']}", headers=eng, json={"name": "甲營造（新）", "contact": "王"})
-    assert client.get(f"/api/transmittals/{t['id']}", headers=viewer).json()["recipient_name"] == "甲營造"
+    client.put(f"/api/recipients/{rcp['id']}", headers=eng, json={"name": "甲機械（新）", "contact": "王"})
+    assert client.get(f"/api/transmittals/{t['id']}", headers=viewer).json()["recipient_name"] == "甲機械"
 
 
 def test_from_deliverables(client, admin, make_user):
@@ -160,7 +160,7 @@ def test_cover_package_and_permissions(client, admin, make_user):
     release(client, admin, pdf_doc)
     cad = upload(client, eng, "RSH320AC0000", "蓋板", filename="蓋板.dwg", data=b"AC1032 fake dwg")
     release(client, admin, cad)
-    t = create(client, eng, recipient_id=rcp["id"], purpose="for_construction", subject="施工圖", file_format="both")
+    t = create(client, eng, recipient_id=rcp["id"], purpose="for_construction", subject="製造圖", file_format="both")
     add(client, eng, t, pdf_doc, copies=2)
     add(client, eng, t, cad)
 
@@ -171,7 +171,7 @@ def test_cover_package_and_permissions(client, admin, make_user):
     client.post(f"/api/transmittals/{t['id']}/issue", headers=eng)
 
     text = pdf_text(client.get(f"/api/transmittals/{t['id']}/cover.pdf", headers=viewer).content)
-    for s in (t["number"], "甲營造", "林經理", "施工／製造", "RSH320AB0000", "主殼", "蓋板", "甲設計", "共 2 項，3 份"):
+    for s in (t["number"], "甲機械", "林經理", "製造／加工", "RSH320AB0000", "主殼", "蓋板", "甲設計", "共 2 項，3 份"):
         assert s in text, s
 
     r = client.get(f"/api/transmittals/{t['id']}/package.zip", headers=eng)
@@ -181,7 +181,7 @@ def test_cover_package_and_permissions(client, admin, make_user):
     assert f"{t['number']}_發圖單.pdf" in names and "清單.xlsx" in names
     pdf_name = next(n for n in names if n.startswith("RSH320AB0000") and n.endswith(".pdf"))
     stamped = pdf_text(zf.read(pdf_name))
-    assert "施工用" in stamped and "發給 甲營造" in stamped and t["number"] in stamped
+    assert "製造用" in stamped and "發給 甲機械" in stamped and t["number"] in stamped
     assert any(n.endswith(".dwg") for n in names)  # 工程師拿得到 CAD 原檔
     ws = load_workbook(io.BytesIO(zf.read("清單.xlsx"))).active
     notes = [row[5] for row in ws.iter_rows(min_row=3, values_only=True)]
@@ -190,7 +190,7 @@ def test_cover_package_and_permissions(client, admin, make_user):
     # 檢視者：只拿 PDF，沒有 CAD 原檔
     vz = zipfile.ZipFile(io.BytesIO(client.get(f"/api/transmittals/{t['id']}/package.zip", headers=viewer).content))
     assert not any(n.endswith(".dwg") for n in vz.namelist())
-    assert "施工用" in pdf_text(vz.read(pdf_name))
+    assert "製造用" in pdf_text(vz.read(pdf_name))
 
     # 不加浮水印的發圖單：工程師拿到原樣 PDF，檢視者仍然有浮水印
     t2 = create(client, eng, recipient_id=rcp["id"], purpose="for_reference", stamp=False)
@@ -265,7 +265,7 @@ def test_new_revision_flags_superseded(client, admin, make_user):
     assert detail["items"][0]["newer_revision"] == "01"
     assert client.get(f"/api/documents/{doc['id']}/transmittals", headers=eng).json()[0]["newer_revision"] == "01"
 
-    # 施工用途只能發最新發行版
+    # 製造用途只能發最新發行版
     t2 = create(client, eng, recipient_id=rcp["id"], purpose="for_construction")
     old = client.get(f"/api/documents/{doc['id']}/versions", headers=eng).json()[-1]
     assert old["revision"] == "00"
@@ -277,7 +277,7 @@ def test_new_revision_flags_superseded(client, admin, make_user):
     assert client.get("/api/transmittals", headers=eng, params={"project_id": p["id"]}).json()["total"] == 1
     assert client.get("/api/transmittals", headers=eng, params={"project_id": 0}).json()["total"] == 1
     assert client.get("/api/transmittals", headers=eng, params={"status": "draft"}).json()["total"] == 1
-    assert client.get("/api/transmittals", headers=eng, params={"q": "甲營"}).json()["total"] == 2
+    assert client.get("/api/transmittals", headers=eng, params={"q": "甲機"}).json()["total"] == 2
     assert client.get("/api/transmittals", headers=eng, params={"status": "bogus"}).status_code == 422
     x = client.get("/api/transmittals/export.xlsx", headers=eng)
     ws = load_workbook(io.BytesIO(x.content)).active

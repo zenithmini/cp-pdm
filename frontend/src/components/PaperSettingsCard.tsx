@@ -70,7 +70,7 @@ export default function PaperSettingsCard() {
     <Card title="紙本圖" data-testid="paper-settings">
       <Space direction="vertical" size={12}>
         {toggle("enabled", "啟用紙本圖登記", "登記紙本發給誰、放在哪裡；文件出新版或作廢時自動列出要回收的舊版紙本。資料室正本可以借閱。", false)}
-        {toggle("from_transmittals", "發圖單發出時自動登記", "依發圖單每一項的份數登記紙本，持有者為收件單位。預設只登記施工／製造與送審核可用途。")}
+        {toggle("from_transmittals", "發圖單發出時自動登記", "依發圖單每一項的份數登記紙本，持有者為收件單位。預設只登記製造／加工與送審核可用途。")}
         {toggle("include_reference", "參考、報價用途也登記", "開啟後，參考與報價用途的發圖單也會自動登記紙本，改版時一樣要回收。")}
         {days("recall_days", "回收期限", 180, "列為待回收後幾天內要收回；逾期每 7 天提醒追回收的人（發圖單發出人或登記人）。")}
         {days("loan_days", "預設借期", 90, "借出正本時預設的歸還日；逾期每 3 天提醒借閱人與經手人。")}

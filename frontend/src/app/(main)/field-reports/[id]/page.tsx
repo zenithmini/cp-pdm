@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import LessonFromSource from "@/components/LessonFromSource";
 import { api, FIELD_REPORT_STATUS, type FieldReport } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -82,6 +83,7 @@ export default function FieldReportPage() {
         extra={
           editable && (
             <Space wrap>
+              <LessonFromSource sourceType="field_report" sourceId={r.id} />
               {r.status === "open" && (
                 <Button icon={<UserAddOutlined />} loading={busy} onClick={() => act("acknowledge")}>
                   認領
@@ -112,7 +114,7 @@ export default function FieldReportPage() {
             showIcon
             style={{ marginBottom: 12 }}
             message={`回報的是舊版 ${r.version.revision}，最新發行版是 ${r.latest_revision}`}
-            description="現場可能拿著舊圖施工；請先確認新版是否已修正，並提醒現場改用新版。"
+            description="現場可能拿著舊圖加工或組裝；請先確認新版是否已修正，並提醒現場改用新版。"
           />
         )}
         {r.ecr && (

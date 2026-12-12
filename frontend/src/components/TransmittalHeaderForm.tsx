@@ -72,7 +72,7 @@ export function RecipientModal({
     <Modal title={editing ? "編輯收件單位" : "新增收件單位"} open={open} onOk={save} confirmLoading={saving} onCancel={onClose} destroyOnClose>
       <Form form={form} layout="vertical">
         <Form.Item name="name" label="單位名稱" rules={[{ required: true, message: "請輸入單位名稱" }]}>
-          <Input placeholder="例如 甲營造股份有限公司" />
+          <Input placeholder="例如 大成機械股份有限公司" />
         </Form.Item>
         <Row gutter={12}>
           <Col span={12}>
@@ -170,7 +170,7 @@ export default function TransmittalHeaderForm({ form, editable = true }: { form:
         </Col>
       </Row>
       <Form.Item name="subject" label="主旨">
-        <Input placeholder="例如 一樓結構施工圖" maxLength={255} />
+        <Input placeholder="例如 輸送機主架組立圖第一批" maxLength={255} />
       </Form.Item>
       <Row gutter={12}>
         <Col xs={24} md={12}>

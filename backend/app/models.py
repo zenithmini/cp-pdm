@@ -486,6 +486,8 @@ class ReviewRequest(Base):
     ecn_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 送審前檢查（P32）：送出當下設計人勾選的檢查表與設計經驗快照 {confirmed_at, by, items: [...]}
+    checklist: Mapped[dict | None] = mapped_column(JSON)
 
     submitted_by: Mapped[User] = relationship()
     steps: Mapped[list["ReviewStep"]] = relationship(
@@ -940,7 +942,7 @@ class Deliverable(Base):
 
 
 class Recipient(Base):
-    """發圖收件單位通訊錄（P17）：客戶、顧問、製造廠等。"""
+    """發圖收件單位通訊錄（P17）：客戶、製造廠、協力廠等。"""
 
     __tablename__ = "recipients"
 
@@ -956,7 +958,7 @@ class Recipient(Base):
 
 class TransmittalPurpose(str, enum.Enum):
     for_approval = "for_approval"  # 送審核可
-    for_construction = "for_construction"  # 施工／製造
+    for_construction = "for_construction"  # 製造／加工
     for_reference = "for_reference"  # 參考
     for_quotation = "for_quotation"  # 報價
 
@@ -1542,3 +1544,72 @@ class PaperLoan(Base):
     @property
     def borrower_label(self) -> str:
         return self.borrower_user.display_name if self.borrower_user else self.borrower_name
+
+
+lesson_documents = Table(
+    "lesson_documents",
+    Base.metadata,
+    Column("lesson_id", ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True),
+    Column("document_id", ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
+class Lesson(Base):
+    """設計經驗（P32）：現場回報、ECR、送審退回整理出的教訓，送審時提示設計人。"""
+
+    __tablename__ = "lessons"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    problem: Mapped[str] = mapped_column(Text, default="")
+    cause: Mapped[str] = mapped_column(Text, default="")
+    recommendation: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(16), default="important", index=True)  # info / important / critical
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    doc_types: Mapped[list] = mapped_column(JSON, default=list)  # 空白＝所有類型
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)  # active / archived
+    source_type: Mapped[str] = mapped_column(String(16), default="manual")  # manual / field_report / ecr / submittal
+    source_id: Mapped[int | None] = mapped_column(Integer)
+    source_label: Mapped[str] = mapped_column(String(100), default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    category: Mapped[Category | None] = relationship()
+    project: Mapped[Project | None] = relationship()
+    created_by: Mapped[User] = relationship()
+    documents: Mapped[list[Document]] = relationship(secondary=lesson_documents, order_by=Document.id)
+
+
+class Checklist(Base):
+    """送審檢查表（P32）：依文件類型、類別、專案適用，送審時逐項勾選。"""
+
+    __tablename__ = "checklists"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    doc_types: Mapped[list] = mapped_column(JSON, default=list)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    category: Mapped[Category | None] = relationship()
+    project: Mapped[Project | None] = relationship()
+    created_by: Mapped[User] = relationship()
+    items: Mapped[list["ChecklistItem"]] = relationship(order_by="ChecklistItem.sort, ChecklistItem.id", cascade="all, delete-orphan")
+
+
+class ChecklistItem(Base):
+    __tablename__ = "checklist_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    checklist_id: Mapped[int] = mapped_column(ForeignKey("checklists.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    text: Mapped[str] = mapped_column(Text, default="")

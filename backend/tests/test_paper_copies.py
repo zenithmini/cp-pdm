@@ -27,9 +27,9 @@ def ok(r, status=200):
     return r.json()
 
 
-def issue(client, eng, doc, purpose="for_construction", copies=2, name="甲營造"):
+def issue(client, eng, doc, purpose="for_construction", copies=2, name="甲機械"):
     rcp = recipient(client, eng, name)
-    t = create(client, eng, purpose=purpose, recipient_id=rcp["id"], subject="施工圖")
+    t = create(client, eng, purpose=purpose, recipient_id=rcp["id"], subject="製造圖")
     item = ok(add(client, eng, t, doc), 201)["items"][0]
     client.put(f"/api/transmittals/{t['id']}/items/{item['id']}", headers=eng, json={"copies": copies})
     ok(client.post(f"/api/transmittals/{t['id']}/issue", headers=eng))
@@ -63,7 +63,7 @@ def test_manual_register_rules(client, admin, team):
     assert {x["status"] for x in rows} == {"recall"} and all(x["recall_reason"] == "superseded" for x in rows)
     assert rows[0]["recall_due"] == str(paper_copies.today() + timedelta(days=14)) and rows[0]["latest_revision"] == "01"
     old = next(v for v in client.get(f"/api/documents/{doc['id']}/versions", headers=eng).json() if v["revision"] == "00")
-    late = ok(register(client, eng, doc, holder_name="工地發現", version_id=old["id"]), 201)
+    late = ok(register(client, eng, doc, holder_name="組裝線發現", version_id=old["id"]), 201)
     assert late["status"] == "recall" and late["revision"] == "00"
     new = ok(register(client, eng, doc, holder_name="三廠組裝線"), 201)
     assert new["status"] == "active" and new["revision"] == "01"
@@ -91,36 +91,36 @@ def test_from_transmittal_and_recall(client, admin, team):
     release(client, admin, doc)
     t = issue(client, eng, doc, copies=2)
     rows = doc_copies(client, eng, doc)
-    assert len(rows) == 1 and rows[0]["copies"] == 2 and rows[0]["holder_name"] == "甲營造 林經理"
+    assert len(rows) == 1 and rows[0]["copies"] == 2 and rows[0]["holder_name"] == "甲機械 林經理"
     assert rows[0]["transmittal"]["number"] == t["number"] and rows[0]["kind"] == "issued"
     assert client.get(f"/api/transmittals/{t['id']}", headers=eng).json()["paper_copies"] == {"count": 1, "copies": 2}
     assert client.get("/api/paper-copies", headers=eng, params={"transmittal_id": t["id"]}).json()["total"] == 1
 
     # 參考用途預設不登記；開啟後會登記
-    issue(client, eng, doc, purpose="for_reference", name="乙顧問")
+    issue(client, eng, doc, purpose="for_reference", name="乙精密")
     assert len(doc_copies(client, eng, doc)) == 1
     assert client.put("/api/paper-copies/settings", headers=eng, json={}).status_code == 403
     assert client.put("/api/paper-copies/settings", headers=admin, json={"recall_days": 0}).status_code == 422
     ok(client.put("/api/paper-copies/settings", headers=admin, json={"include_reference": True, "recall_days": 10}))
-    issue(client, eng, doc, purpose="for_reference", name="丙顧問", copies=1)
+    issue(client, eng, doc, purpose="for_reference", name="丙精密", copies=1)
     assert len(doc_copies(client, eng, doc)) == 2
 
     # 發圖單作廢：它帶入的紙本待回收
     ok(client.post(f"/api/transmittals/{t['id']}/cancel", headers=eng, json={"reason": "發錯單位"}))
     rows = {x["holder_name"]: x for x in doc_copies(client, eng, doc)}
-    assert rows["甲營造 林經理"]["status"] == "recall" and rows["甲營造 林經理"]["recall_reason"] == "transmittal_cancelled"
-    assert rows["丙顧問 林經理"]["status"] == "active"
+    assert rows["甲機械 林經理"]["status"] == "recall" and rows["甲機械 林經理"]["recall_reason"] == "transmittal_cancelled"
+    assert rows["丙精密 林經理"]["status"] == "active"
 
     # 新版發行：發圖單的發出人收到回收通知，期限依設定
     new_revision(client, eng, doc, make_pdf(["RSH320AB0001"]))
     release(client, admin, doc)
     rows = {x["holder_name"]: x for x in doc_copies(client, eng, doc)}
-    assert rows["丙顧問 林經理"]["status"] == "recall" and rows["丙顧問 林經理"]["recall_due"] == str(paper_copies.today() + timedelta(days=10))
-    assert any("請回收舊版紙本" in n["title"] and "丙顧問" in n["body"] for n in notifications(client, eng))
+    assert rows["丙精密 林經理"]["status"] == "recall" and rows["丙精密 林經理"]["recall_due"] == str(paper_copies.today() + timedelta(days=10))
+    assert any("請回收舊版紙本" in n["title"] and "丙精密" in n["body"] for n in notifications(client, eng))
 
     # 發圖單關閉自動登記
     ok(client.put("/api/paper-copies/settings", headers=admin, json={"from_transmittals": False}))
-    issue(client, eng, doc, name="丁營造")
+    issue(client, eng, doc, name="丁機械")
     assert len(doc_copies(client, eng, doc)) == 2
 
 
@@ -128,7 +128,7 @@ def test_mark_and_bulk(client, admin, team):
     eng = team["eng"]
     doc = upload(client, eng, "RSH320AB0000")
     release(client, admin, doc)
-    ids = [ok(register(client, eng, doc, holder_name=f"工地{i}"), 201)["id"] for i in range(3)]
+    ids = [ok(register(client, eng, doc, holder_name=f"組裝線{i}"), 201)["id"] for i in range(3)]
     new_revision(client, eng, doc, make_pdf(["RSH320AB0001"]))
     release(client, admin, doc)
     assert client.post(f"/api/paper-copies/{ids[0]}/mark", headers=team["viewer"], json={"status": "returned"}).status_code == 403
@@ -149,7 +149,7 @@ def test_master_loans(client, admin, team, monkeypatch):
     eng, eng2 = team["eng"], team["eng2"]
     doc = upload(client, eng, "RSH320AB0000")
     release(client, admin, doc)
-    issued = ok(register(client, eng, doc, holder_name="工地"), 201)
+    issued = ok(register(client, eng, doc, holder_name="組裝線"), 201)
     m = ok(register(client, eng, doc, kind="master", location="A-3"), 201)
     assert client.post(f"/api/paper-copies/{issued['id']}/lend", headers=eng, json={"borrower_name": "x"}).status_code == 422
     assert client.post(f"/api/paper-copies/{m['id']}/lend", headers=eng, json={}).status_code == 422

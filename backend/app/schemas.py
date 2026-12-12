@@ -580,6 +580,7 @@ class ReviewSubmitIn(BaseModel):
     document_ids: list[int] = Field(min_length=1)
     title: str = Field(default="", max_length=255)
     comment: str = ""
+    checklist_confirmed: list[str] = []  # 送審前檢查勾選的項目（P32）
 
 
 class DecisionIn(BaseModel):
@@ -683,6 +684,7 @@ class ReviewOut(ReviewBrief):
     markup_block: bool = False  # 有未結案標註時是否擋住核准（P20）
     can_markup: bool = False  # 可以在這張審核單加標註
     warnings: list[str] = []
+    checklist: dict | None = None  # 送審前檢查快照（P32）
 
 
 class DelegationIn(BaseModel):

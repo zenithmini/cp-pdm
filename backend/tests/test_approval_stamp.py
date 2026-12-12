@@ -305,7 +305,7 @@ def test_pack_and_transmittal(client, admin, make_user):
     orig = zipfile.ZipFile(io.BytesIO(client.get(f"/api/documents/{asm['id']}/pack", headers=u["eng"], params={"originals": "true"}).content))
     assert orig.read(pdf) == DRAWING
 
-    rcp = client.post("/api/recipients", headers=u["eng"], json={"name": "甲營造", "contact": "林"}).json()
+    rcp = client.post("/api/recipients", headers=u["eng"], json={"name": "甲機械", "contact": "林"}).json()
     t = client.post("/api/transmittals", headers=u["eng"], json={"recipient_id": rcp["id"], "purpose": "for_reference", "stamp": False}).json()
     assert client.post(f"/api/transmittals/{t['id']}/items", headers=u["eng"], json={"document_id": dwg["id"]}).status_code in (200, 201)
     assert client.post(f"/api/transmittals/{t['id']}/issue", headers=u["eng"]).status_code == 200

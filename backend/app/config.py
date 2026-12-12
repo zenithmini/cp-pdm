@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: bool = True
     app_base_url: str = "http://localhost:3000"  # 信件裡的連結
-    qr_base_url: str = ""  # 圖面 QR 碼的網址開頭（P25）；空白時用 app_base_url。工地經對外網址或 VPN 連線時另外指定
+    qr_base_url: str = ""  # 圖面 QR 碼的網址開頭（P25）；空白時用 app_base_url。工廠或客戶現場經對外網址或 VPN 連線時另外指定
     portal_base_url: str = ""  # 廠商入口連結的網址開頭（P29）；空白時用 app_base_url。廠商在公司外面時設成對外網址
 
     # 同仁可以在登入頁申請帳號（管理員核准後開通）；啟用 AD 登入時自動關閉
