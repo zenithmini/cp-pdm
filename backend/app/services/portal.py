@@ -8,7 +8,6 @@
 """
 
 import logging
-import secrets
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -16,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AuditLog, SystemSetting, Transmittal, TransmittalItem, TransmittalStatus, User, number_with_revision, utcnow
-from app.services import audit
+from app.services import audit, vendor_link
 from app.services.notify import notify, queue_email
 from app.services.transmittals import (
     PURPOSE_LABEL,
@@ -29,6 +28,7 @@ from app.services.transmittals import (
     needs_reply,
     newer_release,
 )
+from app.services.vendor_link import base_url
 
 log = logging.getLogger("pdm.portal")
 
@@ -71,40 +71,16 @@ def save_config(db: Session, value: dict, user: User) -> dict:
     return cfg
 
 
-def base_url() -> str:
-    s = get_settings()
-    return (s.portal_base_url or s.app_base_url).rstrip("/")
-
-
 def url_for(t: Transmittal) -> str:
     return f"{base_url()}/t/{t.portal_token}" if t.portal_token else ""
 
 
-def _aware(dt):
-    from datetime import timezone
-
-    if dt is not None and dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt
-
-
 def link_state(t: Transmittal) -> str:
     """none / active / expired。"""
-    if not t.portal_token:
-        return "none"
-    if t.portal_expires_at is not None and _aware(t.portal_expires_at) < utcnow():
-        return "expired"
-    return "active"
+    return vendor_link.link_state(t)
 
 
 # ---------------------------------------------------------------- 連結管理（內部）
-
-
-def _new_token(db: Session) -> str:
-    while True:
-        token = secrets.token_urlsafe(18)  # 24 字元
-        if not db.scalar(select(Transmittal.id).where(Transmittal.portal_token == token)):
-            return token
 
 
 def _ensure_manageable(t: Transmittal) -> None:
@@ -118,7 +94,7 @@ def ensure_link(db: Session, t: Transmittal, user: User | None, extend: bool = F
     days = get_config(db)["expire_days"]
     created = not t.portal_token
     if created:
-        t.portal_token = _new_token(db)
+        t.portal_token = vendor_link.new_token(db, Transmittal)
     if created or extend:
         t.portal_expires_at = utcnow() + timedelta(days=days)
         audit.log(db, user, "portal_link", "transmittal", t.id, number=t.number, kind="create" if created else "extend",

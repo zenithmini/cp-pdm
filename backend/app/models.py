@@ -1357,3 +1357,117 @@ class PeriodicReview(Base):
     document: Mapped[Document] = relationship()
     version: Mapped[DocumentVersion | None] = relationship()
     user: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P30：廠商送審
+
+
+class Submittal(Base):
+    """廠商送審項目：內部開立、廠商用專屬連結送件，主審給 A／B／C／D。
+
+    status：waiting 等廠商送／reviewing 審查中／revise 待廠商修正／approved 結案／cancelled 作廢
+    """
+
+    __tablename__ = "submittals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    recipient_id: Mapped[int | None] = mapped_column(ForeignKey("recipients.id"), index=True)
+    vendor_name: Mapped[str] = mapped_column(String(200), default="")
+    vendor_contact: Mapped[str] = mapped_column(String(100), default="")
+    title: Mapped[str] = mapped_column(String(255), default="")
+    spec_ref: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    review_days: Mapped[int] = mapped_column(Integer, default=7)
+    status: Mapped[str] = mapped_column(String(16), default="waiting", index=True)
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    portal_token: Mapped[str | None] = mapped_column(String(32), unique=True)
+    portal_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    portal_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    portal_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    project: Mapped[Project | None] = relationship()
+    recipient: Mapped[Recipient | None] = relationship()
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewer_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    rounds: Mapped[list["SubmittalRound"]] = relationship(
+        back_populates="submittal", order_by="SubmittalRound.seq", cascade="all, delete-orphan"
+    )
+    co_reviewers: Mapped[list["SubmittalReviewer"]] = relationship(cascade="all, delete-orphan")
+
+
+class SubmittalReviewer(Base):
+    """會簽同仁：可留意見，不決定結果。"""
+
+    __tablename__ = "submittal_reviewers"
+    __table_args__ = (UniqueConstraint("submittal_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submittal_id: Mapped[int] = mapped_column(ForeignKey("submittals.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+    user: Mapped[User] = relationship()
+
+
+class SubmittalRound(Base):
+    """廠商的一次送審（第 seq 次）與主審的結果。"""
+
+    __tablename__ = "submittal_rounds"
+    __table_args__ = (UniqueConstraint("submittal_id", "seq"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    submittal_id: Mapped[int] = mapped_column(ForeignKey("submittals.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    submitter_name: Mapped[str] = mapped_column(String(100), default="")
+    submitter_note: Mapped[str] = mapped_column(Text, default="")
+    submitter_ip: Mapped[str] = mapped_column(String(64), default="")
+    review_due: Mapped[date | None] = mapped_column(Date)
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    code: Mapped[str] = mapped_column(String(4), default="")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_file_id: Mapped[int | None] = mapped_column(ForeignKey("file_objects.id"))
+    result_filename: Mapped[str] = mapped_column(String(255), default="")
+
+    submittal: Mapped[Submittal] = relationship(back_populates="rounds")
+    decided_by: Mapped[User | None] = relationship()
+    result_file: Mapped[FileObject | None] = relationship()
+    files: Mapped[list["SubmittalFile"]] = relationship(order_by="SubmittalFile.id", cascade="all, delete-orphan")
+    comments: Mapped[list["SubmittalComment"]] = relationship(order_by="SubmittalComment.id", cascade="all, delete-orphan")
+
+
+class SubmittalFile(Base):
+    __tablename__ = "submittal_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    round_id: Mapped[int] = mapped_column(ForeignKey("submittal_rounds.id", ondelete="CASCADE"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("file_objects.id"))
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    round: Mapped[SubmittalRound] = relationship(back_populates="files")
+    file: Mapped[FileObject] = relationship()
+
+
+class SubmittalComment(Base):
+    """內部意見（主審、會簽）：廠商看不到。"""
+
+    __tablename__ = "submittal_comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    round_id: Mapped[int] = mapped_column(ForeignKey("submittal_rounds.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship()
