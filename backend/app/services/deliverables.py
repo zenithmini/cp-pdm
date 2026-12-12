@@ -239,6 +239,7 @@ _TYPE_WORDS = {
     "規範": "standard",
     "表單": "form",
     "型錄": "catalog",
+    "計算": "calculation",
 }
 
 

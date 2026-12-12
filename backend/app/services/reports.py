@@ -20,7 +20,6 @@ from app.models import (
     CheckOut,
     Delegation,
     DocState,
-    DocType,
     Document,
     DocumentVersion,
     ECNStatus,
@@ -501,7 +500,8 @@ def _deliverable_stats(db: Session, start: date, end: date, project_id: int | No
 STATE_LABEL = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "作廢"}
 ECR_LABEL = {"draft": "草稿", "in_review": "審核中", "approved": "核准", "rejected": "退回", "closed": "結案", "returned": "退回修改"}
 PRIORITY_LABEL = {"urgent": "緊急", "high": "高", "normal": "一般", "low": "低"}
-TYPE_LABEL = {t.value: label for t, label in zip(DocType, ["3D 模型", "2D 圖面", "設計規範", "表單範本", "型錄", "其他"])}
+TYPE_LABEL = {"model_3d": "3D 模型", "drawing_2d": "2D 圖面", "standard": "設計規範", "form": "表單範本", "catalog": "型錄",
+              "calculation": "計算書", "other": "其他"}
 
 
 def export_excel(data: dict, project_label: str) -> bytes:

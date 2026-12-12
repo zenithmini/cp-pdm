@@ -290,6 +290,9 @@ def submit_release(
     from app.services import lessons
 
     checklist = lessons.submit_guard(db, docs, user, checklist_confirmed)
+    from app.services import calcs
+
+    calcs.submit_guard(db, docs)
 
     first = docs[0]
     default_title = f"{first.full_number} {first.title}" + (f" 等 {len(docs)} 份" if len(docs) > 1 else "")
@@ -516,6 +519,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         from app.services import titleblock
 
         titleblock.submit_guard(db, [item.document for item in req.items])
+        from app.services import calcs
+
+        calcs.submit_guard(db, [item.document for item in req.items])
         for item in req.items:
             d = item.document
             latest = d.latest_version

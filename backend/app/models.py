@@ -49,6 +49,7 @@ class DocType(str, enum.Enum):
     standard = "standard"  # 設計規範
     form = "form"  # 文書表單
     catalog = "catalog"  # 外購件型錄 / 規格書
+    calculation = "calculation"  # 設計計算書（P34）
     other = "other"
 
 
@@ -1659,3 +1660,49 @@ class ProcessOption(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     __table_args__ = (UniqueConstraint("kind", "name"),)
+
+
+# ---------------------------------------------------------------- P34 設計計算書
+
+
+class CalcSheet(Base):
+    """計算書文件的計算資料：類別、摘要與關鍵結果（每份計算書一筆）。
+    results = [{name, value, unit, criterion(>=、<=、空白), limit, ok}]，ok 由系統依判定方式計算。"""
+
+    __tablename__ = "calc_sheets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="other", index=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    results: Mapped[list] = mapped_column(JSON, default=list)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+
+
+class CalcLink(Base):
+    """計算書 ↔ 零件／組立。checked_revision 是確認當時被關聯文件的版次，跟目前版次不同就要重新確認。"""
+
+    __tablename__ = "calc_links"
+    __table_args__ = (UniqueConstraint("calc_document_id", "target_document_id", name="uq_calc_links_pair"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    calc_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    target_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    checked_revision: Mapped[str | None] = mapped_column(String(8))
+    checked_calc_revision: Mapped[str | None] = mapped_column(String(8))
+    checked_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    calc_document: Mapped[Document] = relationship(foreign_keys=[calc_document_id])
+    target_document: Mapped[Document] = relationship(foreign_keys=[target_document_id])
+    checked_by: Mapped[User | None] = relationship(foreign_keys=[checked_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])

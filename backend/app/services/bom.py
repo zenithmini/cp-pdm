@@ -37,7 +37,7 @@ from app.services.versioning import VersioningError, find_by_number
 log = logging.getLogger("pdm.bom")
 
 # 同一個號碼有多種文件時的優先順序：3D 模型（組立／零件本體）優先
-DOC_TYPE_PRIORITY = [DocType.model_3d, DocType.drawing_2d, DocType.standard, DocType.form, DocType.catalog, DocType.other]
+DOC_TYPE_PRIORITY = [DocType.model_3d, DocType.drawing_2d, DocType.standard, DocType.form, DocType.catalog, DocType.calculation, DocType.other]
 
 CAD_EXTENSIONS = re.compile(r"\.(sldprt|sldasm|slddrw|ipt|iam|idw|step|stp|prt|asm|x_t|igs|iges)$", re.IGNORECASE)
 
@@ -914,6 +914,7 @@ DOC_TYPE_LABEL = {
     "standard": "設計規範",
     "form": "文書表單",
     "catalog": "型錄",
+    "calculation": "計算書",
     "other": "其他",
 }
 
