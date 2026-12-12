@@ -154,6 +154,8 @@ class VersionOut(ORM):
     watermark_state: str = ""
     # 標題欄檢查（P23）：{status, stale, ignored, errors, warnings, messages, ignore_reason}
     titleblock: dict | None = None
+    # 發行核准章（P24）：發行當下的簽核快照
+    approval: dict | None = None
 
     @classmethod
     def build(cls, v) -> "VersionOut":
@@ -187,6 +189,7 @@ class VersionOut(ORM):
             ocr_pages=v.ocr_pages or 0,
             watermark_state=state_of(v.document, v),
             titleblock=titleblock_summary(v),
+            approval=v.approval,
         )
 
 

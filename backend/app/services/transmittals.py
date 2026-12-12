@@ -659,7 +659,7 @@ def package(db: Session, t: Transmittal, user: User) -> tuple[Path, str]:
     file_format 決定放 PDF（CAD 檔用 CAD Worker 轉出的 PDF）、原檔或兩者。PDF 依設定蓋發圖浮水印。
     檢視者一律只拿 PDF 並強制加浮水印（浮水印總開關關閉時除外）。
     """
-    from app.services import watermark
+    from app.services import approval_stamp, watermark
     from app.services.bom import _safe
     from app.storage import get_storage
 
@@ -707,20 +707,26 @@ def package(db: Session, t: Transmittal, user: User) -> tuple[Path, str]:
             for key, fname, kind in sources:
                 name = fname if fname.startswith(number) else f"{number}_{fname}"
                 path = unique(name)
-                if kind == "pdf" and do_stamp:
+                planned = approval_stamp.plan(db, d, v) if kind == "pdf" else None
+                if kind == "pdf" and (do_stamp or planned):
                     try:
-                        data = watermark.stamp_pdf(
-                            storage.read_bytes(key), STAMP_LABEL[t.purpose.value], _footer(cfg["company"], t, i), cfg["opacity"]
-                        )
+                        data = storage.read_bytes(key)
+                        if planned:
+                            data = approval_stamp.apply(db, d, v, data, planned)
+                        if do_stamp:
+                            data = watermark.stamp_pdf(
+                                data, STAMP_LABEL[t.purpose.value], _footer(cfg["company"], t, i), cfg["opacity"]
+                            )
                         zf.writestr(path, data)
-                        listing.append([n, number, v.revision, d.title, path, "PDF（浮水印）", i.copies])
+                        label = "PDF（" + "、".join(x for x in ("核准章" if planned else "", "浮水印" if do_stamp else "") if x) + "）"
+                        listing.append([n, number, v.revision, d.title, path, label, i.copies])
                         continue
                     except watermark.WatermarkError as e:
                         if not allowed:
                             used.discard(path)
                             notes.append("PDF 無法加浮水印，未附檔")
                             continue
-                        log.warning("發圖單浮水印失敗，改放原檔：%s %s", number, e)
+                        log.warning("發圖單浮水印或核准章失敗，改放原檔：%s %s", number, e)
                 with zf.open(path, "w", force_zip64=True) as fp:
                     for chunk in storage.open_stream(key):
                         fp.write(chunk)

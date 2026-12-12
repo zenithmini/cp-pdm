@@ -225,47 +225,69 @@ def _overlay(width: float, height: float, stamp: str, footer: str, opacity: floa
     return PdfReader(io.BytesIO(buf.getvalue())).pages[0]
 
 
-def stamp_pdf(data: bytes, stamp: str, footer: str, opacity: float) -> bytes:
-    """每一頁疊上浮水印圖層。加密、損壞的 PDF 丟 WatermarkError。"""
-    from pypdf import PdfReader, PdfWriter, Transformation
+def merge_overlay(page, make_overlay, cache: dict | None = None) -> None:
+    """把 make_overlay(檢視寬, 檢視高) 產生的圖層疊到頁面上；依頁面旋轉與 mediabox 偏移換算座標，讓圖層在檢視時是正的。"""
+    from pypdf import Transformation
+
+    box = page.mediabox
+    rot = (page.get("/Rotate") or 0) % 360
+    w, h = float(box.width), float(box.height)
+    vw, vh = (h, w) if rot in (90, 270) else (w, h)
+    key = (round(vw, 1), round(vh, 1))
+    if cache is None:
+        ov = make_overlay(vw, vh)
+    else:
+        if key not in cache:
+            cache[key] = make_overlay(vw, vh)
+        ov = cache[key]
+    t = Transformation()
+    if rot == 90:
+        t = t.rotate(90).translate(w, 0)
+    elif rot == 180:
+        t = t.rotate(180).translate(w, h)
+    elif rot == 270:
+        t = t.rotate(270).translate(0, h)
+    t = t.translate(float(box.left), float(box.bottom))
+    page.merge_transformed_page(ov, t)
+
+
+def overlay_pdf(data: bytes, make_overlay, pages: str = "all", what: str = "浮水印", per_page: bool = False) -> bytes:
+    """在 PDF 的每一頁（pages="first" 時只有第一頁）疊上圖層。加密、損壞的 PDF 丟 WatermarkError。
+
+    per_page=True 時 make_overlay 多收一個頁碼參數 (vw, vh, i)，每頁各自產生圖層（不共用快取）。
+    """
+    from pypdf import PdfReader, PdfWriter
     from pypdf.errors import PdfReadError
 
-    if not stamp and not footer:
-        return data
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
-            raise WatermarkError("PDF 有加密，無法加浮水印")
+            raise WatermarkError(f"PDF 有加密，無法加{what}")
         writer = PdfWriter(clone_from=reader)
         cache: dict = {}
-        for page in writer.pages:
-            box = page.mediabox
-            rot = (page.get("/Rotate") or 0) % 360
-            w, h = float(box.width), float(box.height)
-            vw, vh = (h, w) if rot in (90, 270) else (w, h)
-            key = (round(vw, 1), round(vh, 1))
-            if key not in cache:
-                cache[key] = _overlay(vw, vh, stamp, footer, opacity)
-            ov = cache[key]
-            # 依頁面旋轉把圖層轉回頁面座標，讓文字在檢視時是正的
-            t = Transformation()
-            if rot == 90:
-                t = t.rotate(90).translate(w, 0)
-            elif rot == 180:
-                t = t.rotate(180).translate(w, h)
-            elif rot == 270:
-                t = t.rotate(270).translate(0, h)
-            t = t.translate(float(box.left), float(box.bottom))
-            page.merge_transformed_page(ov, t)
+        for i, page in enumerate(writer.pages):
+            if pages == "first" and i > 0:
+                break
+            if per_page:
+                merge_overlay(page, lambda vw, vh, i=i: make_overlay(vw, vh, i))
+            else:
+                merge_overlay(page, make_overlay, cache)
         out = io.BytesIO()
         writer.write(out)
         return out.getvalue()
     except WatermarkError:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError, AttributeError) as e:
-        raise WatermarkError(f"PDF 無法加浮水印：{e}") from e
+        raise WatermarkError(f"PDF 無法加{what}：{e}") from e
     except Exception as e:  # noqa: BLE001
-        raise WatermarkError(f"PDF 無法加浮水印：{e}") from e
+        raise WatermarkError(f"PDF 無法加{what}：{e}") from e
+
+
+def stamp_pdf(data: bytes, stamp: str, footer: str, opacity: float) -> bytes:
+    """每一頁疊上浮水印圖層。加密、損壞的 PDF 丟 WatermarkError。"""
+    if not stamp and not footer:
+        return data
+    return overlay_pdf(data, lambda vw, vh: _overlay(vw, vh, stamp, footer, opacity))
 
 
 def apply_to(cfg: dict, mode: str, doc: Document, v: DocumentVersion, user: User, data: bytes) -> bytes:

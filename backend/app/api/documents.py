@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, PartDocument, Project, TitleblockCheck
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
-from app.services import audit, versioning, workflow
+from app.services import approval_stamp, audit, versioning, workflow
 from app.services import content as content_svc
 from app.services import watermark
 from app.services.versioning import Upload
@@ -324,7 +324,8 @@ def release(db: DB, user: Admin, doc_id: int):
     doc = _load(db, doc_id)
     if doc.state != DocState.in_work:
         raise HTTPException(409, "只有「工作中」的文件可以直接發行（審核中的文件請在審核單處理）")
-    versioning.release(db, doc, user, action="direct_release")
+    v = versioning.release(db, doc, user, action="direct_release")
+    approval_stamp.record_direct(db, v, user)
     db.commit()
     db.expire_all()
     return _full(db, doc_id)
@@ -380,15 +381,24 @@ def deliver(db, user, doc: Document, v: DocumentVersion, key: str, filename: str
         db.commit()
         return _stream(key, filename, content_type, inline)
     cfg = watermark.get(db)
-    if cfg["enabled"] and cfg["apply"].get(mode):
+    wm = cfg["enabled"] and bool(cfg["apply"].get(mode))
+    planned = approval_stamp.plan(db, doc, v)  # P24：已發行版本先蓋核准章，再蓋浮水印
+    if wm or planned:
         try:
-            data = watermark.apply_to(cfg, mode, doc, v, user, get_storage().read_bytes(key))
+            data = get_storage().read_bytes(key)
+            if planned:
+                data = approval_stamp.apply(db, doc, v, data, planned)
+            if wm:
+                data = watermark.apply_to(cfg, mode, doc, v, user, data)
         except watermark.WatermarkError as e:
             if not allowed:
                 raise HTTPException(422, f"{e}；請洽工程師或管理員")
-            log.warning("浮水印失敗，改送原檔：%s %s", doc.full_number, e)
+            log.warning("浮水印或核准章失敗，改送原檔：%s %s", doc.full_number, e)
         else:
-            audit.log(db, user, mode, "document", doc.id, version=v.label, watermark=True, **extra)
+            marks = {"watermark": True} if wm else {}
+            if planned:
+                marks["approval_stamp"] = True
+            audit.log(db, user, mode, "document", doc.id, version=v.label, **marks, **extra)
             db.commit()
             ascii_name = filename.encode("ascii", "ignore").decode() or "file"
             disposition = "inline" if inline else "attachment"
