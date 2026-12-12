@@ -9,6 +9,7 @@ import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
+import SubmittalSettingsCard from "@/components/SubmittalSettingsCard";
 import TitleblockSettingsCard from "@/components/TitleblockSettingsCard";
 
 type Level = "ok" | "warn" | "error";
@@ -231,6 +232,7 @@ export default function SystemPage() {
       <TitleblockSettingsCard />
       <FieldReportSettingsCard />
       <PortalSettingsCard />
+      <SubmittalSettingsCard />
     </Space>
   );
 }

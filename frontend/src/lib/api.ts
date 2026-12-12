@@ -345,6 +345,19 @@ export const ACTIONS: Record<string, string> = {
   portal_ack: "廠商簽收",
   portal_reply: "廠商線上回覆",
   portal_settings: "修改廠商入口設定",
+  submittal_create: "建立廠商送審",
+  submittal_update: "修改廠商送審",
+  submittal_cancel: "作廢廠商送審",
+  submittal_reviewers: "設定送審會簽",
+  submittal_link: "產生／延長送審連結",
+  submittal_send: "寄送送審連結",
+  submittal_revoke: "收回送審連結",
+  submittal_comment: "送審內部意見",
+  submittal_decide: "送審審查結果",
+  submittal_settings: "修改廠商送審設定",
+  submittal_portal_view: "廠商開啟送審連結",
+  submittal_portal_submit: "廠商送審上傳",
+  submittal_portal_download: "廠商下載送審檔案",
   transmittal_export: "匯出發圖登記表",
   recipient_create: "新增收件單位",
   recipient_update: "修改收件單位",
@@ -1061,9 +1074,13 @@ export interface Dashboard {
     field_reports?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
+    /** 待我審查的廠商送審（P30） */
+    submittals?: number;
+    submittals_overdue?: number;
   };
   field_reports?: FieldReport[];
   periodic_review?: PeriodicReviewDoc[];
+  submittals?: (SubmittalBrief & { role: "reviewer" | "co_reviewer" | "creator" })[];
   deliverables: Deliverable[];
   transmittals: TransmittalBrief[];
   pending: DashReview[];
@@ -2129,4 +2146,114 @@ export interface PeriodicReviewSettings {
   enabled: boolean;
   months: Record<(typeof PERIODIC_REVIEW_TYPES)[number], number>;
   remind_days: number;
+}
+
+// ---------------------------------------------------------------- P30：廠商送審
+export type SubmittalStatus = "waiting" | "reviewing" | "revise" | "approved" | "cancelled";
+export const SUBMITTAL_STATUS: Record<SubmittalStatus, { label: string; color: string }> = {
+  waiting: { label: "等廠商送", color: "default" },
+  reviewing: { label: "審查中", color: "blue" },
+  revise: { label: "待廠商修正", color: "orange" },
+  approved: { label: "結案", color: "green" },
+  cancelled: { label: "作廢", color: "default" },
+};
+export const SUBMITTAL_CODES: Record<string, { label: string; color: string }> = {
+  A: { label: "A 核可", color: "green" },
+  B: { label: "B 依意見修改後核可", color: "gold" },
+  C: { label: "C 退回修改", color: "red" },
+  D: { label: "D 僅供參考", color: "default" },
+};
+export interface SubmittalBrief {
+  id: number;
+  number: string;
+  title: string;
+  project: { id: number; code: string; name: string } | null;
+  recipient_id: number | null;
+  vendor_name: string;
+  vendor_contact: string;
+  reviewer: { id: number; name: string } | null;
+  status: SubmittalStatus;
+  due_date: string | null;
+  round_count: number;
+  last_code: string;
+  last_submitted_at: string | null;
+  review_due: string | null;
+  overdue: "" | "review" | "vendor";
+  created_by: string;
+  created_at: string;
+  closed_at: string | null;
+}
+export interface SubmittalFileInfo {
+  id: number;
+  filename: string;
+  size: number;
+}
+export interface SubmittalRoundInfo {
+  id: number;
+  seq: number;
+  submitted_at: string;
+  submitter_name: string;
+  submitter_note: string;
+  files: SubmittalFileInfo[];
+  code: string;
+  code_label: string;
+  comment: string;
+  decided_at: string | null;
+  result_filename: string;
+  review_due: string | null;
+  decided_by?: string | null;
+  comments?: { id: number; user: string; body: string; created_at: string }[];
+}
+export interface VendorLinkInfo {
+  url: string;
+  state: "none" | "active" | "expired";
+  expires_at: string | null;
+  sent_at: string | null;
+  opened_at: string | null;
+  recipient_email: string;
+  can_email: boolean;
+  smtp: boolean;
+}
+export interface Submittal extends SubmittalBrief {
+  spec_ref: string;
+  description: string;
+  review_days: number;
+  cancel_reason: string;
+  co_reviewers: { id: number; name: string }[];
+  rounds: SubmittalRoundInfo[];
+  portal: VendorLinkInfo;
+  can_decide: boolean;
+  can_comment: boolean;
+  activity: PortalActivity[];
+}
+export interface SubmittalList {
+  items: SubmittalBrief[];
+  total: number;
+  counts: Record<SubmittalStatus, number>;
+}
+export interface SubmittalSettings {
+  enabled: boolean;
+  review_days: number;
+  expire_days: number;
+  auto_email: boolean;
+}
+export interface VendorSubmittalView {
+  company: string;
+  number: string;
+  title: string;
+  spec_ref: string;
+  description: string;
+  project: { code: string; name: string } | null;
+  vendor_name: string;
+  vendor_contact: string;
+  status: SubmittalStatus;
+  status_label: string;
+  cancel_reason: string;
+  due_date: string | null;
+  expires_on: string | null;
+  can_submit: boolean;
+  rounds: SubmittalRoundInfo[];
+  codes: Record<string, string>;
+  max_files: number;
+  max_file_mb: number;
 }

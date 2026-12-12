@@ -17,6 +17,7 @@ import {
   PartitionOutlined,
   RobotOutlined,
   SettingOutlined,
+  FileDoneOutlined,
   FileSearchOutlined,
   FolderOutlined,
   FormOutlined,
@@ -125,6 +126,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "numbers",
     "transmittals",
     "field-reports",
+    "submittals",
     "delegations",
     "groups",
     "workflows",
@@ -222,6 +224,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "transmittals",
           icon: <SendOutlined />,
           label: <Link href="/transmittals">發圖單</Link>,
+        },
+        {
+          key: "submittals",
+          icon: <FileDoneOutlined />,
+          label: <Link href="/submittals">廠商送審</Link>,
         },
         {
           key: "field-reports",
