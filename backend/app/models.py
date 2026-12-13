@@ -1858,3 +1858,60 @@ class InspectionItem(Base):
     note: Mapped[str] = mapped_column(String(255), default="")
 
     inspection: Mapped[Inspection] = relationship(back_populates="items")
+
+
+# ---------------------------------------------------------------- P38 公差疊加分析
+
+
+class ToleranceStack(Base):
+    """公差疊加分析：組立的一維尺寸鏈，計算最差狀況（WC）與統計法（RSS）。"""
+
+    __tablename__ = "tolerance_stacks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    req_lower: Mapped[float | None] = mapped_column(Float)
+    req_upper: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16), default="mm")
+    # draft 編輯中 / confirmed 已確認
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    # pass 合格 / statistical 統計合格 / fail 不合格；確認時存下
+    result: Mapped[str] = mapped_column(String(16), default="", index=True)
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_revision: Mapped[str | None] = mapped_column(String(16))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
+    items: Mapped[list["ToleranceStackItem"]] = relationship(
+        back_populates="stack", order_by="ToleranceStackItem.seq", cascade="all, delete-orphan"
+    )
+
+
+class ToleranceStackItem(Base):
+    """尺寸鏈的一項：方向 ±1、公稱與上下公差；document 可空白（外購件或手填）。"""
+
+    __tablename__ = "tolerance_stack_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stack_id: Mapped[int] = mapped_column(ForeignKey("tolerance_stacks.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    label: Mapped[str] = mapped_column(String(200), default="")
+    balloon: Mapped[str] = mapped_column(String(16), default="")
+    direction: Mapped[int] = mapped_column(Integer, default=1)
+    nominal: Mapped[float | None] = mapped_column(Float)
+    upper_tol: Mapped[float] = mapped_column(Float, default=0)
+    lower_tol: Mapped[float] = mapped_column(Float, default=0)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    confirmed_revision: Mapped[str | None] = mapped_column(String(16))
+
+    stack: Mapped[ToleranceStack] = relationship(back_populates="items")
+    document: Mapped[Document | None] = relationship()

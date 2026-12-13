@@ -403,6 +403,12 @@ export const ACTIONS: Record<string, string> = {
   qc_complete: "完成檢驗",
   qc_reopen: "重新開啟檢驗單",
   qc_ecr: "檢驗單轉 ECR",
+  ts_create: "新增公差分析",
+  ts_update: "修改公差分析",
+  ts_delete: "刪除公差分析",
+  ts_confirm: "確認公差分析",
+  ts_reopen: "重新開啟公差分析",
+  ts_copy: "複製公差分析",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -1914,6 +1920,17 @@ export interface ImpactPart extends ImpactSource {
   name: string;
   role_label: string;
 }
+export interface ImpactStack extends ImpactSource {
+  id: number;
+  number: string;
+  title: string;
+  status: TsStatus;
+  result: TsResult | "";
+  role: "assembly" | "part";
+  role_label: string;
+  status_label: string;
+  result_label: string;
+}
 export interface ImpactWarning extends ImpactSource {
   kind: string;
   label: string;
@@ -1929,6 +1946,8 @@ export interface ImpactResult {
   deliverables: ImpactDeliverable[];
   items: ImpactItem[];
   parts: ImpactPart[];
+  /** P38；較早凍結的清單沒有這一類 */
+  stacks?: ImpactStack[];
   warnings: ImpactWarning[];
   summary: {
     documents: number;
@@ -1939,9 +1958,10 @@ export interface ImpactResult {
     transmittals: number;
     projects: number;
     warnings: number;
+    stacks?: number;
   };
 }
-export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "warnings";
+export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "stacks" | "warnings";
 export type ImpactDiff = Record<ImpactCategory, { added: string[]; removed: { key: string }[] }> & { changed: boolean };
 export interface ECRImpact {
   snapshot: ImpactResult | null;
@@ -2986,4 +3006,188 @@ export function qcJudgeValue(it: Pick<QcItem, "item_type" | "nominal" | "upper_t
 }
 export function qcJudgeItem(marks: QcMark[]): QcMark {
   return marks.includes("ng") ? "ng" : marks.includes("pending") ? "pending" : "ok";
+}
+
+// ---------------------------------------------------------------- P38 公差疊加分析
+
+export type TsStatus = "draft" | "confirmed";
+export const TS_STATUS: Record<TsStatus, { label: string; color: string }> = {
+  draft: { label: "編輯中", color: "blue" },
+  confirmed: { label: "已確認", color: "default" },
+};
+export type TsResult = "pass" | "statistical" | "fail";
+export const TS_RESULT: Record<TsResult, { label: string; color: string }> = {
+  pass: { label: "合格", color: "green" },
+  statistical: { label: "統計合格", color: "orange" },
+  fail: { label: "不合格", color: "red" },
+};
+export interface TsDocBrief {
+  id: number;
+  doc_number: string;
+  title: string;
+  doc_type: DocType;
+  full_number: string;
+  released_revision: string | null;
+}
+export interface TsContribution {
+  wc_pct: number;
+  rss_pct: number;
+}
+export interface TsItem {
+  id?: number;
+  seq?: number;
+  label: string;
+  balloon: string;
+  direction: 1 | -1;
+  nominal: number | null;
+  upper_tol: number;
+  lower_tol: number;
+  note: string;
+  document: TsDocBrief | null;
+  confirmed_revision?: string | null;
+  max?: number | null;
+  min?: number | null;
+  contribution?: TsContribution | null;
+}
+export interface TsCalc {
+  count: number;
+  missing: number;
+  nominal: number | null;
+  wc: { min: number; max: number; tol: number } | null;
+  rss: { mean: number; min: number; max: number; tol: number; sigma: number } | null;
+  yield_pct: number | null;
+  result: TsResult | "";
+  contributions?: (TsContribution | null)[];
+}
+export interface TsChange {
+  document_id: number;
+  doc_number: string;
+  title: string;
+  from: string | null;
+  to: string | null;
+  text: string;
+}
+export interface ToleranceStack {
+  id: number;
+  number: string;
+  title: string;
+  document: TsDocBrief;
+  project: { id: number; code: string; name: string } | null;
+  description: string;
+  req_lower: number | null;
+  req_upper: number | null;
+  unit: string;
+  status: TsStatus;
+  result: TsResult | "";
+  confirmed_by: { id: number; display_name: string } | null;
+  confirmed_at: string | null;
+  confirmed_revision: string | null;
+  created_by: { id: number; display_name: string } | null;
+  created_at: string;
+  updated_at: string | null;
+  item_count: number;
+  calc: TsCalc;
+  stale: boolean;
+  changes: TsChange[];
+  items?: TsItem[];
+  can_edit?: boolean;
+  can_reopen?: boolean;
+  can_delete?: boolean;
+  role?: "assembly" | "part";
+}
+export interface TsDim {
+  balloon: string;
+  label: string;
+  nominal: number;
+  upper_tol: number;
+  lower_tol: number;
+  unit: string;
+  source: string;
+}
+export interface DocToleranceStacksData {
+  items: ToleranceStack[];
+  stale: number;
+  applicable: boolean;
+}
+
+function tsErf(x: number): number {
+  // Abramowitz–Stegun 7.1.26，誤差 < 1.5e-7
+  const sign = x < 0 ? -1 : 1;
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return sign * y;
+}
+const tsPhi = (z: number) => 0.5 * (1 + tsErf(z / Math.SQRT2));
+
+function tsWithin(lo: number, hi: number, rl: number | null, ru: number | null) {
+  const tol = 1e-9 * Math.max(1, Math.abs(lo), Math.abs(hi));
+  return (rl === null || lo >= rl - tol) && (ru === null || hi <= ru + tol);
+}
+
+/** 與後端相同的計算，供編輯時即時顯示；儲存後以後端結果為準。 */
+export function tsCalc(
+  items: Pick<TsItem, "direction" | "nominal" | "upper_tol" | "lower_tol">[],
+  reqLower: number | null,
+  reqUpper: number | null,
+): TsCalc {
+  const parts = items.map((it) => {
+    if (it.nominal === null || it.nominal === undefined || Number.isNaN(it.nominal)) return null;
+    const up = it.upper_tol || 0;
+    const lo = it.lower_tol || 0;
+    const d = it.direction === -1 ? -1 : 1;
+    const hiV = it.nominal + up;
+    const loV = it.nominal + lo;
+    return {
+      max: d === 1 ? hiV : -loV,
+      min: d === 1 ? loV : -hiV,
+      nominal: d * it.nominal,
+      mid: d * (it.nominal + (up + lo) / 2),
+      half: (up - lo) / 2,
+    };
+  });
+  const ok = parts.filter((p): p is NonNullable<typeof p> => p !== null);
+  const missing = parts.length - ok.length;
+  if (!ok.length)
+    return { count: parts.length, missing, nominal: null, wc: null, rss: null, yield_pct: null, result: "", contributions: parts.map(() => null) };
+  const sum = (f: (p: (typeof ok)[number]) => number) => ok.reduce((a, p) => a + f(p), 0);
+  const sumT = sum((p) => p.half);
+  const sumT2 = sum((p) => p.half * p.half);
+  const mean = sum((p) => p.mid);
+  const rss = Math.sqrt(sumT2);
+  const wc = { min: sum((p) => p.min), max: sum((p) => p.max), tol: sumT };
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const contributions = parts.map((p) =>
+    p === null ? null : { wc_pct: sumT ? round2((p.half / sumT) * 100) : 0, rss_pct: sumT2 ? round2(((p.half * p.half) / sumT2) * 100) : 0 },
+  );
+  // 還有項目沒填公稱值時不判定
+  const hasReq = (reqLower !== null || reqUpper !== null) && missing === 0;
+  let yieldPct: number | null = null;
+  let result: TsResult | "" = "";
+  if (hasReq) {
+    const sigma = rss / 3;
+    if (sigma <= 1e-9) yieldPct = tsWithin(mean, mean, reqLower, reqUpper) ? 100 : 0;
+    else {
+      const hi = reqUpper !== null ? tsPhi((reqUpper - mean) / sigma) : 1;
+      const lo = reqLower !== null ? tsPhi((reqLower - mean) / sigma) : 0;
+      yieldPct = Math.max(0, hi - lo) * 100;
+    }
+    result = tsWithin(wc.min, wc.max, reqLower, reqUpper) ? "pass" : tsWithin(mean - rss, mean + rss, reqLower, reqUpper) ? "statistical" : "fail";
+  }
+  return {
+    count: parts.length,
+    missing,
+    nominal: sum((p) => p.nominal),
+    wc,
+    rss: { mean, min: mean - rss, max: mean + rss, tol: rss, sigma: rss / 3 },
+    yield_pct: yieldPct,
+    result,
+    contributions,
+  };
+}
+
+/** 公差分析的數字顯示：最多 4 位小數，去掉多餘的 0。 */
+export function tsFmt(v: number | null | undefined, digits = 4): string {
+  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  const s = v.toFixed(digits).replace(/\.?0+$/, "");
+  return s === "-0" ? "0" : s;
 }

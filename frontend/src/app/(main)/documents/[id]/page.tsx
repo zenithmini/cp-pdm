@@ -32,6 +32,7 @@ import CalcSheetPanel from "@/components/CalcSheetPanel";
 import DocCalcs from "@/components/DocCalcs";
 import DocDesignReviews from "@/components/DocDesignReviews";
 import DocInspections from "@/components/DocInspections";
+import DocToleranceStacks from "@/components/DocToleranceStacks";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -103,6 +104,13 @@ export default function DocumentPage() {
       .then((r) => setQcResult(r.latest_result))
       .catch(() => setQcResult(""));
   }, [id]);
+  const [tsStale, setTsStale] = useState(0);
+  const loadTsStale = useCallback(() => {
+    api<{ stale: number }>(`/api/documents/${id}/tolerance-stacks`)
+      .then((r) => setTsStale(r.stale))
+      .catch(() => setTsStale(0));
+  }, [id]);
+  useEffect(loadTsStale, [loadTsStale]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -432,6 +440,15 @@ export default function DocumentPage() {
                       </span>
                     ),
                     children: tab === "qc" ? <DocInspections docId={doc.id} canCreate={canEdit(user)} /> : null,
+                  },
+                  {
+                    key: "ts",
+                    label: (
+                      <Badge count={tsStale} size="small" offset={[8, -2]} data-testid="doc-ts-badge">
+                        公差
+                      </Badge>
+                    ),
+                    children: tab === "ts" ? <DocToleranceStacks docId={doc.id} canCreate={canEdit(user)} /> : null,
                   },
                 ]
               : []),

@@ -39,6 +39,7 @@ import {
   CopyOutlined,
   CommentOutlined,
   SafetyOutlined,
+  ColumnWidthOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -139,6 +140,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "calcs",
     "design-reviews",
     "inspections",
+    "tolerance-stacks",
     "delegations",
     "groups",
     "workflows",
@@ -194,6 +196,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "calcs",
           icon: <CalculatorOutlined />,
           label: <Link href="/calcs">計算書</Link>,
+        },
+        {
+          key: "tolerance-stacks",
+          icon: <ColumnWidthOutlined />,
+          label: <Link href="/tolerance-stacks">公差分析</Link>,
         },
         {
           key: "forms",
