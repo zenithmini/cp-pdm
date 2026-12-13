@@ -120,6 +120,7 @@ def test_drafts_from_sources(client, admin, setup):
 def test_applicable_scope(client, admin, setup):
     u, p = setup
     eng = u["eng"]
+    ok(client.put("/api/lessons/settings", headers=admin, json={"self_check": False}))  # P32 送審時勾選的作法
     parent = ok(client.post("/api/categories", headers=admin, json={"name": "機構"}), 201)
     child = ok(client.post("/api/categories", headers=admin, json={"name": "輸送機", "parent_id": parent["id"]}), 201)
     d2 = upload(client, eng, "RSH320AB0000", category_id=child["id"], project_id=p["id"])
@@ -146,7 +147,7 @@ def test_applicable_scope(client, admin, setup):
     ok(client.put(f"/api/checklists/{c_cat['id']}", headers=eng, json={"name": "機構類", "items": ["重量"], "is_active": False,
                                                                       "category_id": parent["id"]}))
     assert c_cat["id"] not in [g["id"] for g in for_submit(client, eng, d2)["checklists"]]
-    ok(client.put("/api/lessons/settings", headers=admin, json={"lesson_min_severity": "info"}))
+    ok(client.put("/api/lessons/settings", headers=admin, json={"lesson_min_severity": "info", "self_check": False}))
     assert all(x["required"] for x in for_submit(client, eng, d3)["lessons"])
     assert client.put("/api/lessons/settings", headers=eng, json={}).status_code == 403
     ok(client.put("/api/lessons/settings", headers=admin, json={"enabled": False}))
@@ -157,6 +158,7 @@ def test_applicable_scope(client, admin, setup):
 def test_submit_guard_and_snapshot(client, admin, setup):
     u, p = setup
     eng = u["eng"]
+    ok(client.put("/api/lessons/settings", headers=admin, json={"self_check": False}))  # P32 送審時勾選的作法
     d = upload(client, eng, "RSH320AB0000", project_id=p["id"])
     cl = checklist(client, eng)
     crit = ok(lesson(client, eng, severity="critical", document_ids=[d["id"]]), 201)
@@ -188,7 +190,7 @@ def test_submit_guard_and_snapshot(client, admin, setup):
     # 只提示：不勾也能送
     d2 = upload(client, eng, "RSH320AD0000", project_id=p["id"])
     ok(lesson(client, eng, title="只提示", severity="critical", document_ids=[d2["id"]]), 201)
-    ok(client.put("/api/lessons/settings", headers=admin, json={"enforce": False}))
+    ok(client.put("/api/lessons/settings", headers=admin, json={"enforce": False, "self_check": False}))
     rv2 = ok(submit(client, eng, d2["id"]), 201)
     snap = client.get(f"/api/reviews/{rv2['id']}", headers=eng).json()["checklist"]
     assert snap["missing"] == 1 and snap["enforce"] is False

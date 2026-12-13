@@ -33,7 +33,10 @@ from app.services import audit
 from app.services.versioning import VersioningError
 
 KEY = "lessons"
-DEFAULTS = {"enabled": True, "enforce": True, "lesson_min_severity": "important"}
+DEFAULTS = {"enabled": True, "enforce": True, "lesson_min_severity": "important", "self_check": True}
+# 檢查表項目的出現條件（P39 逐份自檢用）
+CONDITIONS = {"": "一律", "heat_treatment": "料號有熱處理", "surface_treatment": "料號有表面處理", "material": "料號有材質",
+              "assembly": "文件有 BOM（組立）", "titleblock_issue": "圖框檢查有錯誤或警告"}
 SEVERITY = {"info": "參考", "important": "重要", "critical": "必看"}
 RANK = {"info": 0, "important": 1, "critical": 2}
 SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查", "inspection": "首件檢驗"}
@@ -56,6 +59,7 @@ def get_config(db: Session) -> dict:
         "enabled": bool(v.get("enabled", DEFAULTS["enabled"])),
         "enforce": bool(v.get("enforce", DEFAULTS["enforce"])),
         "lesson_min_severity": sev if sev in RANK else DEFAULTS["lesson_min_severity"],
+        "self_check": bool(v.get("self_check", DEFAULTS["self_check"])),
     }
 
 
@@ -64,7 +68,8 @@ def save_config(db: Session, value: dict, user: User) -> dict:
     sev = value.get("lesson_min_severity", DEFAULTS["lesson_min_severity"])
     if sev not in RANK:
         fail(422, "嚴重度門檻只能是 info、important、critical")
-    cfg = {"enabled": bool(value.get("enabled", True)), "enforce": bool(value.get("enforce", True)), "lesson_min_severity": sev}
+    cfg = {"enabled": bool(value.get("enabled", True)), "enforce": bool(value.get("enforce", True)), "lesson_min_severity": sev,
+           "self_check": bool(value.get("self_check", True))}
     row = db.get(SystemSetting, KEY)
     if row:
         row.value = cfg
@@ -411,7 +416,8 @@ def checklist_out(c: Checklist) -> dict:
         "project": {"id": c.project.id, "code": c.project.code, "name": c.project.name} if c.project else None,
         "scope": scope_label(c) or "所有文件",
         "is_active": c.is_active,
-        "items": [{"id": i.id, "text": i.text} for i in c.items],
+        "items": [{"id": i.id, "text": i.text, "hint": i.hint or "", "condition": i.condition or "",
+                   "condition_label": CONDITIONS.get(i.condition or "", "")} for i in c.items],
         "created_by": c.created_by.display_name,
         "updated_at": c.updated_at,
     }
@@ -425,7 +431,17 @@ def save_checklist(db: Session, user: User, data: dict, c: Checklist | None = No
     name = (data.get("name") or "").strip()
     if not name:
         fail(422, "請填寫檢查表名稱")
-    texts = [t.strip() for t in (data.get("items") or []) if t and t.strip()]
+    rows = []
+    for t in data.get("items") or []:
+        r = {"text": t} if isinstance(t, str) else dict(t or {})
+        text = (r.get("text") or "").strip()
+        if not text:
+            continue
+        cond = r.get("condition") or ""
+        if cond not in CONDITIONS:
+            fail(422, f"出現條件不正確：{cond}")
+        rows.append({"text": text, "hint": (r.get("hint") or "").strip(), "condition": cond})
+    texts = [r["text"] for r in rows]
     if not texts:
         fail(422, "檢查表至少要有一個項目")
     created = c is None
@@ -440,9 +456,10 @@ def save_checklist(db: Session, user: User, data: dict, c: Checklist | None = No
     # 項目依文字比對沿用原本的 id，讓已存的勾選 key 在改順序時仍對得上
     old = {i.text: i for i in c.items}
     keep = []
-    for n, t in enumerate(texts):
-        item = old.pop(t, None) or ChecklistItem(text=t)
+    for n, r in enumerate(rows):
+        item = old.pop(r["text"], None) or ChecklistItem(text=r["text"])
         item.sort = n
+        item.hint, item.condition = r["hint"], r["condition"]
         keep.append(item)
     c.items = keep
     db.flush()
@@ -488,6 +505,9 @@ def applicable(db: Session, docs: list[Document]) -> dict:
     for d in docs:
         cats = _ancestors(db, d.category_id, cache)
         for c in checklists:
+            # 逐份自檢（P39）開啟時，檢查表改在文件頁逐份填寫，送審視窗只列設計經驗
+            if cfg["self_check"]:
+                break
             if c.items and _matches(c, d, cats):
                 g = cl_out.setdefault(c.id, {"id": c.id, "name": c.name, "description": c.description, "documents": [],
                                              "items": [{"key": f"c:{i.id}", "text": i.text, "required": True} for i in c.items]})

@@ -22,6 +22,7 @@ class SettingsIn(BaseModel):
     enabled: bool = True
     enforce: bool = True
     lesson_min_severity: Literal["info", "important", "critical"] = "important"
+    self_check: bool = True
 
 
 @router.get("/lessons/settings")
@@ -160,6 +161,12 @@ def document_lessons(db: DB, user: CurrentUser, doc_id: int):
     return lessons.for_document(db, doc, user)
 
 
+class ChecklistItemIn(BaseModel):
+    text: str = ""
+    hint: str = ""
+    condition: str = ""
+
+
 class ChecklistIn(BaseModel):
     name: str = Field("", max_length=100)
     description: str = ""
@@ -167,7 +174,7 @@ class ChecklistIn(BaseModel):
     category_id: int | None = None
     project_id: int | None = None
     is_active: bool = True
-    items: list[str] = []
+    items: list[str | ChecklistItemIn] = []
 
 
 @router.get("/checklists")

@@ -296,6 +296,9 @@ def submit_release(
     from app.services import design_reviews
 
     design_reviews.submit_guard(db, docs)
+    from app.services import self_checks
+
+    self_checks.submit_guard(db, docs)
 
     first = docs[0]
     default_title = f"{first.full_number} {first.title}" + (f" 等 {len(docs)} 份" if len(docs) > 1 else "")
@@ -313,6 +316,7 @@ def submit_release(
         req.items.append(ReviewItem(document=d, version=d.latest_version))
         d.state = DocState.in_review
     skipped = _start(db, req, template, user)
+    self_checks.on_submitted(db, req)
     numbers = [d.full_number for d in docs]
     audit.log(
         db, user, "submit", "review", req.id, number=req.number, documents=numbers,
@@ -491,6 +495,9 @@ def _return_to_submitter(db: Session, req: ReviewRequest, step: ReviewStep, user
             if item.document.state == DocState.in_review:
                 item.document.state = DocState.in_work
                 audit.log(db, user, "review_returned", "document", item.document.id, review=req.number)
+        from app.services import self_checks
+
+        self_checks.on_returned(db, req, user)
     elif req.ecr:
         req.ecr.status = ECRStatus.returned
         audit.log(db, user, "review_returned", "ecr", req.ecr.id, review=req.number)
@@ -528,6 +535,10 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         from app.services import design_reviews
 
         design_reviews.submit_guard(db, [item.document for item in req.items])
+        from app.services import self_checks
+
+        self_checks.submit_guard(db, [item.document for item in req.items])
+        self_checks.on_submitted(db, req)
         for item in req.items:
             d = item.document
             latest = d.latest_version

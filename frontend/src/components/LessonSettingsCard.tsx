@@ -29,7 +29,7 @@ export default function LessonSettingsCard() {
     }
   }
 
-  const toggle = (key: "enabled" | "enforce", label: string, help: string, needsEnabled = true) => (
+  const toggle = (key: "enabled" | "enforce" | "self_check", label: string, help: string, needsEnabled = true) => (
     <Space align="start">
       <Switch
         aria-label={label}
@@ -51,7 +51,12 @@ export default function LessonSettingsCard() {
     <Card title="設計經驗與送審檢查" data-testid="lesson-settings">
       <Space direction="vertical" size={12}>
         {toggle("enabled", "送審時提示檢查表與設計經驗", "送審視窗列出適用的送審檢查表與設計經驗，勾選結果留在審核單上給審核者看。", false)}
-        {toggle("enforce", "沒勾完不能送審", "關閉後只提示：未勾選仍可送出，審核單上會標出哪些沒勾。")}
+        {toggle(
+          "self_check",
+          "逐份自檢",
+          "開啟後檢查表改在文件頁「自檢」分頁逐份填寫（符合／不適用／待修正），送審時檢查每份文件都已完成自檢，審核人可以逐項打回。",
+        )}
+        {toggle("enforce", "沒勾完或沒自檢不能送審", "關閉後只提示：未勾選或未完成自檢仍可送出，審核單上會標出哪些沒完成。")}
         <div>
           <Typography.Text strong>必勾的設計經驗</Typography.Text>
           <div style={{ marginTop: 4 }}>
@@ -66,7 +71,7 @@ export default function LessonSettingsCard() {
               }))}
             />
           </div>
-          <Typography.Text type="secondary">嚴重度較低的經驗仍會顯示，但不必勾選。檢查表項目一律要勾。</Typography.Text>
+          <Typography.Text type="secondary">嚴重度較低的經驗仍會顯示，但不必勾選。未開啟逐份自檢時，檢查表項目一律要勾。</Typography.Text>
         </div>
       </Space>
     </Card>

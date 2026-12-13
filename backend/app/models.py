@@ -1621,6 +1621,9 @@ class ChecklistItem(Base):
     checklist_id: Mapped[int] = mapped_column(ForeignKey("checklists.id", ondelete="CASCADE"), index=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     text: Mapped[str] = mapped_column(Text, default="")
+    hint: Mapped[str] = mapped_column(Text, default="")  # 說明／判斷依據（P39）
+    # 出現條件（P39）：空白＝一律；heat_treatment / surface_treatment / material / assembly / titleblock_issue
+    condition: Mapped[str] = mapped_column(String(32), default="")
 
 
 # ---------------------------------------------------------------- P33 材料主檔
@@ -1915,3 +1918,62 @@ class ToleranceStackItem(Base):
 
     stack: Mapped[ToleranceStack] = relationship(back_populates="items")
     document: Mapped[Document | None] = relationship()
+
+
+# ---------------------------------------------------------------- P39 逐份自檢
+
+
+class SelfCheck(Base):
+    """一份文件的發行前自檢表；對應最新版本，版本更新後要同步並重新完成。"""
+
+    __tablename__ = "self_checks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    # draft 填寫中 / done 已完成
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_request_id: Mapped[int | None] = mapped_column(ForeignKey("review_requests.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion | None] = relationship()
+    completed_by: Mapped[User | None] = relationship(foreign_keys=[completed_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    review_request: Mapped["ReviewRequest | None"] = relationship()
+    items: Mapped[list["SelfCheckItem"]] = relationship(
+        back_populates="self_check", order_by="SelfCheckItem.sort, SelfCheckItem.id", cascade="all, delete-orphan"
+    )
+
+
+class SelfCheckItem(Base):
+    """自檢項目：符合／不適用／待修正，審核人可逐項確認或打回。"""
+
+    __tablename__ = "self_check_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    self_check_id: Mapped[int] = mapped_column(ForeignKey("self_checks.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(32), default="")
+    checklist_id: Mapped[int | None] = mapped_column(ForeignKey("checklists.id", ondelete="SET NULL"), index=True)
+    checklist_item_id: Mapped[int | None] = mapped_column(ForeignKey("checklist_items.id", ondelete="SET NULL"), index=True)
+    group: Mapped[str] = mapped_column(String(100), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    hint: Mapped[str] = mapped_column(Text, default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    # "" / ok 符合 / na 不適用 / fix 待修正
+    result: Mapped[str] = mapped_column(String(8), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    # "" / accepted / rejected
+    review_status: Mapped[str] = mapped_column(String(16), default="")
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejected_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    self_check: Mapped[SelfCheck] = relationship(back_populates="items")
+    reviewed_by: Mapped[User | None] = relationship()

@@ -1,10 +1,11 @@
 "use client";
 
-import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
+import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type Review, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
 
@@ -37,6 +38,7 @@ export default function SubmitReviewModal({
   const [checked, setChecked] = useState<string[]>([]);
   const [calc, setCalc] = useState<CalcPrecheck | null>(null);
   const [dr, setDr] = useState<DrPrecheck | null>(null);
+  const [sc, setSc] = useState<ScPrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -63,6 +65,10 @@ export default function SubmitReviewModal({
     api<DrPrecheck>(`/api/design-reviews/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then(setDr)
       .catch(() => setDr(null));
+    // 逐份自檢（P39）：每份文件的自檢表要完成
+    api<ScPrecheck>(`/api/self-checks/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setSc(r.enabled && r.items.length ? r : null))
+      .catch(() => setSc(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -109,7 +115,8 @@ export default function SubmitReviewModal({
   const missing = missingCount(checklist, checked);
   const calcBlocked = !!calc?.blocked;
   const drBlocked = !!dr?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked;
+  const scBlocked = !!sc?.enforce && sc.missing > 0;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked;
 
   return (
     <Modal
@@ -117,7 +124,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -220,6 +227,28 @@ export default function SubmitReviewModal({
                   </Link>{" "}
                   {a.title}（{a.owner?.display_name ?? "未指派"}
                   {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {sc && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={sc.missing ? (sc.enforce ? "error" : "warning") : "success"}
+          showIcon
+          data-testid="submit-sc"
+          message={sc.missing ? `${sc.missing} 份文件尚未完成自檢${sc.enforce ? "，完成後才能送審" : ""}` : "每份文件都已完成自檢"}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {sc.items.map((r) => (
+                <li key={r.document_id}>
+                  <Link href={`/documents/${r.document_id}?tab=selfcheck`} target="_blank" data-testid={`submit-sc-${r.document_id}`}>
+                    {r.full_number}
+                  </Link>{" "}
+                  {r.title}：<ScStateTag state={r.state} />
+                  {r.needs_sync && <Typography.Text type="warning"> 需更新項目</Typography.Text>}
                 </li>
               ))}
             </ul>
