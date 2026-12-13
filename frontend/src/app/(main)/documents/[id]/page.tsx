@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import HoursSummary from "@/components/HoursSummary";
 import BomPanel from "@/components/BomPanel";
 import CheckinModal from "@/components/CheckinModal";
 import EditDocumentModal from "@/components/EditDocumentModal";
@@ -337,6 +338,9 @@ export default function DocumentPage() {
             {released
               ? `${released.full_number}（${released.revision} 版）・${released.released_by?.display_name ?? ""} ${fmt(released.released_at!)}`
               : "尚未發行"}
+          </Descriptions.Item>
+          <Descriptions.Item label="累計設計工時">
+            <HoursSummary url={`/api/documents/${doc.id}/hours`} testId="doc-hours" />
           </Descriptions.Item>
           {doc.parts.length > 0 && (
             <Descriptions.Item label="使用的外購件" span={2}>

@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import HoursSummary from "@/components/HoursSummary";
 import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN, type ImpactResult } from "@/lib/api";
 import ImpactPanel from "@/components/ImpactPanel";
 import ReissueCard from "@/components/ReissueCard";
@@ -94,6 +95,9 @@ export default function ECNPage() {
           </Descriptions.Item>
           <Descriptions.Item label="執行">{n.executed_at ? fmt(n.executed_at) : "尚未執行"}</Descriptions.Item>
           {n.closed_at && <Descriptions.Item label="結案">{fmt(n.closed_at)}</Descriptions.Item>}
+          <Descriptions.Item label="累計設計工時">
+            <HoursSummary url={`/api/changes/ecn/${n.id}/hours`} testId="ecn-hours" />
+          </Descriptions.Item>
           <Descriptions.Item label="變更內容" span={3}>
             <span style={{ whiteSpace: "pre-line" }}>{n.description || "—"}</span>
           </Descriptions.Item>

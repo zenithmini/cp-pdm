@@ -1,10 +1,10 @@
 "use client";
 
 import { CopyOutlined, KeyOutlined, PlusOutlined, SyncOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
-import { api, ROLES, type Role, type User } from "@/lib/api";
+import { api, ROLES, type Role, type TsRate, type User } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 export default function UsersPage() {
@@ -22,10 +22,27 @@ export default function UsersPage() {
     temporary_password: string;
   } | null>(null);
 
+  const [rates, setRates] = useState<Record<number, TsRate>>({});
+  const loadRates = useCallback(async () => {
+    const r = await api<{ items: TsRate[] }>("/api/timesheets/rates").catch(() => ({ items: [] as TsRate[] }));
+    setRates(Object.fromEntries(r.items.map((x) => [x.user_id, x])));
+  }, []);
+  async function saveRate(u: User, v: number | null) {
+    if ((rates[u.id]?.hourly_rate ?? null) === v) return;
+    try {
+      await api(`/api/users/${u.id}/hourly-rate`, { method: "PUT", json: { hourly_rate: v } });
+      message.success(`已更新 ${u.display_name} 的時薪`);
+      loadRates();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
+
   const load = useCallback(async () => {
     setUsers(await api("/api/users"));
+    loadRates();
     window.dispatchEvent(new Event("pdm:user-changed"));
-  }, []);
+  }, [loadRates]);
   useEffect(() => {
     load();
     api<{ ldap_enabled: boolean }>("/api/auth/config").then((c) => setLdap(c.ldap_enabled));
@@ -230,6 +247,29 @@ export default function UsersPage() {
             { title: "單位", dataIndex: "department", render: (d) => d || "—" },
             { title: "Email", dataIndex: "email", render: (e) => e || "—" },
             { title: "角色", dataIndex: "role", render: (r: Role) => ROLES[r] },
+            {
+              title: "時薪",
+              key: "rate",
+              width: 120,
+              render: (_, u) => (
+                <span onClick={(e) => e.stopPropagation()}>
+                  <InputNumber
+                    size="small"
+                    min={0}
+                    step={50}
+                    style={{ width: 100 }}
+                    data-testid={`rate-${u.username}`}
+                    value={rates[u.id]?.hourly_rate ?? undefined}
+                    placeholder={rates[u.id]?.effective_rate != null ? `預設 ${rates[u.id]?.effective_rate}` : "未設"}
+                    onBlur={(e) => {
+                      const raw = e.target.value.replace(/,/g, "");
+                      const v = raw === "" ? null : Number(raw);
+                      if (v === null || !Number.isNaN(v)) saveRate(u, v);
+                    }}
+                  />
+                </span>
+              ),
+            },
             {
               title: "來源",
               dataIndex: "auth_source",

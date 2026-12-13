@@ -1,11 +1,12 @@
 """P40：DFMEA 設計失效模式與影響分析。"""
 
 import io
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from openpyxl import load_workbook
 
+from app.services import reports
 from app.services.fmea import action_priority, rpn
 from tests.bom_helpers import put_bom
 from tests.p3_helpers import submit
@@ -82,7 +83,7 @@ def test_create_edit_confirm_and_actions(client, admin, setup):
     # H 沒有對策不能確認
     r = client.post(f"{url}/confirm", headers=eng)
     assert r.status_code == 422 and "AP＝H 沒有對策" in r.json()["detail"]
-    due = (date.today() + timedelta(days=10)).isoformat()
+    due = (reports.today() + timedelta(days=10)).isoformat()
     rows[0].update(id=f["rows"][0]["id"], action="鍵槽加 R0.4 圓角並做疲勞計算", owner_id=uid(client, admin, "eng2"), due_date=due,
                    action_status="open")
     rows[1]["id"] = f["rows"][1]["id"]
@@ -150,7 +151,7 @@ def test_release_marks_review_impact_and_reminders(client, admin, setup):
     eng, eng2 = u["eng"], u["eng2"]
     asm = upload(client, eng, "RSH320AA0000", doc_type="model_3d", project_id=p["id"])
     seat = upload(client, eng, "RSH320AC0000", doc_type="model_3d", project_id=p["id"])
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (reports.today() - timedelta(days=1)).isoformat()
     f = ok(create(client, eng, asm["id"], rows=[row(action="加圓角", action_status="open", owner_id=uid(client, admin, "eng2"),
                                                   due_date=yesterday, document_id=seat["id"])]), 201)
     ok(client.post(f"/api/fmeas/{f['id']}/confirm", headers=eng))
