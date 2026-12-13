@@ -131,6 +131,9 @@ def execute_ecn(db: Session, ecn: ChangeNotice, user: User) -> ChangeNotice:
     ecn.executed_at = utcnow()
     db.flush()
     ecn_effectivity.queue_erp(db, ecn, ecn_effectivity.EVENT_EFFECTIVITY)
+    from app.services import machines
+
+    machines.sync_retrofits(db, ecn)
     audit.log(db, user, "execute", "ecn", ecn.id, number=ecn.number, documents=[i.document.full_number for i in ecn.items])
     recipients = [i.document.created_by for i in ecn.items]
     if ecn.ecr:
