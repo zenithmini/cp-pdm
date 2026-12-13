@@ -36,6 +36,13 @@ const PUSH: Record<OutboxEvent["push_status"], { label: string; color: string }>
   skipped: { label: "未推送（供拉取）", color: "default" },
 };
 
+const OUTBOX_EVENTS: Record<string, string> = {
+  "item.upsert": "新增／更新",
+  "item.inactivated": "停用",
+  "ecn.effectivity": "ECN 生效點",
+  "ecn.effective": "ECN 已生效",
+};
+
 function ItemsTab({ initialQ }: { initialQ: string }) {
   const user = useCurrentUser();
   const editable = canEdit(user);
@@ -352,13 +359,19 @@ function OutboxTab() {
             width: 200,
             render: (_, r) => (
               <Space size={4}>
-                <Tag>{r.entity_type === "item" ? "自製" : "外購"}</Tag>
-                {r.entity_type === "part" ? <Link href={`/parts/${r.entity_id}`}>{r.number}</Link> : r.number}
+                <Tag>{r.entity_type === "item" ? "自製" : r.entity_type === "ecn" ? "ECN" : "外購"}</Tag>
+                {r.entity_type === "part" ? (
+                  <Link href={`/parts/${r.entity_id}`}>{r.number}</Link>
+                ) : r.entity_type === "ecn" ? (
+                  <Link href={`/changes/ecn/${r.entity_id}`}>{r.number}</Link>
+                ) : (
+                  r.number
+                )}
                 <Typography.Text type="secondary">{r.name}</Typography.Text>
               </Space>
             ),
           },
-          { title: "事件", dataIndex: "event", width: 110, render: (e: string) => (e === "item.upsert" ? "新增／更新" : "停用") },
+          { title: "事件", dataIndex: "event", width: 110, render: (e: string) => OUTBOX_EVENTS[e] ?? e },
           {
             title: "推送",
             width: 200,

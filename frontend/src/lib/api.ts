@@ -440,6 +440,14 @@ export const ACTIONS: Record<string, string> = {
   timesheet_settings: "修改工時設定",
   timesheet_rate: "修改時薪",
   project_budget: "修改專案預算工時",
+  ecn_effectivity: "設定 ECN 生效點",
+  ecn_effective: "ECN 已生效",
+  ecn_disposition_create: "新增 ECN 舊版處置",
+  ecn_disposition_update: "修改 ECN 舊版處置",
+  ecn_disposition_delete: "刪除 ECN 舊版處置",
+  ecn_disposition_done: "完成 ECN 舊版處置",
+  ecn_disposition_undone: "取消完成 ECN 舊版處置",
+  ecn_effectivity_settings: "修改 ECN 生效設定",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -787,6 +795,11 @@ export interface ECNBrief {
   created_by: UserBrief;
   created_at: string;
   closed_at: string | null;
+  /** P44：生效與處置 */
+  effectivity_text: string;
+  effective: boolean;
+  disposition_total: number;
+  disposition_open: number;
 }
 export interface ECR extends ECRBrief {
   reason: string;
@@ -1727,10 +1740,10 @@ export interface ItemImport {
 }
 export interface OutboxEvent {
   id: number;
-  entity_type: "item" | "part";
+  entity_type: "item" | "part" | "ecn";
   entity_id: number;
   number: string;
-  event: "item.upsert" | "item.inactivated";
+  event: "item.upsert" | "item.inactivated" | "ecn.effectivity" | "ecn.effective";
   name: string;
   push_status: "pending" | "sent" | "failed" | "skipped";
   attempts: number;
@@ -3962,4 +3975,83 @@ export interface TsRate {
   display_name: string;
   hourly_rate: number | null;
   effective_rate: number | null;
+}
+
+// ---------------------------------------------------------------- ECN 生效點與庫存處置（P44）
+export type EffectivityKind = "immediate" | "use_up" | "date" | "serial" | "next_order";
+export type DispLocation = "stock" | "wip" | "vendor" | "shipped";
+export type DispAction = "use_as_is" | "rework" | "scrap" | "return" | "retrofit";
+export interface Disposition {
+  id: number;
+  location: DispLocation;
+  location_label: string;
+  action: DispAction;
+  action_label: string;
+  qty: number;
+  unit_cost: number | null;
+  extra_cost: number | null;
+  cost: number;
+  owner: { id: number; display_name: string } | null;
+  due_date: string | null;
+  done_at: string | null;
+  done_by: { id: number; display_name: string } | null;
+  overdue_days: number;
+  note: string;
+}
+export interface DispTotals {
+  scrap_qty: number;
+  scrap_cost: number;
+  rework_cost: number;
+  cost: number;
+  rows: number;
+  open: number;
+  missing_cost: number;
+}
+export interface EcnEffItem {
+  id: number;
+  document: { id: number; full_number: string; title: string; doc_type: DocType };
+  from_revision: string;
+  to_revision: string | null;
+  effectivity: EffectivityKind;
+  effectivity_label: string;
+  effectivity_text: string;
+  effective_date: string | null;
+  effective_serial: string;
+  effectivity_note: string;
+  effective_at: string | null;
+  effectivity_set: boolean;
+  default_unit_cost: number | null;
+  dispositions: Disposition[];
+  totals: DispTotals;
+}
+export interface EcnEffectivity {
+  ecn: { id: number; number: string; title: string; status: ECNStatus; executed_at: string | null; disposition_done_at: string | null };
+  items: EcnEffItem[];
+  totals: DispTotals;
+  can_edit: boolean;
+  options: {
+    effectivity: { value: EffectivityKind; label: string }[];
+    locations: { value: DispLocation; label: string; actions: DispAction[] }[];
+    actions: { value: DispAction; label: string }[];
+  };
+}
+export type DispositionRow = Disposition & {
+  ecn: { id: number; number: string; title: string };
+  document: { id: number; full_number: string; title: string };
+};
+export interface DispositionReport {
+  start: string;
+  end: string;
+  months: { month: string; scrap_cost: number; rework_cost: number; scrap_qty: number }[];
+  by_action: { action: DispAction; label: string; qty: number; cost: number }[];
+  top: ({ id: number; number: string; title: string; executed_on: string } & DispTotals)[];
+  totals: { scrap_cost: number; rework_cost: number; scrap_qty: number; ecns: number };
+  open: DispositionRow[];
+  overdue: number;
+  upcoming: { ecn: { id: number; number: string; title: string }; document: string; effective_date: string; days: number }[];
+  effective_unacked: { id: number; number: string; title: string }[];
+}
+export interface EcnEffSettings {
+  require_before_execute: boolean;
+  remind_overdue: boolean;
 }

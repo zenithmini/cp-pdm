@@ -5,6 +5,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import MyDispositions from "@/components/MyDispositions";
 import { api, REVIEW_KINDS, REVIEW_STATUS, type ReviewBrief, type ReviewStatus } from "@/lib/api";
 
 type TabKey = "inbox" | "mine" | "all";
@@ -85,6 +86,7 @@ function ReviewList() {
           </>
         )}
       </Space>
+      {tab === "inbox" && <MyDispositions />}
       <Table<ReviewBrief>
         rowKey="id"
         loading={loading}

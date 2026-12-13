@@ -1,11 +1,12 @@
 "use client";
 
 import { PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Form, Input, Modal, Segmented, Select, Space, Table, Tag } from "antd";
+import { App, Button, Card, Checkbox, Form, Input, Modal, Segmented, Select, Space, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import DispositionReport from "@/components/DispositionReport";
 import DocPicker from "@/components/DocPicker";
 import {
   api,
@@ -28,7 +29,8 @@ function Changes() {
   const router = useRouter();
   const params = useSearchParams();
   const { message } = App.useApp();
-  const tab = params.get("tab") === "ecn" ? "ecn" : "ecr";
+  const tab = params.get("tab") === "ecn" ? "ecn" : params.get("tab") === "disposition" ? "disposition" : "ecr";
+  const dispOpen = params.get("disposition") === "open";
   const [ecrs, setEcrs] = useState<ECRBrief[]>([]);
   const [ecns, setEcns] = useState<ECNBrief[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -55,10 +57,12 @@ function Changes() {
 
   const load = useCallback(async () => {
     const sp = q ? `?q=${encodeURIComponent(q)}` : "";
-    const [a, b] = await Promise.all([api<ECRBrief[]>(`/api/changes/ecr${sp}`), api<ECNBrief[]>(`/api/changes/ecn${sp}`)]);
+    const ecnSp = new URLSearchParams(q ? { q } : {});
+    if (dispOpen) ecnSp.set("disposition", "open");
+    const [a, b] = await Promise.all([api<ECRBrief[]>(`/api/changes/ecr${sp}`), api<ECNBrief[]>(`/api/changes/ecn?${ecnSp}`)]);
     setEcrs(a);
     setEcns(b);
-  }, [q]);
+  }, [q, dispOpen]);
 
   useEffect(() => {
     load().catch((e) => message.error(e.message));
@@ -108,11 +112,23 @@ function Changes() {
           options={[
             { value: "ecr", label: `ECR 變更申請（${ecrs.length}）` },
             { value: "ecn", label: `ECN 變更通知（${ecns.length}）` },
+            { value: "disposition", label: "處置與成本" },
           ]}
         />
-        <Input.Search placeholder="搜尋單號、標題" allowClear style={{ width: 240 }} onSearch={setQ} />
+        {tab !== "disposition" && <Input.Search placeholder="搜尋單號、標題" allowClear style={{ width: 240 }} onSearch={setQ} />}
+        {tab === "ecn" && (
+          <Checkbox
+            checked={dispOpen}
+            data-testid="filter-disp-open"
+            onChange={(e) => router.push(`/changes?tab=ecn${e.target.checked ? "&disposition=open" : ""}`)}
+          >
+            只看處置未完成
+          </Checkbox>
+        )}
       </Space>
-      {tab === "ecr" ? (
+      {tab === "disposition" ? (
+        <DispositionReport />
+      ) : tab === "ecr" ? (
         <Table<ECRBrief>
           rowKey="id"
           dataSource={ecrs}
@@ -154,6 +170,26 @@ function Changes() {
                   {!n.executed_at && <Tag>未執行</Tag>}
                 </Space>
               ),
+            },
+            {
+              title: "生效",
+              width: 170,
+              render: (_, n) =>
+                n.effective ? <Tag color="green">已生效</Tag> : <Typography.Text>{n.effectivity_text || "—"}</Typography.Text>,
+            },
+            {
+              title: "舊版處置",
+              width: 110,
+              render: (_, n) =>
+                !n.disposition_total ? (
+                  <Typography.Text type="secondary">—</Typography.Text>
+                ) : n.disposition_open ? (
+                  <Tag color="orange">
+                    {n.disposition_total - n.disposition_open} / {n.disposition_total}
+                  </Tag>
+                ) : (
+                  <Tag color="green">完成</Tag>
+                ),
             },
             { title: "開立人", width: 110, render: (_, n) => n.created_by.display_name },
             { title: "建立時間", dataIndex: "created_at", width: 150, render: fmt },
