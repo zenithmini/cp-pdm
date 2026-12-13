@@ -78,6 +78,9 @@ export default function HomePage() {
     ...(c.field_reports
       ? [{ key: "field_reports", title: "待處理的現場回報", value: c.field_reports, href: "/field-reports?mine=1" }]
       : []),
+    ...(c.dr_actions
+      ? [{ key: "dr_actions", title: "我的設計審查待辦", value: c.dr_actions, href: "/design-reviews?tab=actions" }]
+      : []),
     ...(c.numbers_expiring
       ? [{ key: "numbers", title: "預約圖號即將到期", value: c.numbers_expiring, href: "/numbers?tab=list&mine=1" }]
       : []),
@@ -114,6 +117,10 @@ export default function HomePage() {
                     s.key === "deliverables" && c.deliverables_overdue ? (
                       <Typography.Text type="danger" style={{ fontSize: 14 }}>
                         <ExclamationCircleOutlined /> 逾期 {c.deliverables_overdue}
+                      </Typography.Text>
+                    ) : s.key === "dr_actions" && c.dr_actions_overdue ? (
+                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
+                        <ExclamationCircleOutlined /> 逾期 {c.dr_actions_overdue}
                       </Typography.Text>
                     ) : s.key === "transmittals" && c.transmittals_overdue ? (
                       <Typography.Text type="danger" style={{ fontSize: 14 }}>

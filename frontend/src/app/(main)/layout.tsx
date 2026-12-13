@@ -37,6 +37,7 @@ import {
   NotificationOutlined,
   ScheduleOutlined,
   CopyOutlined,
+  CommentOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -135,6 +136,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "paper-copies",
     "lessons",
     "calcs",
+    "design-reviews",
     "delegations",
     "groups",
     "workflows",
@@ -237,6 +239,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "changes",
           icon: <DiffOutlined />,
           label: <Link href="/changes">變更管理 ECR/ECN</Link>,
+        },
+        {
+          key: "design-reviews",
+          icon: <CommentOutlined />,
+          label: <Link href="/design-reviews">設計審查</Link>,
         },
         {
           key: "transmittals",

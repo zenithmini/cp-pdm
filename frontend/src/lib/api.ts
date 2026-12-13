@@ -388,6 +388,15 @@ export const ACTIONS: Record<string, string> = {
   calc_confirm: "確認計算書仍適用",
   calc_settings: "修改計算書設定",
   bom_compare_export: "匯出 BOM 比較",
+  dr_create: "新增設計審查會議",
+  dr_update: "修改設計審查會議",
+  dr_status: "變更設計審查狀態",
+  dr_delete: "刪除設計審查會議",
+  dr_action_create: "新增審查待辦",
+  dr_action_update: "修改審查待辦",
+  dr_action_close: "審查待辦結案",
+  dr_action_reopen: "重新開啟審查待辦",
+  dr_settings: "修改設計審查設定",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -1108,6 +1117,9 @@ export interface Dashboard {
     numbers_expiring?: number;
     /** 我負責的未結現場回報（P26） */
     field_reports?: number;
+    /** 我負責的未結設計審查待辦（P36） */
+    dr_actions?: number;
+    dr_actions_overdue?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -2382,7 +2394,7 @@ export const LESSON_SEVERITY: Record<LessonSeverity, { label: string; color: str
   important: { label: "重要", color: "gold" },
   critical: { label: "必看", color: "red" },
 };
-export const LESSON_SOURCES: Record<string, string> = { manual: "手動", field_report: "現場回報", ecr: "ECR", submittal: "廠商送審" };
+export const LESSON_SOURCES: Record<string, string> = { manual: "手動", field_report: "現場回報", ecr: "ECR", submittal: "廠商送審", design_review: "設計審查" };
 export interface Lesson {
   id: number;
   number: string;
@@ -2736,4 +2748,117 @@ export interface EcnBomDiff {
     flat_summary: BomCompareSummary;
     flat_rows: BomCompareRow[];
   }[];
+}
+
+// ---------------------------------------------------------------- P36 設計審查
+
+export type DrStage = "dr0" | "dr1" | "dr2" | "dr3" | "other";
+export const DR_STAGES: Record<DrStage, string> = {
+  dr0: "DR0 構想審查",
+  dr1: "DR1 基本設計審查",
+  dr2: "DR2 細部設計審查",
+  dr3: "DR3 試作檢討",
+  other: "其他",
+};
+export type DrStatus = "planned" | "held" | "closed";
+export const DR_STATUS: Record<DrStatus, { label: string; color: string }> = {
+  planned: { label: "預定", color: "default" },
+  held: { label: "已開會", color: "blue" },
+  closed: { label: "已結案", color: "green" },
+};
+export type DrConclusion = "" | "pass" | "conditional" | "fail";
+export const DR_CONCLUSION: Record<Exclude<DrConclusion, "">, { label: string; color: string }> = {
+  pass: { label: "通過", color: "green" },
+  conditional: { label: "有條件通過", color: "orange" },
+  fail: { label: "不通過", color: "red" },
+};
+export type DrActionStatus = "open" | "done" | "cancelled";
+export const DR_ACTION_STATUS: Record<DrActionStatus, { label: string; color: string }> = {
+  open: { label: "未結案", color: "orange" },
+  done: { label: "已完成", color: "green" },
+  cancelled: { label: "已取消", color: "default" },
+};
+export type DrSeverity = "normal" | "important";
+export const DR_SEVERITY: Record<DrSeverity, string> = { normal: "一般", important: "重要" };
+
+export interface DrUser {
+  id: number;
+  display_name: string;
+}
+export interface DrDoc {
+  id: number;
+  full_number: string;
+  doc_number: string;
+  title: string;
+  revision: string;
+  doc_type: DocType;
+  state: DocState;
+}
+export interface DrAction {
+  id: number;
+  review_id: number;
+  review_number: string;
+  review_title: string;
+  review_stage: DrStage;
+  review_status: DrStatus;
+  project: { id: number; code: string; name: string } | null;
+  seq: number;
+  label: string;
+  title: string;
+  detail: string;
+  owner: DrUser | null;
+  due_date: string | null;
+  severity: DrSeverity;
+  document: DrDoc | null;
+  status: DrActionStatus;
+  resolution: string;
+  closed_by: DrUser | null;
+  closed_at: string | null;
+  overdue_days: number;
+  can_close?: boolean;
+  can_edit?: boolean;
+}
+export interface DesignReview {
+  id: number;
+  number: string;
+  project: { id: number; code: string; name: string } | null;
+  stage: DrStage;
+  title: string;
+  held_on: string | null;
+  location: string;
+  chair: DrUser | null;
+  status: DrStatus;
+  conclusion: DrConclusion;
+  action_count: number;
+  open_actions: number;
+  overdue_actions: number;
+  created_by: DrUser | null;
+  created_at: string;
+  can_manage?: boolean;
+  reviewed_revision?: string | null;
+}
+export interface DesignReviewDetail extends DesignReview {
+  external_attendees: string;
+  minutes: string;
+  attendees: DrUser[];
+  documents: (DrDoc & { reviewed_revision: string; revised: boolean })[];
+  actions: DrAction[];
+}
+export type DrOnSubmit = "off" | "warn" | "block";
+export interface DrSettings {
+  enabled: boolean;
+  on_submit: DrOnSubmit;
+  remind_days: number;
+}
+export interface DrPrecheck {
+  enabled: boolean;
+  on_submit: DrOnSubmit;
+  blocked: boolean;
+  items: (DrAction & { for_document: { id: number; full_number: string } })[];
+}
+export interface DocDesignReviews {
+  reviews: DesignReview[];
+  actions: DrAction[];
+  open: number;
+  config: DrSettings;
 }

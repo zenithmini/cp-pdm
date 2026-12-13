@@ -10,6 +10,7 @@ import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
 import CalcSettingsCard from "@/components/CalcSettingsCard";
+import DesignReviewSettingsCard from "@/components/DesignReviewSettingsCard";
 import LessonSettingsCard from "@/components/LessonSettingsCard";
 import PaperSettingsCard from "@/components/PaperSettingsCard";
 import SubmittalSettingsCard from "@/components/SubmittalSettingsCard";
@@ -239,6 +240,7 @@ export default function SystemPage() {
       <PaperSettingsCard />
       <LessonSettingsCard />
       <CalcSettingsCard />
+      <DesignReviewSettingsCard />
     </Space>
   );
 }
