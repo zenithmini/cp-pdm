@@ -339,6 +339,10 @@ class PurchasedPart(Base):
     unit: Mapped[str] = mapped_column(String(16), default="PCS", server_default="PCS")  # 單位（P19，送 ERP 用）
     status: Mapped[PartStatus] = mapped_column(_enum(PartStatus), default=PartStatus.active)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # P41 標準件與共用件：normal 一般、preferred 優選、restricted 限用（新設計不要用，alt_number 是建議改用的料號）
+    preference: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal", index=True)
+    preference_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    alt_number: Mapped[str] = mapped_column(String(40), default="", server_default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -1091,6 +1095,10 @@ class Item(Base):
     status: Mapped[ItemStatus] = mapped_column(_enum(ItemStatus), default=ItemStatus.draft, index=True)
     released_revision: Mapped[str] = mapped_column(String(8), default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # P41 標準件與共用件：normal 一般、preferred 優選、restricted 限用（新設計不要用，alt_number 是建議改用的料號）
+    preference: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal", index=True)
+    preference_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    alt_number: Mapped[str] = mapped_column(String(40), default="", server_default="")
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -2053,3 +2061,28 @@ class FmeaRow(Base):
     document: Mapped[Document | None] = relationship()
     lesson: Mapped["Lesson | None"] = relationship()
     inspection: Mapped["Inspection | None"] = relationship()
+
+
+# ---------------------------------------------------------------- P41 標準件與共用件
+
+
+class ReusePair(Base):
+    """可能重複的兩個料號（同為自製件 item 或同為外購件 part）的處理紀錄。a 的 (kind, id) 一律小於 b。
+    status：dismissed 不是重複、merged 已合併（keep 是保留的料號，另一個標成限用）。"""
+
+    __tablename__ = "reuse_pairs"
+    __table_args__ = (UniqueConstraint("a_kind", "a_id", "b_kind", "b_id", name="uq_reuse_pairs"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    a_kind: Mapped[str] = mapped_column(String(8))
+    a_id: Mapped[int] = mapped_column(Integer)
+    b_kind: Mapped[str] = mapped_column(String(8))
+    b_id: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    keep_kind: Mapped[str] = mapped_column(String(8), default="")
+    keep_id: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="")
+    decided_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    decided_by: Mapped[User] = relationship()

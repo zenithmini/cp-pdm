@@ -3,6 +3,7 @@
 import { CopyOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Row, Segmented, Select, Space, Tag, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
+import ReuseSuggest from "@/components/ReuseSuggest";
 import { api, DOC_TYPES, type Deliverable, type NumberItem, type NumberRule, type Project } from "@/lib/api";
 
 type Preview = { key: string; numbers: string[]; exhausted: boolean };
@@ -25,6 +26,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
   const projectId = Form.useWatch("project_id", form) as number | undefined;
   const count = (Form.useWatch("count", form) as number | undefined) ?? 1;
   const deliverableId = Form.useWatch("deliverable_id", form) as number | undefined;
+  const title = (Form.useWatch("title", form) as string | undefined) ?? "";
   const rule = rules.find((r) => r.id === ruleId);
 
   useEffect(() => {
@@ -206,6 +208,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
               </Form.Item>
             </Col>
           </Row>
+          <ReuseSuggest query={{ kind: "item", name: title }} hint="申請新圖號前，先看看有沒有現成的零件可以沿用" testid="number-reuse" />
           <Form.Item name="note" label="備註">
             <Input.TextArea rows={2} />
           </Form.Item>

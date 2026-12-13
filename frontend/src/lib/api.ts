@@ -415,6 +415,11 @@ export const ACTIONS: Record<string, string> = {
   fmea_reopen: "重新開啟 DFMEA",
   fmea_action: "更新 DFMEA 對策",
   fmea_delete: "刪除 DFMEA",
+  reuse_preference: "設定優選／限用",
+  reuse_merge: "合併重複料號",
+  reuse_dismiss: "標記不是重複",
+  reuse_undo: "撤銷重複料號處理",
+  reuse_settings: "修改共用件設定",
   fmea_copy: "複製 DFMEA",
   fmea_settings: "修改 DFMEA 設定",
   sc_start: "開始自檢",
@@ -584,6 +589,10 @@ export interface Part extends PartBrief {
   created_at: string;
   updated_at: string;
   documents: { role: PartDocRole; document: Doc }[];
+  preference?: Preference;
+  preference_note?: string;
+  alt_number?: string;
+  uses?: number | null;
 }
 
 export const PART_STATUS: Record<PartStatus, { label: string; color: string }> = {
@@ -826,6 +835,7 @@ export interface BomDocBrief {
   state: DocState;
   revision: string;
   released_revision: string | null;
+  base_number?: string | null;
 }
 export interface BomPartBrief {
   id: number;
@@ -860,6 +870,10 @@ export interface BomNode {
   cycle: boolean;
   has_bom: boolean;
   children: BomNode[];
+  preference?: Preference;
+  preference_note?: string;
+  alt_number?: string;
+  alt?: ReuseAlt | null;
 }
 export interface BomTree {
   document: BomDocBrief;
@@ -873,6 +887,7 @@ export interface BomTree {
   bom_updated_at: string | null;
   unresolved: number;
   lines: BomNode[];
+  warnings?: string[];
 }
 export interface BomLineInput {
   find_no: string;
@@ -926,7 +941,7 @@ export interface BomImportResult {
   missing: number;
   written: string[];
 }
-export type BomSearchItem = ({ kind: "document" } & BomDocBrief) | ({ kind: "part" } & BomPartBrief);
+export type BomSearchItem = (({ kind: "document" } & BomDocBrief) | ({ kind: "part" } & BomPartBrief)) & ReuseMark & { uses?: number };
 export interface WhereUsedEntry extends BomDocBrief {
   version_label: string;
   version_released: boolean;
@@ -1083,7 +1098,8 @@ export interface PrecheckResult {
   manual: ManualPayload[];
   ai_error: string | null;
 }
-export interface SimilarItem {
+export interface SimilarItem extends ReuseMark {
+  uses?: number;
   id: number;
   number: string;
   title: string;
@@ -1651,6 +1667,12 @@ export interface Item {
   documents: { id: number; number: string; doc_type: DocType; state: DocState; revision: string; released_revision: string | null }[];
   erp: ErpState;
   warnings?: string[];
+  preference?: Preference;
+  preference_note?: string;
+  alt_number?: string;
+  alt?: ReuseAlt | null;
+  uses?: number;
+  projects?: number;
 }
 export interface ItemPage {
   total: number;
@@ -3461,4 +3483,145 @@ export interface FmeaPrecheck {
   enabled: boolean;
   blocked: boolean;
   items: { id: number; number: string; title: string; document_id: number; full_number: string; missing: number; rows: string[] }[];
+}
+
+// ---------------------------------------------------------------- P41 標準件與共用件
+
+export type Preference = "normal" | "preferred" | "restricted";
+export const PREFERENCE: Record<Preference, { label: string; color: string }> = {
+  normal: { label: "一般", color: "default" },
+  preferred: { label: "優選", color: "green" },
+  restricted: { label: "限用", color: "red" },
+};
+export interface ReuseAlt {
+  kind: "item" | "part";
+  id: number;
+  number: string;
+  name: string;
+  document_id: number | null;
+  link: string;
+}
+export interface ReuseMark {
+  preference?: Preference;
+  preference_note?: string;
+  alt_number?: string;
+  alt?: ReuseAlt | null;
+}
+export interface ReuseCandidate extends ReuseMark {
+  kind: "item" | "part";
+  id: number;
+  number: string;
+  name: string;
+  spec: string;
+  material: string;
+  category: string;
+  manufacturer: string;
+  preference: Preference;
+  status: string;
+  document_id: number | null;
+  version_id: number | null;
+  has_thumbnail: boolean;
+  link: string;
+  uses: number;
+  projects: number;
+  quantity: number;
+  score?: number;
+  rank?: number;
+  reasons?: string[];
+}
+export interface ReuseRecommendIn {
+  kind?: "any" | "item" | "part";
+  name?: string;
+  spec?: string;
+  material?: string;
+  part_class_id?: number | null;
+  specs?: Record<string, unknown>;
+  exclude_kind?: "" | "item" | "part";
+  exclude_id?: number | null;
+  limit?: number;
+}
+export interface ReuseBrief {
+  kind: "item" | "part";
+  id: number;
+  number: string;
+  name: string;
+  preference: Preference;
+  link: string;
+}
+export interface ReusePair {
+  kind: "item" | "part";
+  key: string;
+  a: ReuseCandidate;
+  b: ReuseCandidate;
+  score: number;
+  reasons: string[];
+  suggest_keep: "a" | "b";
+}
+export interface ReuseDecision {
+  id: number;
+  kind: "item" | "part";
+  a: ReuseBrief | null;
+  b: ReuseBrief | null;
+  status: "merged" | "dismissed";
+  keep: ReuseBrief | null;
+  note: string;
+  decided_by: { id: number; display_name: string };
+  decided_at: string;
+}
+export const REUSE_PAIR_STATUS: Record<"merged" | "dismissed", { label: string; color: string }> = {
+  merged: { label: "已合併", color: "blue" },
+  dismissed: { label: "不是重複", color: "default" },
+};
+export interface ReuseSummary {
+  total: number;
+  shared: number;
+  single: number;
+  unused: number;
+  shared_rate: number | null;
+  single_rate: number | null;
+}
+export interface ReuseRestrictedBom {
+  document_id: number;
+  number: string;
+  title: string;
+  state: DocState;
+  project: string;
+  lines: { number: string; name: string; alt_number: string }[];
+}
+export interface ReuseStats {
+  items: ReuseSummary;
+  parts: ReuseSummary;
+  preferred_count: number;
+  restricted_count: number;
+  bom_lines: number;
+  preferred_lines: number;
+  preferred_rate: number | null;
+  restricted_lines: number;
+  restricted_boms: ReuseRestrictedBom[];
+  top: { kind: "item" | "part"; number: string; name: string; preference: Preference; uses: number; projects: number; quantity: number; link: string }[];
+  projects: {
+    project_id: number;
+    code: string;
+    name: string;
+    child_count: number;
+    shared: number;
+    shared_rate: number | null;
+    lines: number;
+    preferred_rate: number | null;
+    restricted: number;
+  }[];
+  pending_duplicates: { item: number; part: number };
+}
+export type ReuseCheckMode = "off" | "warn" | "block";
+export const REUSE_CHECK_MODE: Record<ReuseCheckMode, string> = { off: "不檢查", warn: "提示", block: "擋下（不能送審）" };
+export interface ReuseSettings {
+  restricted_check: ReuseCheckMode;
+  min_score: number;
+  dup_score: number;
+}
+export interface ReusePrecheck {
+  mode: ReuseCheckMode;
+  enabled: boolean;
+  blocked: boolean;
+  items: { document_id: number; full_number: string; title: string; lines: { number: string; name: string; note: string; alt_number: string }[] }[];
 }

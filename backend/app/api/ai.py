@@ -235,7 +235,9 @@ def run_precheck(db: DB, user: Editor, body: PrecheckIn):
 
 @router.get("/api/documents/{doc_id}/similar")
 def similar_documents(db: DB, _: CurrentUser, doc_id: int, limit: int = Query(12, ge=1, le=50)):
-    return similar.similar_documents(db, load_document(db, doc_id), limit)
+    from app.services import reuse
+
+    return reuse.annotate_similar(db, similar.similar_documents(db, load_document(db, doc_id), limit))
 
 
 @router.get("/api/parts/{part_id}/similar")

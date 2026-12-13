@@ -9,6 +9,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import ItemFormModal from "@/components/ItemFormModal";
 import ItemImportModal from "@/components/ItemImportModal";
+import PreferenceModal from "@/components/PreferenceModal";
+import PreferenceTag from "@/components/PreferenceTag";
 import {
   api,
   DOC_STATES,
@@ -21,6 +23,8 @@ import {
   type ItemStatus,
   type OutboxEvent,
   type OutboxPage,
+  type Preference,
+  PREFERENCE,
 } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -39,6 +43,8 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
   const [q, setQ] = useState(initialQ);
   const [status, setStatus] = useState<ItemStatus | undefined>();
   const [erp, setErp] = useState<ErpStatus | undefined>();
+  const [pref, setPref] = useState<Preference | undefined>();
+  const [marking, setMarking] = useState<Item | null>(null);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ItemPage | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,12 +55,13 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
     const sp = new URLSearchParams({ q, offset: String((page - 1) * 50), limit: "50" });
     if (status) sp.set("status", status);
     if (erp) sp.set("erp", erp);
+    if (pref) sp.set("preference", pref);
     setLoading(true);
     api<ItemPage>(`/api/items?${sp}`)
       .then(setData)
       .catch((e) => message.error(e.message))
       .finally(() => setLoading(false));
-  }, [q, status, erp, page, message]);
+  }, [q, status, erp, pref, page, message]);
   useEffect(load, [load]);
 
   async function toggle(i: Item) {
@@ -112,6 +119,18 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
           }}
           options={(Object.keys(ERP_STATUS) as ErpStatus[]).map((k) => ({ value: k, label: ERP_STATUS[k].label }))}
         />
+        <Select<Preference>
+          allowClear
+          placeholder="標記"
+          style={{ width: 110 }}
+          value={pref}
+          onChange={(v) => {
+            setPref(v);
+            setPage(1);
+          }}
+          options={(["preferred", "restricted", "normal"] as Preference[]).map((k) => ({ value: k, label: PREFERENCE[k].label }))}
+          data-testid="items-pref-filter"
+        />
         <span style={{ flex: 1 }} />
         {editable && (
           <>
@@ -141,12 +160,23 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
         size="small"
         loading={loading}
         dataSource={data?.items ?? []}
-        scroll={{ x: 1180 }}
+        scroll={{ x: 1360 }}
         pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => `共 ${t} 筆` }}
         locale={{ emptyText: "沒有料號。圖面或 3D 第一次發行時會自動建立" }}
         columns={[
           { title: "料號", dataIndex: "number", width: 130, fixed: "left" },
           { title: "品名", dataIndex: "name", width: 150 },
+          {
+            title: "標記",
+            width: 80,
+            render: (_, i) => <PreferenceTag mark={i} testid={`item-pref-${i.number}`} />,
+          },
+          {
+            title: "使用",
+            dataIndex: "uses",
+            width: 90,
+            render: (n?: number) => (n ? <Link href="/reuse?tab=usage">{n} 個組立</Link> : <Typography.Text type="secondary">—</Typography.Text>),
+          },
           { title: "規格", dataIndex: "spec", width: 130, render: (v: string) => v || "—" },
           { title: "材質", dataIndex: "material", width: 90, render: (v: string) => v || "—" },
           { title: "單位", dataIndex: "unit", width: 60 },
@@ -180,11 +210,16 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
             ? [
                 {
                   title: "",
-                  width: 110,
+                  width: user.role === "admin" ? 160 : 110,
                   fixed: "right" as const,
                   render: (_: unknown, i: Item) => (
                     <Space size={0}>
                       <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditing(i)} aria-label={`編輯 ${i.number}`} />
+                      {user.role === "admin" && (
+                        <Button type="link" size="small" onClick={() => setMarking(i)} data-testid={`item-mark-${i.number}`}>
+                          標記
+                        </Button>
+                      )}
                       <Popconfirm
                         title={i.status === "inactive" ? `重新啟用 ${i.number}？` : `停用 ${i.number}？`}
                         description={i.status === "inactive" ? "圖面有發行版時會再送一次給 ERP。" : "會通知 ERP 停用。"}
@@ -209,6 +244,7 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
         onSaved={load}
       />
       <ItemImportModal open={importing} onClose={() => setImporting(false)} onDone={load} />
+      <PreferenceModal kind="item" target={marking} onClose={() => setMarking(null)} onSaved={load} />
     </Space>
   );
 }

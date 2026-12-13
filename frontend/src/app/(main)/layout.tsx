@@ -42,6 +42,7 @@ import {
   CommentOutlined,
   SafetyOutlined,
   ColumnWidthOutlined,
+  StarOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -144,6 +145,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "inspections",
     "tolerance-stacks",
     "fmeas",
+    "reuse",
     "self-checks",
     "delegations",
     "groups",
@@ -313,6 +315,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "items",
           icon: <BarcodeOutlined />,
           label: <Link href="/items">料號主檔</Link>,
+        },
+        {
+          key: "reuse",
+          icon: <StarOutlined />,
+          label: <Link href="/reuse">共用件</Link>,
         },
         {
           key: "materials",

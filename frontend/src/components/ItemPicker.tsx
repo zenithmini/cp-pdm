@@ -2,6 +2,7 @@
 
 import { Select, Tag } from "antd";
 import { useEffect, useRef, useState } from "react";
+import PreferenceTag from "@/components/PreferenceTag";
 import { api, DOC_STATES, type BomSearchItem } from "@/lib/api";
 
 const keyOf = (i: BomSearchItem) => `${i.kind === "document" ? "d" : "p"}:${i.id}`;
@@ -66,6 +67,10 @@ export default function ItemPicker({
                 {DOC_STATES[i.state].label}
               </Tag>
             )}
+            <span style={{ marginLeft: 6 }}>
+              <PreferenceTag mark={i} showNote={false} />
+            </span>
+            {!!i.uses && <span style={{ color: "#8c8c8c", fontSize: 12 }}>用在 {i.uses} 個組立</span>}
           </span>
         ),
       }))}

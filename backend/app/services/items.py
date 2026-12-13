@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import DocType, Document, ErpOutbox, Item, ItemStatus, PartStatus, PurchasedPart, User, utcnow
-from app.services import audit, erp
+from app.services import audit, erp, reuse
 from app.services.deliverables import _norm, _text
 from app.services.versioning import VersioningError, revision_key, split_number
 
@@ -104,22 +104,28 @@ def item_out(db: Session, item: Item, event: ErpOutbox | None = None, with_event
             for d in docs
         ],
         "erp": erp_state(event),
+        **reuse.preference_out(db, item),
     }
 
 
-def search(db: Session, q: str = "", status: str | None = None, erp_status: str | None = None, offset: int = 0, limit: int = 50):
+def search(db: Session, q: str = "", status: str | None = None, erp_status: str | None = None, offset: int = 0, limit: int = 50,
+           preference: str | None = None):
     stmt = select(Item).order_by(Item.number)
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(Item.number.ilike(like) | Item.name.ilike(like) | Item.spec.ilike(like) | Item.material.ilike(like))
     if status:
         stmt = stmt.where(Item.status == ItemStatus(status))
+    if preference:
+        stmt = stmt.where(Item.preference == preference)
     items = db.scalars(stmt).all()
     events = latest_events(db, "item", None) if items else {}
     if erp_status:
         items = [i for i in items if erp_state(events.get(i.id))["status"] == erp_status]
     page = items[offset : offset + limit]
-    return len(items), [item_out(db, i, events.get(i.id), with_event=False) for i in page]
+    usage = reuse.usage_map(db) if page else {}
+    return len(items), [{**item_out(db, i, events.get(i.id), with_event=False), **usage.get(reuse.item_key(i), reuse.EMPTY_USAGE)}
+                        for i in page]
 
 
 def categories(db: Session) -> list[str]:

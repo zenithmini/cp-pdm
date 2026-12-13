@@ -10,6 +10,8 @@ import { useCallback, useEffect, useState } from "react";
 import PartDocuments from "@/components/PartDocuments";
 import WhereUsed from "@/components/WhereUsed";
 import PartFormModal from "@/components/PartFormModal";
+import PreferenceModal from "@/components/PreferenceModal";
+import PreferenceTag from "@/components/PreferenceTag";
 import AiSuggestions from "@/components/ai/AiSuggestions";
 import SimilarItems from "@/components/ai/SimilarItems";
 import { api, formatSpec, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
@@ -23,6 +25,7 @@ export default function PartPage() {
   const [classes, setClasses] = useState<PartClass[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [editing, setEditing] = useState(false);
+  const [marking, setMarking] = useState(false);
 
   const load = useCallback(async () => setPart(await api<Part>(`/api/parts/${id}`)), [id]);
 
@@ -46,14 +49,22 @@ export default function PartPage() {
             <span>{part.part_number}</span>
             <span>{part.name}</span>
             <Tag color={PART_STATUS[part.status].color}>{PART_STATUS[part.status].label}</Tag>
+            <PreferenceTag mark={part} testid="part-pref" />
           </Space>
         }
         extra={
-          editable && (
-            <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>
-              編輯
-            </Button>
-          )
+          <Space>
+            {user.role === "admin" && (
+              <Button onClick={() => setMarking(true)} data-testid="part-mark">
+                優選／限用
+              </Button>
+            )}
+            {editable && (
+              <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>
+                編輯
+              </Button>
+            )}
+          </Space>
         }
       >
         <Descriptions column={{ xs: 1, md: 2, xl: 3 }} size="small">
@@ -67,6 +78,13 @@ export default function PartPage() {
           <Descriptions.Item label="交期">{part.lead_time_days != null ? `${part.lead_time_days} 天` : "—"}</Descriptions.Item>
           <Descriptions.Item label="重量">{part.weight != null ? `${part.weight} kg` : "—"}</Descriptions.Item>
           <Descriptions.Item label="單位">{part.unit}</Descriptions.Item>
+          <Descriptions.Item label="使用">{part.uses ? `用在 ${part.uses} 個組立` : "尚未用在 BOM"}</Descriptions.Item>
+          {part.preference && part.preference !== "normal" && (
+            <Descriptions.Item label={part.preference === "restricted" ? "限用原因" : "優選說明"}>
+              {part.preference_note || "—"}
+              {part.alt_number ? `；建議改用 ${part.alt_number}` : ""}
+            </Descriptions.Item>
+          )}
           <Descriptions.Item label="ERP 同步">
             <ErpStatusTag erp={part.erp} />
           </Descriptions.Item>
@@ -107,6 +125,12 @@ export default function PartPage() {
         <SimilarItems kind="part" id={part.id} />
       </Card>
 
+      <PreferenceModal
+        kind="part"
+        target={marking ? { id: part.id, number: part.part_number, name: part.name, preference: part.preference, preference_note: part.preference_note, alt_number: part.alt_number } : null}
+        onClose={() => setMarking(false)}
+        onSaved={() => load()}
+      />
       <PartFormModal
         part={part}
         open={editing}

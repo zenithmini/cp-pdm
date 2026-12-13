@@ -411,9 +411,14 @@ class PartOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     documents: list[PartDocOut] = []
+    # P41 標準件與共用件
+    preference: str = "normal"
+    preference_note: str = ""
+    alt_number: str = ""
+    uses: int | None = None
 
     @classmethod
-    def build(cls, p, with_documents: bool = False) -> "PartOut":
+    def build(cls, p, with_documents: bool = False, uses: int | None = None) -> "PartOut":
         return cls(
             id=p.id,
             part_number=p.part_number,
@@ -433,6 +438,10 @@ class PartOut(BaseModel):
             created_by=UserBrief.model_validate(p.created_by),
             created_at=p.created_at,
             updated_at=p.updated_at,
+            preference=p.preference or "normal",
+            preference_note=p.preference_note or "",
+            alt_number=p.alt_number or "",
+            uses=uses,
             documents=[PartDocOut(role=l.role, document=DocumentOut.build(l.document)) for l in p.doc_links]
             if with_documents
             else [],

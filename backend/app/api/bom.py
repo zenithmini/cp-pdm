@@ -13,7 +13,7 @@ from app.api.common import disposition
 from app.api.documents import _load
 from app.deps import DB, CurrentUser, Editor
 from app.models import ApiKey, PurchasedPart, User
-from app.services import audit, bom, erp
+from app.services import audit, bom, erp, reuse
 from app.storage import get_storage
 
 router = APIRouter(tags=["bom"])
@@ -64,7 +64,7 @@ def get_bom(
     released_only: bool = False,
 ):
     doc = _load(db, doc_id)
-    return bom.expand(db, doc, bom.bom_version(doc, version_id), levels, released_only)
+    return reuse.annotate_bom(db, bom.expand(db, doc, bom.bom_version(doc, version_id), levels, released_only))
 
 
 @router.put("/api/documents/{doc_id}/bom")
@@ -73,7 +73,9 @@ def put_bom(db: DB, user: Editor, doc_id: int, body: BomIn):
     bom.set_lines(db, doc, [ln.model_dump() for ln in body.lines], user, "manual")
     db.commit()
     db.expire_all()
-    return bom.expand(db, _load(db, doc_id))
+    result = reuse.annotate_bom(db, bom.expand(db, _load(db, doc_id)))
+    result["warnings"] = reuse.bom_warnings(result)  # 含限用件時提醒（不擋）
+    return result
 
 
 def _selected_ids(raw: str) -> set[int]:
@@ -261,7 +263,7 @@ def part_where_used(db: DB, _: CurrentUser, part_id: int, recursive: bool = True
 @router.get("/api/bom/items")
 def search_items(db: DB, _: CurrentUser, q: str = ""):
     """BOM 編輯時搜尋文件與外購件。"""
-    return bom.search_items(db, q)
+    return reuse.annotate_search(db, bom.search_items(db, q))
 
 
 @router.post("/api/bom/resolve")

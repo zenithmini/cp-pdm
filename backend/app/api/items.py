@@ -85,10 +85,11 @@ def list_items(
     q: str = "",
     status: Literal["draft", "active", "inactive"] | None = None,
     erp_status: Annotated[str | None, Query(alias="erp")] = None,
+    preference: Literal["normal", "preferred", "restricted"] | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    total, rows = items.search(db, q, status, erp_status, offset, limit)
+    total, rows = items.search(db, q, status, erp_status, offset, limit, preference)
     return {"total": total, "items": rows, "categories": items.categories(db)}
 
 

@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
@@ -40,6 +40,7 @@ export default function SubmitReviewModal({
   const [dr, setDr] = useState<DrPrecheck | null>(null);
   const [sc, setSc] = useState<ScPrecheck | null>(null);
   const [fm, setFm] = useState<FmeaPrecheck | null>(null);
+  const [ru, setRu] = useState<ReusePrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -74,6 +75,10 @@ export default function SubmitReviewModal({
     api<FmeaPrecheck>(`/api/fmeas/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setFm(r.enabled && r.items.length ? r : null))
       .catch(() => setFm(null));
+    // 限用料號（P41）：BOM 含限用件時提示或擋下
+    api<ReusePrecheck>(`/api/reuse/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setRu(r.enabled && r.items.length ? r : null))
+      .catch(() => setRu(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -122,7 +127,8 @@ export default function SubmitReviewModal({
   const drBlocked = !!dr?.blocked;
   const scBlocked = !!sc?.enforce && sc.missing > 0;
   const fmBlocked = !!fm?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked;
+  const ruBlocked = !!ru?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || ruBlocked;
 
   return (
     <Modal
@@ -233,6 +239,28 @@ export default function SubmitReviewModal({
                   </Link>{" "}
                   {a.title}（{a.owner?.display_name ?? "未指派"}
                   {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {ru && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={ru.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-reuse"
+          message={`BOM 含限用料號${ru.blocked ? "，改用建議料號後才能送審" : "，建議改用建議料號"}`}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {ru.items.map((x) => (
+                <li key={x.document_id}>
+                  <Link href={`/documents/${x.document_id}?tab=bom`} target="_blank">
+                    {x.full_number}
+                  </Link>
+                  ：
+                  {x.lines.map((ln) => `${ln.number} ${ln.name}${ln.alt_number ? `（建議改用 ${ln.alt_number}）` : ""}`).join("、")}
                 </li>
               ))}
             </ul>
