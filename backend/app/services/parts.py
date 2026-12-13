@@ -121,6 +121,7 @@ def search_parts(
     vendor_id: int | None = None,
     status: PartStatus | None = None,
     spec: dict | None = None,
+    preference: str | None = None,
     offset: int = 0,
     limit: int = 50,
 ) -> tuple[int, list[PurchasedPart]]:
@@ -142,6 +143,8 @@ def search_parts(
         stmt = stmt.where(PurchasedPart.vendor_id == vendor_id)
     if status:
         stmt = stmt.where(PurchasedPart.status == status)
+    if preference:
+        stmt = stmt.where(PurchasedPart.preference == preference)
     parts = db.scalars(stmt.order_by(PurchasedPart.part_number)).all()
     if spec:
         parts = [p for p in parts if all(_spec_match((p.specs or {}).get(k), c) for k, c in spec.items())]

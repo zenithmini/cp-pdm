@@ -1,5 +1,5 @@
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import select
@@ -8,7 +8,7 @@ from app.api.documents import _after_commit, _receive
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import DocType, Document, PartClass, PartDocRole, PartDocument, PartStatus, PurchasedPart, Vendor
 from app.schemas import LinkDocumentIn, PartClassIn, PartClassOut, PartIn, PartOut, PartPage, PartUpdate
-from app.services import audit, items, parts, versioning
+from app.services import audit, items, parts, reuse, versioning
 
 router = APIRouter(prefix="/api", tags=["parts"])
 
@@ -95,6 +95,7 @@ def search(
     part_class_id: int | None = None,
     vendor_id: int | None = None,
     status: PartStatus | None = None,
+    preference: Literal["normal", "preferred", "restricted"] | None = None,
     spec: Annotated[str | None, Query(description='規格條件 JSON，例：{"bore": {"min": 20, "max": 30}, "seal": "ZZ"}')] = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
@@ -106,9 +107,11 @@ def search(
     except ValueError:
         raise HTTPException(422, "spec 必須是 JSON 物件")
     total, items = parts.search_parts(
-        db, q=q, part_class_id=part_class_id, vendor_id=vendor_id, status=status, spec=spec_cond, offset=offset, limit=limit
+        db, q=q, part_class_id=part_class_id, vendor_id=vendor_id, status=status, spec=spec_cond, preference=preference,
+        offset=offset, limit=limit
     )
-    return PartPage(total=total, items=[PartOut.build(p) for p in items])
+    usage = reuse.usage_map(db) if items else {}
+    return PartPage(total=total, items=[PartOut.build(p, uses=usage.get(reuse.part_key(p), reuse.EMPTY_USAGE)["uses"]) for p in items])
 
 
 @router.post("/parts", response_model=PartOut, status_code=201)
@@ -133,7 +136,8 @@ def get_part(db: DB, _: CurrentUser, part_id: int):
 
 def _detail(db, part_id: int) -> PartOut:
     """明細（含文件與 ERP 同步狀態）。"""
-    out = PartOut.build(_load(db, part_id), with_documents=True)
+    p = _load(db, part_id)
+    out = PartOut.build(p, with_documents=True, uses=reuse.usage_map(db).get(reuse.part_key(p), reuse.EMPTY_USAGE)["uses"])
     out.erp = items.erp_state(items.latest_events(db, "part", [part_id]).get(part_id))
     return out
 

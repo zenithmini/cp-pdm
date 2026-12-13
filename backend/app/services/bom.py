@@ -118,6 +118,7 @@ def doc_brief(doc: Document | None) -> dict | None:
     return {
         "id": doc.id,
         "number": doc.full_number,
+        "base_number": doc.doc_number,
         "title": doc.title,
         "doc_type": doc.doc_type.value,
         "state": doc.state.value,
@@ -137,6 +138,7 @@ def part_brief(part: PurchasedPart | None) -> dict | None:
         "manufacturer": part.manufacturer,
         "model_no": part.model_no,
         "vendor": part.vendor.name if part.vendor else "",
+        "preference": part.preference or "normal",
     }
 
 
