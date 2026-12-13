@@ -1706,3 +1706,90 @@ class CalcLink(Base):
     target_document: Mapped[Document] = relationship(foreign_keys=[target_document_id])
     checked_by: Mapped[User | None] = relationship(foreign_keys=[checked_by_id])
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+
+
+# ---------------------------------------------------------------- P36 設計審查會議
+
+
+design_review_attendees = Table(
+    "design_review_attendees",
+    Base.metadata,
+    Column("review_id", ForeignKey("design_reviews.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
+class DesignReview(Base):
+    """設計審查會議（DR0 構想、DR1 基本設計、DR2 細部設計、DR3 試作檢討）。"""
+
+    __tablename__ = "design_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    stage: Mapped[str] = mapped_column(String(16), default="other", index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    held_on: Mapped[date | None] = mapped_column(Date)
+    location: Mapped[str] = mapped_column(String(100), default="")
+    chair_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    external_attendees: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)
+    conclusion: Mapped[str] = mapped_column(String(16), default="")
+    minutes: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    chair: Mapped[User | None] = relationship(foreign_keys=[chair_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    attendees: Mapped[list[User]] = relationship(secondary=design_review_attendees, order_by="User.id")
+    documents: Mapped[list["DesignReviewDocument"]] = relationship(
+        back_populates="review", order_by="DesignReviewDocument.id", cascade="all, delete-orphan"
+    )
+    actions: Mapped[list["DesignReviewAction"]] = relationship(
+        back_populates="review", order_by="DesignReviewAction.seq", cascade="all, delete-orphan"
+    )
+
+
+class DesignReviewDocument(Base):
+    """會議審查的文件，記下審查當時的版次。"""
+
+    __tablename__ = "design_review_documents"
+    __table_args__ = (UniqueConstraint("review_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("design_reviews.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[str] = mapped_column(String(8), default="")
+
+    review: Mapped[DesignReview] = relationship(back_populates="documents")
+    document: Mapped[Document] = relationship()
+
+
+class DesignReviewAction(Base):
+    """會議待辦：負責人、期限；結案要填處理說明。"""
+
+    __tablename__ = "design_review_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("design_reviews.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    severity: Mapped[str] = mapped_column(String(16), default="normal")
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    resolution: Mapped[str] = mapped_column(Text, default="")
+    closed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    review: Mapped[DesignReview] = relationship(back_populates="actions")
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    document: Mapped[Document | None] = relationship()

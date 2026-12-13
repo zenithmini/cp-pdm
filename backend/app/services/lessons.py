@@ -36,7 +36,7 @@ KEY = "lessons"
 DEFAULTS = {"enabled": True, "enforce": True, "lesson_min_severity": "important"}
 SEVERITY = {"info": "參考", "important": "重要", "critical": "必看"}
 RANK = {"info": 0, "important": 1, "critical": 2}
-SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審"}
+SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查"}
 DOC_TYPES = {t.value for t in DocType}
 MAX_TAGS = 10
 
@@ -156,6 +156,14 @@ def load(db: Session, lid: int) -> Lesson:
 def source_link(x: Lesson) -> str:
     if not x.source_id:
         return ""
+    if x.source_type == "design_review":
+        from sqlalchemy.orm import object_session
+
+        from app.models import DesignReviewAction
+
+        sess = object_session(x)
+        a = sess.get(DesignReviewAction, x.source_id) if sess else None
+        return f"/design-reviews/{a.review_id}" if a else ""
     return {"field_report": f"/field-reports/{x.source_id}", "ecr": f"/changes/ecr/{x.source_id}",
             "submittal": f"/submittals/{x.source_id}"}.get(x.source_type, "")
 
@@ -285,7 +293,19 @@ def draft_from(db: Session, source_type: str, source_id: int) -> dict:
         return {"title": s.title, "problem": r.comment, "cause": "", "recommendation": "", "severity": "important",
                 "tags": ["廠商送審"], "doc_types": [], "project_id": s.project_id, "document_ids": [], "documents": [],
                 "source_type": "submittal", "source_id": s.id, "source_label": f"{s.number} 第{r.seq}次（{r.code}）"}
-    fail(422, "來源只能是現場回報、ECR 或廠商送審")
+    if source_type == "design_review":
+        from app.models import DesignReviewAction
+
+        a = db.get(DesignReviewAction, source_id)
+        if not a:
+            fail(404, "找不到設計審查待辦")
+        r = a.review
+        docs = [a.document] if a.document else [x.document for x in r.documents]
+        return {"title": a.title, "problem": a.detail or a.title, "cause": "", "recommendation": a.resolution, "severity": "important",
+                "tags": ["設計審查"], "doc_types": [], "project_id": r.project_id, "document_ids": [d.id for d in docs],
+                "documents": [{"id": d.id, "number": d.full_number, "title": d.title} for d in docs],
+                "source_type": "design_review", "source_id": a.id, "source_label": f"{r.number}-{a.seq}"}
+    fail(422, "來源只能是現場回報、ECR、廠商送審或設計審查")
 
 
 def search(db: Session, *, q: str = "", tag: str = "", doc_type: str = "", severity: str = "", source_type: str = "",

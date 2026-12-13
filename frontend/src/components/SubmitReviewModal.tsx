@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
 
@@ -36,6 +36,7 @@ export default function SubmitReviewModal({
   const [checklist, setChecklist] = useState<SubmitChecklist | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [calc, setCalc] = useState<CalcPrecheck | null>(null);
+  const [dr, setDr] = useState<DrPrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -58,6 +59,10 @@ export default function SubmitReviewModal({
     api<CalcPrecheck>(`/api/calcs/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then(setCalc)
       .catch(() => setCalc(null));
+    // 設計審查待辦（P36）：文件還有未結案的審查待辦
+    api<DrPrecheck>(`/api/design-reviews/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then(setDr)
+      .catch(() => setDr(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -103,7 +108,8 @@ export default function SubmitReviewModal({
 
   const missing = missingCount(checklist, checked);
   const calcBlocked = !!calc?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked;
+  const drBlocked = !!dr?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked;
 
   return (
     <Modal
@@ -111,7 +117,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={calcBlocked ? "送出（計算書待確認）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -195,6 +201,29 @@ export default function SubmitReviewModal({
           data-testid="submit-calc-ng"
           message="計算結果有 NG 項目"
           description={calc.ng.map((n) => `${n.full_number}：${n.items.join("、")}`).join("；") + "。仍可送審，請在送審說明交代。"}
+        />
+      )}
+      {dr && dr.items.length > 0 && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={dr.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-dr"
+          message={dr.blocked ? "設計審查待辦未結案：管理員已設定未結案時不能送審" : `設計審查還有 ${dr.items.length} 項待辦未結案`}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {dr.items.map((a) => (
+                <li key={a.id}>
+                  <strong>{a.for_document.full_number}</strong>：
+                  <Link href={`/design-reviews/${a.review_id}`} target="_blank">
+                    {a.label}
+                  </Link>{" "}
+                  {a.title}（{a.owner?.display_name ?? "未指派"}
+                  {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
         />
       )}
       {checklist && <SubmitChecklistPanel data={checklist} checked={checked} onChange={setChecked} multi={docs.length > 1} />}

@@ -30,6 +30,7 @@ import SubmitReviewModal from "@/components/SubmitReviewModal";
 import DocItemCard from "@/components/DocItemCard";
 import CalcSheetPanel from "@/components/CalcSheetPanel";
 import DocCalcs from "@/components/DocCalcs";
+import DocDesignReviews from "@/components/DocDesignReviews";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -86,6 +87,13 @@ export default function DocumentPage() {
       .catch(() => setCalcPending(0));
   }, [id]);
   useEffect(loadCalcPending, [loadCalcPending]);
+  const [drOpen, setDrOpen] = useState(0);
+  const loadDrOpen = useCallback(() => {
+    api<{ open: number }>(`/api/documents/${id}/design-reviews`)
+      .then((r) => setDrOpen(r.open))
+      .catch(() => setDrOpen(0));
+  }, [id]);
+  useEffect(loadDrOpen, [loadDrOpen]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -103,7 +111,8 @@ export default function DocumentPage() {
     setVersions(vs);
     setHistory(h);
     loadCalcPending();
-  }, [id, loadCalcPending]);
+    loadDrOpen();
+  }, [id, loadCalcPending, loadDrOpen]);
 
   useEffect(() => {
     load().catch((e) => message.error(e.message));
@@ -390,6 +399,15 @@ export default function DocumentPage() {
                   children:
                     tab === "calc" ? <DocCalcs docId={doc.id} editable={canEdit(user)} onChanged={loadCalcPending} /> : null,
                 },
+            {
+              key: "dr",
+              label: (
+                <Badge count={drOpen} size="small" offset={[8, -2]}>
+                  設計審查
+                </Badge>
+              ),
+              children: tab === "dr" ? <DocDesignReviews docId={doc.id} canEditUser={canEdit(user)} onChanged={loadDrOpen} /> : null,
+            },
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
               ? [
                   {
