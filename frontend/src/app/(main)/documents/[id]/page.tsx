@@ -31,6 +31,7 @@ import DocItemCard from "@/components/DocItemCard";
 import CalcSheetPanel from "@/components/CalcSheetPanel";
 import DocCalcs from "@/components/DocCalcs";
 import DocDesignReviews from "@/components/DocDesignReviews";
+import DocInspections from "@/components/DocInspections";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -41,6 +42,8 @@ import VersionCompare from "@/components/ai/VersionCompare";
 import {
   ACTIONS,
   api,
+  QC_RESULT,
+  type QcResult,
   CAD_STATUS,
   DOC_STATES,
   CONTENT_STATUS,
@@ -94,6 +97,12 @@ export default function DocumentPage() {
       .catch(() => setDrOpen(0));
   }, [id]);
   useEffect(loadDrOpen, [loadDrOpen]);
+  const [qcResult, setQcResult] = useState<"" | QcResult>("");
+  useEffect(() => {
+    api<{ latest_result: "" | QcResult }>(`/api/documents/${id}/inspections`)
+      .then((r) => setQcResult(r.latest_result))
+      .catch(() => setQcResult(""));
+  }, [id]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -408,6 +417,24 @@ export default function DocumentPage() {
               ),
               children: tab === "dr" ? <DocDesignReviews docId={doc.id} canEditUser={canEdit(user)} onChanged={loadDrOpen} /> : null,
             },
+            ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
+              ? [
+                  {
+                    key: "qc",
+                    label: (
+                      <span>
+                        檢驗
+                        {qcResult && (
+                          <Tag color={QC_RESULT[qcResult].color} style={{ marginInlineStart: 6, marginInlineEnd: 0 }} data-testid="doc-qc-tag">
+                            {QC_RESULT[qcResult].label}
+                          </Tag>
+                        )}
+                      </span>
+                    ),
+                    children: tab === "qc" ? <DocInspections docId={doc.id} canCreate={canEdit(user)} /> : null,
+                  },
+                ]
+              : []),
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
               ? [
                   {

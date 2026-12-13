@@ -10,11 +10,13 @@ export default function DocPicker({
   onChange,
   initial = [],
   placeholder = "輸入圖號或名稱搜尋",
+  maxCount,
 }: {
   value?: number[];
   onChange?: (ids: number[]) => void;
   initial?: DocRef[];
   placeholder?: string;
+  maxCount?: number;
 }) {
   const [options, setOptions] = useState<{ value: number; label: React.ReactNode; text: string }[]>(
     initial.map((d) => ({ value: d.id, label: `${d.doc_number} ${d.title}`, text: `${d.doc_number} ${d.title}` })),
@@ -59,6 +61,7 @@ export default function DocPicker({
   return (
     <Select
       mode="multiple"
+      maxCount={maxCount}
       value={value}
       onChange={onChange}
       options={options}
