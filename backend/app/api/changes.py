@@ -124,10 +124,16 @@ def submit_ecr(db: DB, user: Editor, ecr_id: int, body: CommentIn | None = None)
 
 
 @router.get("/ecn", response_model=list[ECNBrief])
-def list_ecn(db: DB, _: CurrentUser, status: ECNStatus | None = None, q: str | None = None, limit: int = Query(200, le=500)):
+def list_ecn(db: DB, _: CurrentUser, status: ECNStatus | None = None, q: str | None = None, limit: int = Query(200, le=500),
+             disposition: str | None = None):
     stmt = select(ChangeNotice)
     if status:
         stmt = stmt.where(ChangeNotice.status == status)
+    if disposition == "open":  # 有處置列且還沒全部完成
+        from app.models import ChangeNoticeItem, EcnDisposition
+
+        has = select(ChangeNoticeItem.ecn_id).join(EcnDisposition).where(EcnDisposition.done_at.is_(None))
+        stmt = stmt.where(ChangeNotice.id.in_(has))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(ChangeNotice.number.ilike(like) | ChangeNotice.title.ilike(like))

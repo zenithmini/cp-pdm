@@ -669,6 +669,7 @@ class ChangeNotice(Base):
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    disposition_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 舊版處置全部完成（P44）
 
     ecr: Mapped[ChangeRequest | None] = relationship(back_populates="notices")
     created_by: Mapped[User] = relationship()
@@ -686,10 +687,46 @@ class ChangeNoticeItem(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
     from_revision: Mapped[str] = mapped_column(String(8), default="")
     to_version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id"))
+    # 生效點（P44）：immediate / use_up / date / serial / next_order
+    effectivity: Mapped[str] = mapped_column(String(16), default="immediate", server_default="immediate")
+    effective_date: Mapped[date | None] = mapped_column(Date)
+    effective_serial: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    effectivity_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    effective_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    effectivity_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 有人設定過生效點
 
     ecn: Mapped[ChangeNotice] = relationship(back_populates="items")
     document: Mapped[Document] = relationship()
     to_version: Mapped[DocumentVersion | None] = relationship(foreign_keys=[to_version_id])
+    dispositions: Mapped[list["EcnDisposition"]] = relationship(
+        back_populates="ecn_item", order_by="EcnDisposition.id", cascade="all, delete-orphan"
+    )
+
+
+class EcnDisposition(Base):
+    """ECN 舊版處置（P44）：某地點的舊版零件數量與處置方式。"""
+
+    __tablename__ = "ecn_dispositions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ecn_item_id: Mapped[int] = mapped_column(ForeignKey("change_notice_items.id", ondelete="CASCADE"), index=True)
+    location: Mapped[str] = mapped_column(String(16))  # stock / wip / vendor / shipped
+    action: Mapped[str] = mapped_column(String(16))  # use_as_is / rework / scrap / return / retrofit
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    unit_cost: Mapped[float | None] = mapped_column(Float)
+    extra_cost: Mapped[float | None] = mapped_column(Float)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    ecn_item: Mapped[ChangeNoticeItem] = relationship(back_populates="dispositions")
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    done_by: Mapped[User | None] = relationship(foreign_keys=[done_by_id])
 
 
 class Notification(Base):
