@@ -1,9 +1,10 @@
 "use client";
 
 import { Alert, App, Form, Input, List, Modal, Tag } from "antd";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type Review, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
 
@@ -34,6 +35,7 @@ export default function SubmitReviewModal({
   const [tbBlock, setTbBlock] = useState(false);
   const [checklist, setChecklist] = useState<SubmitChecklist | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
+  const [calc, setCalc] = useState<CalcPrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -52,6 +54,10 @@ export default function SubmitReviewModal({
     api<SubmitChecklist>(`/api/lessons/for-submit?document_ids=${docKey}`)
       .then((c) => setChecklist(c.enabled && (c.checklists.length || c.lessons.length) ? c : null))
       .catch(() => setChecklist(null));
+    // 計算書檢查（P34）：關聯的計算書待確認、計算書本身有 NG
+    api<CalcPrecheck>(`/api/calcs/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then(setCalc)
+      .catch(() => setCalc(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -96,7 +102,8 @@ export default function SubmitReviewModal({
   }
 
   const missing = missingCount(checklist, checked);
-  const blocked = !!checklist?.enforce && missing > 0;
+  const calcBlocked = !!calc?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked;
 
   return (
     <Modal
@@ -104,7 +111,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={calcBlocked ? "送出（計算書待確認）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -156,6 +163,38 @@ export default function SubmitReviewModal({
               ))}
             </ul>
           }
+        />
+      )}
+      {calc && calc.pending.length > 0 && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={calc.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-calcs"
+          message={calc.blocked ? "計算書待確認：管理員已設定待確認時不能送審" : "關聯的計算書待確認"}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {calc.pending.map((p) => (
+                <li key={p.link_id}>
+                  <strong>{p.full_number}</strong>：計算書{" "}
+                  <Link href={`/documents/${p.document_id}?tab=calc`} target="_blank">
+                    {p.calc.full_number} {p.calc.title}
+                  </Link>{" "}
+                  {p.status === "unreleased" ? "尚未發行" : `上次確認在 ${p.checked_revision ?? "—"} 版`}
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {calc && calc.ng.length > 0 && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="warning"
+          showIcon
+          data-testid="submit-calc-ng"
+          message="計算結果有 NG 項目"
+          description={calc.ng.map((n) => `${n.full_number}：${n.items.join("、")}`).join("；") + "。仍可送審，請在送審說明交代。"}
         />
       )}
       {checklist && <SubmitChecklistPanel data={checklist} checked={checked} onChange={setChecked} multi={docs.length > 1} />}
