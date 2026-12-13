@@ -34,6 +34,7 @@ import DocDesignReviews from "@/components/DocDesignReviews";
 import DocInspections from "@/components/DocInspections";
 import DocToleranceStacks from "@/components/DocToleranceStacks";
 import DocFmeas from "@/components/DocFmeas";
+import DocRequirements from "@/components/DocRequirements";
 import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
@@ -120,6 +121,12 @@ export default function DocumentPage() {
       .catch(() => setFmeaOpenH(0));
   }, [id]);
   useEffect(loadFmea, [loadFmea]);
+  const [reqInfo, setReqInfo] = useState<{ count: number; failed: number }>({ count: 0, failed: 0 });
+  useEffect(() => {
+    api<{ items: unknown[]; failed: number }>(`/api/documents/${id}/requirements`)
+      .then((r) => setReqInfo({ count: r.items.length, failed: r.failed }))
+      .catch(() => setReqInfo({ count: 0, failed: 0 }));
+  }, [id]);
   const [sc, setSc] = useState<{ enabled: boolean; applicable: boolean; state: string } | null>(null);
   const loadSc = useCallback(() => {
     api<{ enabled: boolean; applicable: boolean; state: string }>(`/api/documents/${id}/self-check`)
@@ -509,6 +516,26 @@ export default function DocumentPage() {
                     ),
                   },
                   { key: "where-used", label: "被引用", children: <WhereUsed docId={doc.id} /> },
+                ]
+              : []),
+            ...(reqInfo.count > 0 || tab === "requirements"
+              ? [
+                  {
+                    key: "requirements",
+                    label: (
+                      <Badge
+                        count={reqInfo.count}
+                        size="small"
+                        offset={[8, -2]}
+                        color={reqInfo.failed ? "#cf1322" : "#1677ff"}
+                        title={reqInfo.failed ? `${reqInfo.failed} 條不符合` : undefined}
+                        data-testid="doc-req-badge"
+                      >
+                        需求
+                      </Badge>
+                    ),
+                    children: tab === "requirements" ? <DocRequirements docId={doc.id} /> : null,
+                  },
                 ]
               : []),
             {

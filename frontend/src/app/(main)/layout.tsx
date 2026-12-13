@@ -7,6 +7,7 @@ import {
   CalculatorOutlined,
   ExperimentOutlined,
   BarcodeOutlined,
+  AimOutlined,
   AlertOutlined,
   AuditOutlined,
   CarryOutOutlined,
@@ -145,6 +146,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "inspections",
     "tolerance-stacks",
     "fmeas",
+    "requirements",
     "reuse",
     "self-checks",
     "delegations",
@@ -212,6 +214,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "fmeas",
           icon: <AlertOutlined />,
           label: <Link href="/fmeas">DFMEA</Link>,
+        },
+        {
+          key: "requirements",
+          icon: <AimOutlined />,
+          label: <Link href="/requirements">需求追溯</Link>,
         },
         {
           key: "forms",

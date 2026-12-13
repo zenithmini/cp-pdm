@@ -13,6 +13,7 @@ import CalcSettingsCard from "@/components/CalcSettingsCard";
 import DesignReviewSettingsCard from "@/components/DesignReviewSettingsCard";
 import FmeaSettingsCard from "@/components/FmeaSettingsCard";
 import ReuseSettingsCard from "@/components/ReuseSettingsCard";
+import RequirementSettingsCard from "@/components/RequirementSettingsCard";
 import LessonSettingsCard from "@/components/LessonSettingsCard";
 import PaperSettingsCard from "@/components/PaperSettingsCard";
 import SubmittalSettingsCard from "@/components/SubmittalSettingsCard";
@@ -245,6 +246,7 @@ export default function SystemPage() {
       <DesignReviewSettingsCard />
       <FmeaSettingsCard />
       <ReuseSettingsCard />
+      <RequirementSettingsCard />
     </Space>
   );
 }

@@ -422,6 +422,18 @@ export const ACTIONS: Record<string, string> = {
   reuse_settings: "修改共用件設定",
   fmea_copy: "複製 DFMEA",
   fmea_settings: "修改 DFMEA 設定",
+  requirement_create: "新增需求",
+  requirement_update: "修改需求",
+  requirement_revise: "修訂需求（加版次）",
+  requirement_approve: "核定需求",
+  requirement_cancel: "取消需求",
+  requirement_reopen: "重新開啟需求",
+  requirement_delete: "刪除需求",
+  requirement_link: "新增需求關聯",
+  requirement_unlink: "移除需求關聯",
+  requirement_confirm: "確認需求關聯",
+  requirement_import: "匯入需求",
+  requirement_settings: "修改需求追溯設定",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -1979,6 +1991,19 @@ export interface ImpactFmea extends ImpactSource {
   h: number;
   open_h: number;
 }
+export interface ImpactRequirement extends ImpactSource {
+  id: number;
+  number: string;
+  code: string;
+  title: string;
+  status: ReqStatus;
+  status_label: string;
+  priority_label: string;
+  target_text: string;
+  verify: ReqVerify;
+  verify_label: string;
+  via: string;
+}
 export interface ImpactWarning extends ImpactSource {
   kind: string;
   label: string;
@@ -1998,6 +2023,8 @@ export interface ImpactResult {
   stacks?: ImpactStack[];
   /** P40；較早凍結的清單沒有這一類 */
   fmeas?: ImpactFmea[];
+  /** P42；較早凍結的清單沒有這一類 */
+  requirements?: ImpactRequirement[];
   warnings: ImpactWarning[];
   summary: {
     documents: number;
@@ -2010,9 +2037,20 @@ export interface ImpactResult {
     warnings: number;
     stacks?: number;
     fmeas?: number;
+    requirements?: number;
   };
 }
-export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "stacks" | "fmeas" | "warnings";
+export type ImpactCategory =
+  | "suggestions"
+  | "parents"
+  | "transmittals"
+  | "deliverables"
+  | "items"
+  | "parts"
+  | "stacks"
+  | "fmeas"
+  | "requirements"
+  | "warnings";
 export type ImpactDiff = Record<ImpactCategory, { added: string[]; removed: { key: string }[] }> & { changed: boolean };
 export interface ECRImpact {
   snapshot: ImpactResult | null;
@@ -3624,4 +3662,200 @@ export interface ReusePrecheck {
   enabled: boolean;
   blocked: boolean;
   items: { document_id: number; full_number: string; title: string; lines: { number: string; name: string; note: string; alt_number: string }[] }[];
+}
+
+// 設計規格書與需求追溯（P42）
+export type ReqStatus = "draft" | "active" | "cancelled";
+export type ReqPriority = "must" | "should" | "nice";
+export type ReqCriterion = ">=" | "<=" | "range" | "=" | "text";
+export type ReqVerify = "verified" | "verifying" | "unverified" | "failed";
+export type ReqTargetType = "document" | "calc" | "stack" | "fmea" | "inspection";
+export type ReqLinkStatus = "ok" | "ng" | "pending" | "realized" | "designing" | "missing";
+export const REQ_STATUS: Record<ReqStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  active: { label: "已核定", color: "blue" },
+  cancelled: { label: "取消", color: "default" },
+};
+export const REQ_PRIORITY: Record<ReqPriority, { label: string; color: string }> = {
+  must: { label: "必須", color: "volcano" },
+  should: { label: "應該", color: "gold" },
+  nice: { label: "希望", color: "default" },
+};
+export const REQ_CRITERION: Record<ReqCriterion, string> = { ">=": "≥ 以上", "<=": "≤ 以下", range: "範圍", "=": "= 等於", text: "文字敘述" };
+/** 驗證狀態：顏色之外一律附文字與圖示 */
+export const REQ_VERIFY: Record<ReqVerify, { label: string; color: string; fill: string }> = {
+  verified: { label: "已驗證", color: "green", fill: "#389e0d" },
+  verifying: { label: "驗證中", color: "blue", fill: "#1677ff" },
+  unverified: { label: "未驗證", color: "default", fill: "#bfbfbf" },
+  failed: { label: "不符合", color: "red", fill: "#cf1322" },
+};
+export const REQ_LINK_STATUS: Record<ReqLinkStatus, { label: string; color: string }> = {
+  ok: { label: "已驗證", color: "green" },
+  ng: { label: "不符合", color: "red" },
+  pending: { label: "驗證中", color: "blue" },
+  realized: { label: "已實現", color: "green" },
+  designing: { label: "設計中", color: "default" },
+  missing: { label: "目標已刪除", color: "default" },
+};
+export const REQ_TARGET: Record<ReqTargetType, string> = {
+  document: "實現文件",
+  calc: "計算書",
+  stack: "公差分析",
+  fmea: "DFMEA",
+  inspection: "檢驗",
+};
+export interface ReqUser {
+  id: number;
+  display_name: string;
+}
+export interface RequirementLink {
+  id: number;
+  target_type: ReqTargetType;
+  type_label: string;
+  kind: "realize" | "verify";
+  target_id: number;
+  result_name: string;
+  note: string;
+  label: string;
+  title: string;
+  link: string;
+  missing: boolean;
+  status: ReqLinkStatus;
+  status_label: string;
+  summary: string;
+  stale: boolean;
+  confirmed_revision: number;
+  confirmed_by: ReqUser | null;
+  confirmed_at: string | null;
+}
+export interface RequirementHistory {
+  revision: number;
+  at: string;
+  by: string;
+  note: string;
+  changes: { field: string; label: string; before: string | null; after: string | null }[];
+}
+export interface Requirement {
+  id: number;
+  number: string;
+  code: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: ReqPriority;
+  priority_label: string;
+  criterion: ReqCriterion;
+  target: number | null;
+  lower: number | null;
+  upper: number | null;
+  unit: string;
+  target_text: string;
+  source: string;
+  source_document: { id: number; full_number: string; title: string } | null;
+  project: { id: number; code: string; name: string };
+  owner: ReqUser | null;
+  status: ReqStatus;
+  status_label: string;
+  revision: number;
+  cancel_reason: string;
+  approved_by: ReqUser | null;
+  approved_at: string | null;
+  created_by: ReqUser;
+  created_at: string;
+  updated_at: string | null;
+  verify: ReqVerify;
+  verify_label: string;
+  verify_links: number;
+  ok: number;
+  ng: number;
+  pending: number;
+  stale: number;
+  realize_links: number;
+  realized: number;
+  links?: RequirementLink[];
+  history?: RequirementHistory[];
+  can_edit?: boolean;
+  can_approve?: boolean;
+  can_cancel?: boolean;
+  can_reopen?: boolean;
+  can_delete?: boolean;
+  via?: string[];
+}
+export interface ReqMatrixCell {
+  id: number;
+  label: string;
+  title: string;
+  link: string;
+  status: ReqLinkStatus;
+  status_label: string;
+  summary: string;
+  stale: boolean;
+  result_name: string;
+  missing: boolean;
+}
+export interface ReqMatrixRow {
+  id: number;
+  number: string;
+  code: string;
+  title: string;
+  category: string;
+  priority: ReqPriority;
+  priority_label: string;
+  status: ReqStatus;
+  target_text: string;
+  revision: number;
+  cells: Record<ReqTargetType, ReqMatrixCell[]>;
+  verify: ReqVerify;
+  verify_label: string;
+  stale: number;
+  realize_links: number;
+}
+export interface ReqMatrix {
+  columns: { key: ReqTargetType; label: string }[];
+  rows: ReqMatrixRow[];
+}
+export interface ReqStatBucket {
+  total: number;
+  verified: number;
+  verifying: number;
+  unverified: number;
+  failed: number;
+  stale: number;
+  no_realization: number;
+  rate: number;
+}
+export interface ReqStats {
+  total: ReqStatBucket;
+  projects: (ReqStatBucket & { project: { id: number; code: string; name: string } })[];
+  categories: (ReqStatBucket & { category: string })[];
+  priorities: (ReqStatBucket & { priority: ReqPriority; label: string })[];
+  must_open: { id: number; number: string; code: string; title: string; verify: ReqVerify; verify_label: string; project_code: string }[];
+  must_open_count: number;
+}
+export interface ReqSettings {
+  categories: string[];
+  require_owner: boolean;
+}
+export interface ReqTarget {
+  id: number;
+  label: string;
+  title: string;
+  status_label: string;
+  results?: { name: string; value: number | null; unit: string; ok: boolean | null }[];
+}
+export type ReqImportAction = "create" | "update" | "unchanged" | "locked" | "error";
+export interface ReqImportRow {
+  row: number;
+  code: string;
+  title: string;
+  action: ReqImportAction;
+  errors: string[];
+  changes: string[];
+  number?: string;
+  target_text?: string;
+}
+export interface ReqImport {
+  rows: ReqImportRow[];
+  counts: Record<ReqImportAction, number>;
+  committed?: { created: number; updated: number };
 }
