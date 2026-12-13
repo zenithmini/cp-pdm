@@ -33,6 +33,7 @@ import DocCalcs from "@/components/DocCalcs";
 import DocDesignReviews from "@/components/DocDesignReviews";
 import DocInspections from "@/components/DocInspections";
 import DocToleranceStacks from "@/components/DocToleranceStacks";
+import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -111,6 +112,13 @@ export default function DocumentPage() {
       .catch(() => setTsStale(0));
   }, [id]);
   useEffect(loadTsStale, [loadTsStale]);
+  const [sc, setSc] = useState<{ enabled: boolean; applicable: boolean; state: string } | null>(null);
+  const loadSc = useCallback(() => {
+    api<{ enabled: boolean; applicable: boolean; state: string }>(`/api/documents/${id}/self-check`)
+      .then(setSc)
+      .catch(() => setSc(null));
+  }, [id]);
+  useEffect(loadSc, [loadSc]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -129,7 +137,8 @@ export default function DocumentPage() {
     setHistory(h);
     loadCalcPending();
     loadDrOpen();
-  }, [id, loadCalcPending, loadDrOpen]);
+    loadSc();
+  }, [id, loadCalcPending, loadDrOpen, loadSc]);
 
   useEffect(() => {
     load().catch((e) => message.error(e.message));
@@ -425,6 +434,19 @@ export default function DocumentPage() {
               ),
               children: tab === "dr" ? <DocDesignReviews docId={doc.id} canEditUser={canEdit(user)} onChanged={loadDrOpen} /> : null,
             },
+            ...(sc?.enabled && sc.applicable
+              ? [
+                  {
+                    key: "selfcheck",
+                    label: (
+                      <span>
+                        自檢 <ScStateTag state={sc.state} testid="doc-sc-tag" />
+                      </span>
+                    ),
+                    children: tab === "selfcheck" ? <DocSelfCheck key={doc.latest_version?.id} docId={doc.id} onChanged={loadSc} /> : null,
+                  },
+                ]
+              : []),
             ...(doc.doc_type === "model_3d" || doc.doc_type === "drawing_2d"
               ? [
                   {

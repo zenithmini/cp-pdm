@@ -3,7 +3,13 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { App, Button, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { api, DOC_TYPES, type Category, type Checklist, type Project } from "@/lib/api";
+import { api, CHECKLIST_CONDITIONS, DOC_TYPES, type Category, type Checklist, type ChecklistCondition, type Project } from "@/lib/api";
+
+interface ItemValue {
+  text: string;
+  hint?: string;
+  condition?: ChecklistCondition;
+}
 
 interface Values {
   name: string;
@@ -12,7 +18,7 @@ interface Values {
   category_id?: number | null;
   project_id?: number | null;
   is_active: boolean;
-  items: string[];
+  items: ItemValue[];
 }
 
 function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item: Checklist | null; onClose: () => void; onSaved: () => void }) {
@@ -29,8 +35,8 @@ function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item:
     form.resetFields();
     form.setFieldsValue(
       item
-        ? { ...item, category_id: item.category?.id ?? null, project_id: item.project?.id ?? null, items: item.items.map((i) => i.text) }
-        : { doc_types: [], is_active: true, items: ["", ""] },
+        ? { ...item, category_id: item.category?.id ?? null, project_id: item.project?.id ?? null, items: item.items.map((i) => ({ text: i.text, hint: i.hint, condition: i.condition })) }
+        : { doc_types: [], is_active: true, items: [{ text: "" }, { text: "" }] },
     );
   }, [open, item, form]);
 
@@ -38,7 +44,7 @@ function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item:
     const v = await form.validateFields();
     setSaving(true);
     try {
-      const json = { ...v, category_id: v.category_id ?? null, project_id: v.project_id ?? null, items: v.items.filter((t) => t && t.trim()) };
+      const json = { ...v, category_id: v.category_id ?? null, project_id: v.project_id ?? null, items: v.items.filter((t) => t?.text && t.text.trim()).map((t) => ({ text: t.text, hint: t.hint ?? "", condition: t.condition ?? "" })) };
       await api(item ? `/api/checklists/${item.id}` : "/api/checklists", { method: item ? "PUT" : "POST", json });
       message.success("已儲存檢查表");
       onSaved();
@@ -50,7 +56,7 @@ function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item:
   };
 
   return (
-    <Modal title={item ? "編輯送審檢查表" : "新增送審檢查表"} open={open} onCancel={onClose} onOk={save} okText="儲存" confirmLoading={saving} width={680} destroyOnClose>
+    <Modal title={item ? "編輯送審檢查表" : "新增送審檢查表"} open={open} onCancel={onClose} onOk={save} okText="儲存" confirmLoading={saving} width={860} destroyOnClose>
       <Form form={form} layout="vertical" data-testid="checklist-form">
         <Form.Item name="name" label="名稱" rules={[{ required: true, whitespace: true, message: "請填寫名稱" }]}>
           <Input maxLength={100} />
@@ -81,15 +87,32 @@ function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item:
                   <Typography.Text type="secondary" style={{ display: "inline-block", width: 20, lineHeight: "32px" }}>
                     {i + 1}.
                   </Typography.Text>
-                  <Form.Item name={f.name} style={{ marginBottom: 0, width: 470 }}>
-                    <Input placeholder="例如：圖框欄位與標題欄一致" data-testid={`checklist-item-${i}`} />
-                  </Form.Item>
+                  <div style={{ width: 600 }}>
+                    <Space.Compact block>
+                      <Form.Item name={[f.name, "text"]} style={{ marginBottom: 0, flex: 1 }}>
+                        <Input placeholder="例如：圖框欄位與標題欄一致" data-testid={`checklist-item-${i}`} />
+                      </Form.Item>
+                      <Form.Item name={[f.name, "condition"]} style={{ marginBottom: 0, width: 150 }}>
+                        <Select
+                          placeholder="一律出現"
+                          allowClear
+                          data-testid={`checklist-cond-${i}`}
+                          options={Object.entries(CHECKLIST_CONDITIONS)
+                            .filter(([k]) => k)
+                            .map(([value, label]) => ({ value, label }))}
+                        />
+                      </Form.Item>
+                    </Space.Compact>
+                    <Form.Item name={[f.name, "hint"]} style={{ marginBottom: 0, marginTop: 4 }}>
+                      <Input size="small" placeholder="說明或判斷依據（選填），例如：依 CNS 標示表面粗糙度" data-testid={`checklist-hint-${i}`} />
+                    </Form.Item>
+                  </div>
                   <Button icon={<ArrowUpOutlined />} disabled={i === 0} onClick={() => move(i, i - 1)} aria-label="上移" />
                   <Button icon={<ArrowDownOutlined />} disabled={i === fields.length - 1} onClick={() => move(i, i + 1)} aria-label="下移" />
                   <Button icon={<DeleteOutlined />} danger disabled={fields.length <= 1} onClick={() => remove(f.name)} aria-label="刪除" />
                 </Space>
               ))}
-              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add("")} block data-testid="checklist-add-item">
+              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({ text: "" })} block data-testid="checklist-add-item">
                 新增項目
               </Button>
             </div>
@@ -146,7 +169,10 @@ export default function ChecklistPanel({ editable }: { editable: boolean }) {
           expandedRowRender: (c) => (
             <ol style={{ margin: 0, paddingLeft: 20 }}>
               {c.items.map((i) => (
-                <li key={i.id}>{i.text}</li>
+                <li key={i.id}>
+                  {i.text} {i.condition && <Tag color="blue">{i.condition_label}才出現</Tag>}
+                  {i.hint && <Typography.Text type="secondary"> — {i.hint}</Typography.Text>}
+                </li>
               ))}
             </ol>
           ),

@@ -409,6 +409,12 @@ export const ACTIONS: Record<string, string> = {
   ts_confirm: "確認公差分析",
   ts_reopen: "重新開啟公差分析",
   ts_copy: "複製公差分析",
+  sc_start: "開始自檢",
+  sc_save: "儲存自檢",
+  sc_sync: "更新自檢項目",
+  sc_complete: "完成自檢",
+  sc_reopen: "重新開啟自檢",
+  sc_review: "審核自檢項目",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -2473,14 +2479,24 @@ export interface Checklist {
   project: { id: number; code: string; name: string } | null;
   scope: string;
   is_active: boolean;
-  items: { id: number; text: string }[];
+  items: { id: number; text: string; hint: string; condition: ChecklistCondition; condition_label: string }[];
   created_by: string;
   updated_at: string;
 }
+export type ChecklistCondition = "" | "heat_treatment" | "surface_treatment" | "material" | "assembly" | "titleblock_issue";
+export const CHECKLIST_CONDITIONS: Record<ChecklistCondition, string> = {
+  "": "一律",
+  heat_treatment: "料號有熱處理",
+  surface_treatment: "料號有表面處理",
+  material: "料號有材質",
+  assembly: "文件有 BOM",
+  titleblock_issue: "圖框檢查有問題",
+};
 export interface LessonSettings {
   enabled: boolean;
   enforce: boolean;
   lesson_min_severity: LessonSeverity;
+  self_check: boolean;
 }
 export interface SubmitChecklist extends LessonSettings {
   checklists: { id: number; name: string; description: string; documents: string[]; items: { key: string; text: string; required: boolean }[] }[];
@@ -2497,6 +2513,105 @@ export interface SubmitChecklist extends LessonSettings {
     linked: boolean;
   }[];
   required: number;
+}
+// 圖面發行前逐份自檢（P39）
+export type ScResult = "" | "ok" | "na" | "fix";
+export type ScState = "" | "todo" | "draft" | "done" | "rejected";
+export const SC_RESULT: Record<Exclude<ScResult, "">, string> = { ok: "符合", na: "不適用", fix: "待修正" };
+export const SC_STATE: Record<Exclude<ScState, "">, { label: string; color: string }> = {
+  todo: { label: "未開始", color: "default" },
+  draft: { label: "填寫中", color: "processing" },
+  done: { label: "已完成", color: "success" },
+  rejected: { label: "有打回", color: "error" },
+};
+export interface ScCounts {
+  total: number;
+  ok: number;
+  na: number;
+  fix: number;
+  blank: number;
+  rejected: number;
+  rejected_open: number;
+}
+export interface ScItem {
+  id: number;
+  key: string;
+  group: string;
+  text: string;
+  hint: string;
+  data: string;
+  result: ScResult;
+  note: string;
+  review_status: "" | "accepted" | "rejected";
+  review_note: string;
+  reviewed_by: { id: number; display_name: string } | null;
+  reviewed_at: string | null;
+  rejected_count: number;
+}
+export interface SelfCheck {
+  id: number | null;
+  document: { id: number; doc_number: string; full_number: string; title: string; doc_type: string; state: string };
+  project: { id: number; code: string; name: string } | null;
+  version: { id: number; label: string; revision: string } | null;
+  latest_version?: { id: number; label: string } | null;
+  status: "" | "draft" | "done";
+  stale?: boolean;
+  changed?: boolean;
+  needs_sync: boolean;
+  state: ScState;
+  state_label: string;
+  counts: ScCounts;
+  completed_by: { id: number; display_name: string } | null;
+  completed_at: string | null;
+  review: { id: number; number: string; status: string } | null;
+  updated_at: string | null;
+  items?: ScItem[];
+  can_edit?: boolean;
+  can_reopen?: boolean;
+  can_sync?: boolean;
+}
+export interface DocSelfCheckInfo {
+  enabled: boolean;
+  applicable: boolean;
+  state: ScState;
+  state_label: string;
+  preview: { key: string; group: string; text: string; hint: string; data: string }[];
+  self_check: SelfCheck | null;
+  can_start: boolean;
+}
+export interface ScPrecheck {
+  enabled: boolean;
+  enforce: boolean;
+  missing: number;
+  items: {
+    document_id: number;
+    full_number: string;
+    title: string;
+    state: ScState;
+    state_label: string;
+    complete: boolean;
+    needs_sync: boolean;
+    self_check_id: number | null;
+    counts: ScCounts | null;
+  }[];
+}
+export interface ScReviewCard {
+  enabled: boolean;
+  can_review: boolean;
+  items: (ScPrecheck["items"][number] & { self_check: SelfCheck | null })[];
+}
+export interface ScStat {
+  checklist_item_id: number | null;
+  group: string;
+  text: string;
+  used: number;
+  ok: number;
+  na: number;
+  fix: number;
+  rejected: number;
+  rejected_sheets: number;
+  reject_rate: number;
+  na_rate: number;
 }
 export interface ReviewChecklist {
   confirmed_at: string;

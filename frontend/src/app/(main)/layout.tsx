@@ -8,6 +8,7 @@ import {
   ExperimentOutlined,
   BarcodeOutlined,
   AuditOutlined,
+  CarryOutOutlined,
   BarChartOutlined,
   BookOutlined,
   BulbOutlined,
@@ -141,6 +142,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "design-reviews",
     "inspections",
     "tolerance-stacks",
+    "self-checks",
     "delegations",
     "groups",
     "workflows",
@@ -243,6 +245,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "reviews",
           icon: <CheckSquareOutlined />,
           label: <Link href="/reviews">審核單</Link>,
+        },
+        {
+          key: "self-checks",
+          icon: <CarryOutOutlined />,
+          label: <Link href="/self-checks">自檢</Link>,
         },
         {
           key: "changes",
