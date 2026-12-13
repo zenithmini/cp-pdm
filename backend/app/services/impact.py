@@ -40,7 +40,7 @@ from app.models import (
 from app.services import audit, bom, transmittals, versioning
 from app.services.versioning import VersioningError
 
-CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "stacks", "warnings")
+CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "stacks", "fmeas", "warnings")
 OPEN_ECR = (ECRStatus.draft, ECRStatus.in_review, ECRStatus.approved, ECRStatus.returned)
 STATE_LABEL = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "已作廢"}
 ITEM_STATUS_LABEL = {"draft": "草稿", "active": "使用中", "inactive": "停用"}
@@ -120,7 +120,7 @@ def analyze(
     """分析一組文件的變更影響。executed=True 表示 ECN 已執行（文件本來就在修改中），不再列狀態、簽出與審核警示。"""
     source_ids = {d.id for d in docs}
     suggestions: "OrderedDict[int, dict]" = OrderedDict()
-    parents, trans, delivs, items, parts, stacks, warnings = [], [], [], [], [], [], []
+    parents, trans, delivs, items, parts, stacks, fmeas, warnings = [], [], [], [], [], [], [], []
 
     def src(d: Document) -> dict:
         return {"source_id": d.id, "source_number": d.full_number}
@@ -226,6 +226,14 @@ def analyze(
                            "status_label": tolerance_stacks.STATUS.get(st["status"], st["status"]),
                            "result_label": tolerance_stacks.RESULTS.get(st["result"], "")})
 
+        # DFMEA（P40）
+        from app.services import fmea
+
+        for fm in fmea.for_impact(db, d):
+            fmeas.append({**src(d), "key": f"fm{d.id}-{fm['id']}", **fm,
+                          "role_label": "分析對象" if fm["role"] == "target" else "對策關聯文件",
+                          "status_label": fmea.STATUS.get(fm["status"], fm["status"]) + ("（需重新檢討）" if fm["needs_review"] else "")})
+
         # 進行中的工作
         def warn(kind: str, text: str, link: str = "") -> None:
             warnings.append({**src(d), "key": f"w{d.id}-{kind}-{text}", "kind": kind, "label": WARNING_LABEL[kind], "text": text, "link": link})
@@ -267,6 +275,7 @@ def analyze(
         "items": items,
         "parts": parts,
         "stacks": stacks,
+        "fmeas": fmeas,
         "warnings": warnings,
         "summary": {
             "documents": len(docs),
@@ -278,6 +287,7 @@ def analyze(
             "projects": len(projects),
             "warnings": len(warnings),
             "stacks": len({x["id"] for x in stacks}),
+            "fmeas": len({x["id"] for x in fmeas}),
         },
     }
 
@@ -464,6 +474,9 @@ def export_excel(result: dict, title: str) -> bytes:
         ("公差分析", ["變更文件", "分析", "標題", "關係", "狀態", "判定"],
          lambda r: [r["source_number"], r["number"], r["title"], r["role_label"], r["status_label"], r["result_label"]],
          "stacks"),
+        ("DFMEA", ["變更文件", "分析", "標題", "關係", "狀態", "AP 高", "未結案 H"],
+         lambda r: [r["source_number"], r["number"], r["title"], r["role_label"], r["status_label"], r["h"], r["open_h"]],
+         "fmeas"),
         ("進行中的工作", ["變更文件", "種類", "說明"],
          lambda r: [r["source_number"], r["label"], r["text"]],
          "warnings"),
