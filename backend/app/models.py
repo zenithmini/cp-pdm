@@ -2086,3 +2086,76 @@ class ReusePair(Base):
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     decided_by: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P42 設計規格書與需求追溯
+
+
+class Requirement(Base):
+    """專案的一條設計需求（客戶規格書或內部設計規格的一個條目）。
+    criterion：>=、<=、range、=、text；revision 從 1 開始，已核定後改關鍵欄位就加 1，history 留修訂紀錄。"""
+
+    __tablename__ = "requirements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64), default="", index=True)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(32), default="其他", index=True)
+    # must 必須 / should 應該 / nice 希望
+    priority: Mapped[str] = mapped_column(String(16), default="must", index=True)
+    criterion: Mapped[str] = mapped_column(String(8), default="text")
+    target: Mapped[float | None] = mapped_column(Float)
+    lower: Mapped[float | None] = mapped_column(Float)
+    upper: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    source: Mapped[str] = mapped_column(String(255), default="")
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    # draft 草稿 / active 已核定 / cancelled 取消
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship()
+    source_document: Mapped[Document | None] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    links: Mapped[list["RequirementLink"]] = relationship(
+        back_populates="requirement", order_by="RequirementLink.id", cascade="all, delete-orphan"
+    )
+
+
+class RequirementLink(Base):
+    """需求 ↔ 實現文件（document）或驗證紀錄（calc 計算書文件、stack 公差分析、fmea、inspection 檢驗單）。
+    target_id 不設外鍵：目標刪除後關聯保留，顯示「目標已刪除」。confirmed_revision 小於需求版次就是需重新確認。"""
+
+    __tablename__ = "requirement_links"
+    __table_args__ = (
+        UniqueConstraint("requirement_id", "target_type", "target_id", "result_name", name="uq_requirement_links"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    requirement_id: Mapped[int] = mapped_column(ForeignKey("requirements.id", ondelete="CASCADE"), index=True)
+    target_type: Mapped[str] = mapped_column(String(16), index=True)
+    target_id: Mapped[int] = mapped_column(Integer, index=True)
+    result_name: Mapped[str] = mapped_column(String(100), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    confirmed_revision: Mapped[int] = mapped_column(Integer, default=1)
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    requirement: Mapped[Requirement] = relationship(back_populates="links")
+    confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])

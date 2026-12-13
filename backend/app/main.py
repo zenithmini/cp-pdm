@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import ai, approval_stamp, qr, field_reports, periodic_review, portal, submittals, paper_copies, lessons, materials, calcs, design_reviews, inspections, tolerance_stacks, self_checks, fmea, reuse, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, impact, titleblock, items, markups, notifications, numbering, parts, projects, reports, reviews, schedule, system, transmittals, users, vendors, visual_compare, watermark, workflows
+from app.api import ai, approval_stamp, qr, field_reports, periodic_review, portal, submittals, paper_copies, lessons, materials, calcs, design_reviews, inspections, tolerance_stacks, self_checks, fmea, reuse, requirements, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, impact, titleblock, items, markups, notifications, numbering, parts, projects, reports, reviews, schedule, system, transmittals, users, vendors, visual_compare, watermark, workflows
 from app.config import get_settings, production_problems
 from app.db import SessionLocal
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
@@ -134,4 +134,5 @@ app.include_router(tolerance_stacks.router)
 app.include_router(self_checks.router)
 app.include_router(fmea.router)
 app.include_router(reuse.router)
+app.include_router(requirements.router)
 app.include_router(periodic_review.router)

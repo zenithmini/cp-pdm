@@ -40,7 +40,7 @@ from app.models import (
 from app.services import audit, bom, transmittals, versioning
 from app.services.versioning import VersioningError
 
-CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "stacks", "fmeas", "warnings")
+CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "stacks", "fmeas", "requirements", "warnings")
 OPEN_ECR = (ECRStatus.draft, ECRStatus.in_review, ECRStatus.approved, ECRStatus.returned)
 STATE_LABEL = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "已作廢"}
 ITEM_STATUS_LABEL = {"draft": "草稿", "active": "使用中", "inactive": "停用"}
@@ -120,7 +120,7 @@ def analyze(
     """分析一組文件的變更影響。executed=True 表示 ECN 已執行（文件本來就在修改中），不再列狀態、簽出與審核警示。"""
     source_ids = {d.id for d in docs}
     suggestions: "OrderedDict[int, dict]" = OrderedDict()
-    parents, trans, delivs, items, parts, stacks, fmeas, warnings = [], [], [], [], [], [], [], []
+    parents, trans, delivs, items, parts, stacks, fmeas, reqs, warnings = [], [], [], [], [], [], [], [], []
 
     def src(d: Document) -> dict:
         return {"source_id": d.id, "source_number": d.full_number}
@@ -234,6 +234,12 @@ def analyze(
                           "role_label": "分析對象" if fm["role"] == "target" else "對策關聯文件",
                           "status_label": fmea.STATUS.get(fm["status"], fm["status"]) + ("（需重新檢討）" if fm["needs_review"] else "")})
 
+        # 需求追溯（P42）
+        from app.services import requirements
+
+        for rq in requirements.for_impact(db, d):
+            reqs.append({**src(d), "key": f"rq{d.id}-{rq['id']}", **rq})
+
         # 進行中的工作
         def warn(kind: str, text: str, link: str = "") -> None:
             warnings.append({**src(d), "key": f"w{d.id}-{kind}-{text}", "kind": kind, "label": WARNING_LABEL[kind], "text": text, "link": link})
@@ -276,6 +282,7 @@ def analyze(
         "parts": parts,
         "stacks": stacks,
         "fmeas": fmeas,
+        "requirements": reqs,
         "warnings": warnings,
         "summary": {
             "documents": len(docs),
@@ -288,6 +295,7 @@ def analyze(
             "warnings": len(warnings),
             "stacks": len({x["id"] for x in stacks}),
             "fmeas": len({x["id"] for x in fmeas}),
+            "requirements": len({x["id"] for x in reqs}),
         },
     }
 
@@ -477,6 +485,9 @@ def export_excel(result: dict, title: str) -> bytes:
         ("DFMEA", ["變更文件", "分析", "標題", "關係", "狀態", "AP 高", "未結案 H"],
          lambda r: [r["source_number"], r["number"], r["title"], r["role_label"], r["status_label"], r["h"], r["open_h"]],
          "fmeas"),
+        ("需求", ["變更文件", "需求", "條號", "標題", "目標", "優先度", "驗證狀態", "關聯方式"],
+         lambda r: [r["source_number"], r["number"], r["code"], r["title"], r["target_text"], r["priority_label"], r["verify_label"], r["via"]],
+         "requirements"),
         ("進行中的工作", ["變更文件", "種類", "說明"],
          lambda r: [r["source_number"], r["label"], r["text"]],
          "warnings"),
