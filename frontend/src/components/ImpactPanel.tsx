@@ -19,9 +19,9 @@ type Marked<T> = T & { _diff?: "added" | "removed" };
 
 function mark<T extends { key: string }>(rows: T[], cat: ImpactCategory, diff: ImpactDiff | null | undefined): Marked<T>[] {
   if (!diff) return rows;
-  const added = new Set(diff[cat].added);
+  const added = new Set(diff[cat]?.added ?? []);
   const out: Marked<T>[] = rows.map((r) => (added.has(r.key) ? { ...r, _diff: "added" } : r));
-  for (const r of diff[cat].removed as unknown as T[]) out.push({ ...r, _diff: "removed" });
+  for (const r of (diff[cat]?.removed ?? []) as unknown as T[]) out.push({ ...r, _diff: "removed" });
   return out;
 }
 
@@ -76,6 +76,7 @@ export default function ImpactPanel({ live, frozen, frozenAt, diff, onAddDocs, e
   const trans = useMemo(() => mark(r.transmittals, "transmittals", d), [r, d]);
   const delivs = useMemo(() => mark(r.deliverables, "deliverables", d), [r, d]);
   const warnings = useMemo(() => mark(r.warnings, "warnings", d), [r, d]);
+  const stacks = useMemo(() => mark(r.stacks ?? [], "stacks", d), [r, d]);
   const others = useMemo(
     () => [
       ...mark(r.items, "items", d).map((x) => ({ ...x, kind: "料號", code: x.number, label: x.status_label, href: `/items?q=${x.number}` })),
@@ -279,6 +280,28 @@ export default function ImpactPanel({ live, frozen, frozenAt, diff, onAddDocs, e
                   { title: "階段", dataIndex: "milestone", width: 120 },
                   { title: "交付項目", dataIndex: "title" },
                   { title: "到期日", width: 110, render: (_, x) => (x.waived ? "不需交付" : x.due_date || "—") },
+                ]}
+              />
+            ),
+          },
+          {
+            key: "stacks",
+            label: <span>公差分析{count(new Set(stacks.map((x) => x.id)).size, d?.stacks?.added)}</span>,
+            children: (
+              <Table
+                rowKey="key"
+                size="small"
+                pagination={false}
+                dataSource={stacks}
+                locale={{ emptyText: "沒有公差分析用到這些文件" }}
+                columns={[
+                  ...diffColumn<(typeof stacks)[number]>(showDiff),
+                  srcCol,
+                  { title: "分析", width: 110, render: (_, x) => <Link href={`/tolerance-stacks/${x.id}`}>{x.number}</Link> },
+                  { title: "標題", dataIndex: "title" },
+                  { title: "關係", dataIndex: "role_label", width: 110 },
+                  { title: "狀態", dataIndex: "status_label", width: 90 },
+                  { title: "判定", dataIndex: "result_label", width: 90, render: (v: string) => v || "—" },
                 ]}
               />
             ),
