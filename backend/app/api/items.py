@@ -61,7 +61,7 @@ def _row_out(r: ErpOutbox) -> dict:
         "entity_id": r.entity_id,
         "number": r.number,
         "event": r.event,
-        "name": (r.payload or {}).get("name", ""),
+        "name": (r.payload or {}).get("name") or (r.payload or {}).get("title", ""),
         "push_status": r.push_status,
         "attempts": r.attempts,
         "last_error": r.last_error,

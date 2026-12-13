@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import HoursSummary from "@/components/HoursSummary";
+import EcnEffectivityPanel from "@/components/EcnEffectivityPanel";
 import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN, type ImpactResult } from "@/lib/api";
 import ImpactPanel from "@/components/ImpactPanel";
 import ReissueCard from "@/components/ReissueCard";
@@ -144,6 +145,7 @@ export default function ECNPage() {
           ]}
         />
       </Card>
+      <EcnEffectivityPanel key={n.executed_at ?? "draft"} ecnId={n.id} />
       <EcnBomDiff ecnId={n.id} refreshKey={`${n.status}-${n.executed_at ?? ""}-${done}`} />
       {(n.executed_at || n.status === "closed") && (
         <ReissueCard ecnId={n.id} canCreate={canEdit(user)} refreshKey={`${n.status}-${done}`} />

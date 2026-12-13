@@ -775,10 +775,18 @@ class ECNBrief(BaseModel):
     created_by: UserBrief
     created_at: datetime
     closed_at: datetime | None
+    # P44：生效與處置
+    effectivity_text: str = ""
+    effective: bool = False
+    disposition_total: int = 0
+    disposition_open: int = 0
 
     @classmethod
     def build(cls, n) -> "ECNBrief":
+        from app.services.ecn_effectivity import brief
+
         return cls(
+            **brief(n),
             id=n.id,
             number=n.number,
             title=n.title,

@@ -118,6 +118,9 @@ def execute_ecn(db: Session, ecn: ChangeNotice, user: User) -> ChangeNotice:
         raise VersioningError(409, "ECN 已經執行過")
     if ecn.status != ECNStatus.open:
         raise VersioningError(409, "ECN 已結案")
+    from app.services import ecn_effectivity
+
+    ecn_effectivity.check_before_execute(db, ecn)
     not_released = [i.document.full_number for i in ecn.items if i.document.state != DocState.released]
     if not_released:
         raise VersioningError(409, f"以下文件不是「已發行」狀態，不能開新版次：{'、'.join(not_released)}")
@@ -127,6 +130,7 @@ def execute_ecn(db: Session, ecn: ChangeNotice, user: User) -> ChangeNotice:
         item.to_version = versioning.revise(db, doc, user, ecn=ecn)
     ecn.executed_at = utcnow()
     db.flush()
+    ecn_effectivity.queue_erp(db, ecn, ecn_effectivity.EVENT_EFFECTIVITY)
     audit.log(db, user, "execute", "ecn", ecn.id, number=ecn.number, documents=[i.document.full_number for i in ecn.items])
     recipients = [i.document.created_by for i in ecn.items]
     if ecn.ecr:
