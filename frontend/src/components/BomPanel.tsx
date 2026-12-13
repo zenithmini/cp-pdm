@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import BomEditor, { nodeToRow, rowToLine } from "@/components/BomEditor";
 import BomImportModal from "@/components/BomImportModal";
+import BomCompare from "@/components/BomCompare";
 import BomRollup from "@/components/BomRollup";
 import ItemPicker from "@/components/ItemPicker";
 import { canEdit as canEditUser, useCurrentUser } from "@/lib/session";
@@ -35,11 +36,17 @@ export default function BomPanel({
   editable,
   ownFileIsStep,
   versionId,
+  initialView,
+  compareLeft,
+  compareRight,
 }: {
   docId: number;
   editable: boolean;
   ownFileIsStep: boolean;
   versionId?: number;
+  initialView?: string | null;
+  compareLeft?: number;
+  compareRight?: number;
 }) {
   const { message } = App.useApp();
   const user = useCurrentUser();
@@ -49,7 +56,9 @@ export default function BomPanel({
   const [mapping, setMapping] = useState<BomNode | null>(null);
   const [mapItem, setMapItem] = useState<BomSearchItem | null>(null);
   const [expanded, setExpanded] = useState<React.Key[]>([]);
-  const [view, setView] = useState<"structure" | "rollup">("structure");
+  const [view, setView] = useState<"structure" | "rollup" | "compare">(
+    initialView === "compare" || initialView === "rollup" ? initialView : "structure",
+  );
 
   const load = useCallback(async () => {
     const sp = new URLSearchParams({ levels: "0" });
@@ -169,19 +178,22 @@ export default function BomPanel({
         />
       )}
 
-      {rows.length > 0 && (
+      {(rows.length > 0 || view === "compare") && (
         <Segmented
           value={view}
-          onChange={(v) => setView(v as "structure" | "rollup")}
+          onChange={(v) => setView(v as "structure" | "rollup" | "compare")}
           options={[
             { value: "structure", label: "BOM 結構" },
             { value: "rollup", label: "重量與成本" },
+            { value: "compare", label: "版次比較" },
           ]}
           data-testid="bom-view"
         />
       )}
 
-      {view === "rollup" && rows.length > 0 ? (
+      {view === "compare" ? (
+        <BomCompare docId={docId} currentVersionId={tree.version_id} initialLeft={compareLeft} initialRight={compareRight} />
+      ) : view === "rollup" && rows.length > 0 ? (
         <BomRollup docId={docId} versionId={tree.version_id} />
       ) : rows.length === 0 ? (
         <Empty

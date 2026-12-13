@@ -401,6 +401,9 @@ export default function DocumentPage() {
                         docId={doc.id}
                         editable={editable && !lockedByOther}
                         ownFileIsStep={/\.(step|stp)$/i.test(latest.filename)}
+                        initialView={search.get("view")}
+                        compareLeft={search.get("left") ? Number(search.get("left")) : undefined}
+                        compareRight={search.get("right") ? Number(search.get("right")) : undefined}
                       />
                     ),
                   },

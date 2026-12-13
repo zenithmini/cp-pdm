@@ -305,8 +305,21 @@ def copy_bom(src: DocumentVersion | None, dst: DocumentVersion) -> None:
 # ---------------------------------------------------------------- 展開、Where-used
 
 
-def structure_version(doc: Document, released_only: bool = False) -> DocumentVersion | None:
-    """子組立展開時用的版本：最新發行版；沒有發行版時用最新版本（released_only 時不展開）。"""
+def version_as_of(doc: Document, at) -> DocumentVersion | None:
+    """某個時間點當時的發行版（at 之前或同時發行的最後一版）；沒有則 None。"""
+    released = [v for v in doc.versions if v.released_at and v.released_at <= at]
+    return released[-1] if released else None
+
+
+def structure_version(doc: Document, released_only: bool = False, as_of=None) -> DocumentVersion | None:
+    """子組立展開時用的版本：最新發行版；沒有發行版時用最新版本（released_only 時不展開）。
+    as_of 指定時取當時的發行版（版本比較用）；當時還沒發行過就用當時之前建立的最新版本。"""
+    if as_of is not None:
+        rel = version_as_of(doc, as_of)
+        if rel:
+            return rel
+        older = [v for v in doc.versions if v.created_at and v.created_at <= as_of]
+        return older[-1] if older else None
     rel = doc.latest_released_version
     if rel or released_only:
         return rel
@@ -348,8 +361,10 @@ def expand(
     version: DocumentVersion | None = None,
     levels: int = 0,
     released_only: bool = False,
+    as_of=None,
 ) -> dict:
-    """多階展開。levels=0 表示展開到底；released_only 時子組立只看發行版（給 ERP）。"""
+    """多階展開。levels=0 表示展開到底；released_only 時子組立只看發行版（給 ERP）；
+    as_of 指定時子件取當時的發行版（版本比較用）。"""
     version = version or doc.latest_version
 
     def walk(v: DocumentVersion, level: int, parent_qty: float, ancestors: tuple[int, ...], prefix: str) -> list[dict]:
@@ -359,7 +374,7 @@ def expand(
             node = _node(ln, level, parent_qty, f"{prefix}.{seg}" if prefix else seg)
             child = ln.child_document
             if child:
-                sv = structure_version(child, released_only)
+                sv = structure_version(child, released_only, as_of)
                 node["revision"] = sv.revision if sv else (None if released_only else child.revision)
                 node["released"] = bool(sv and sv.released_at)
                 node["has_bom"] = bool(sv and sv.bom_lines)
