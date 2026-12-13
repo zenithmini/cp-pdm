@@ -13,6 +13,7 @@ import {
   type ImpactDiff,
   type ImpactResult,
   type ImpactSuggestion,
+  REQ_VERIFY,
 } from "@/lib/api";
 
 type Marked<T> = T & { _diff?: "added" | "removed" };
@@ -78,6 +79,7 @@ export default function ImpactPanel({ live, frozen, frozenAt, diff, onAddDocs, e
   const warnings = useMemo(() => mark(r.warnings, "warnings", d), [r, d]);
   const stacks = useMemo(() => mark(r.stacks ?? [], "stacks", d), [r, d]);
   const fmeas = useMemo(() => mark(r.fmeas ?? [], "fmeas", d), [r, d]);
+  const reqs = useMemo(() => mark(r.requirements ?? [], "requirements", d), [r, d]);
   const others = useMemo(
     () => [
       ...mark(r.items, "items", d).map((x) => ({ ...x, kind: "料號", code: x.number, label: x.status_label, href: `/items?q=${x.number}` })),
@@ -325,6 +327,30 @@ export default function ImpactPanel({ live, frozen, frozenAt, diff, onAddDocs, e
                   { title: "關係", dataIndex: "role_label", width: 120 },
                   { title: "狀態", dataIndex: "status_label", width: 150 },
                   { title: "AP 高／未結案", width: 120, render: (_, x) => `${x.h}／${x.open_h}` },
+                ]}
+              />
+            ),
+          },
+          {
+            key: "requirements",
+            label: <span>需求{count(new Set(reqs.map((x) => x.id)).size, d?.requirements?.added)}</span>,
+            children: (
+              <Table
+                rowKey="key"
+                size="small"
+                pagination={false}
+                dataSource={reqs}
+                locale={{ emptyText: "沒有需求關聯到這些文件" }}
+                data-testid="impact-requirements"
+                columns={[
+                  ...diffColumn<(typeof reqs)[number]>(showDiff),
+                  srcCol,
+                  { title: "需求", width: 110, render: (_, x) => <Link href={`/requirements/${x.id}`}>{x.number}</Link> },
+                  { title: "條號", dataIndex: "code", width: 70 },
+                  { title: "標題", dataIndex: "title" },
+                  { title: "目標", dataIndex: "target_text", width: 130 },
+                  { title: "關聯方式", dataIndex: "via", width: 160 },
+                  { title: "驗證", width: 90, render: (_, x) => <Tag color={REQ_VERIFY[x.verify].color}>{x.verify_label}</Tag> },
                 ]}
               />
             ),
