@@ -2,7 +2,8 @@
 
 import { App, AutoComplete, Button, Col, Form, Input, InputNumber, Modal, Row, Space, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { api, type Item, type ItemFieldsIn, type Material, type ProcessOption } from "@/lib/api";
+import ReuseSuggest from "@/components/ReuseSuggest";
+import { api, type Item, type ReuseCandidate, type ItemFieldsIn, type Material, type ProcessOption } from "@/lib/api";
 
 const norm = (s?: string) => (s ?? "").replace(/\s/g, "").toUpperCase();
 
@@ -24,13 +25,17 @@ export default function ItemFormModal({
   onClose: () => void;
   onSaved: (i: Item) => void;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [options, setOptions] = useState<ProcessOption[]>([]);
   const [volume, setVolume] = useState<number | null>(null);
   const materialText = Form.useWatch("material", form);
+  const nameText = (Form.useWatch("name", form) as string | undefined) ?? "";
+  const specText = (Form.useWatch("spec", form) as string | undefined) ?? "";
+  const numberText = (Form.useWatch("number", form) as string | undefined) ?? "";
+  const [similar, setSimilar] = useState<ReuseCandidate[]>([]);
   const mat = useMemo(() => materials.find((m) => norm(m.code) === norm(materialText)), [materials, materialText]);
 
   useEffect(() => {
@@ -48,6 +53,21 @@ export default function ItemFormModal({
 
   async function save() {
     const v = await form.validateFields();
+    // 新增時已有很像的料號：提醒一次（不擋）
+    const near = item ? [] : similar.filter((c) => (c.score ?? 0) >= 0.8 && !norm(v.number).startsWith(norm(c.number)));
+    if (near.length) {
+      const ok = await new Promise<boolean>((resolve) =>
+        modal.confirm({
+          title: "已有相似的料號",
+          content: `已有 ${near.map((c) => `${c.number} ${c.name}`).slice(0, 3).join("、")}，確定要另外建檔？`,
+          okText: "仍要建檔",
+          cancelText: "取消",
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        }),
+      );
+      if (!ok) return;
+    }
     const body = {
       name: v.name?.trim() ?? "",
       spec: v.spec ?? "",
@@ -197,6 +217,13 @@ export default function ItemFormModal({
         <Form.Item name="note" label="備註">
           <Input.TextArea rows={2} />
         </Form.Item>
+        {!item && open && (
+          <ReuseSuggest
+            query={{ kind: "item", name: nameText, spec: specText, material: materialText ?? "" }}
+            onResult={(r) => setSimilar(r.filter((c) => !norm(numberText).startsWith(norm(c.number))))}
+            testid="item-reuse"
+          />
+        )}
       </Form>
     </Modal>
   );

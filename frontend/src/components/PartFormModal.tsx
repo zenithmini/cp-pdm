@@ -2,6 +2,7 @@
 
 import { App, AutoComplete, Col, Form, Input, InputNumber, Modal, Row, Select } from "antd";
 import { useEffect, useState } from "react";
+import ReuseSuggest from "@/components/ReuseSuggest";
 import { api, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
 
 interface Props {
@@ -19,6 +20,9 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
   const [saving, setSaving] = useState(false);
   const classId = Form.useWatch("part_class_id", form);
   const partClass = classes.find((c) => c.id === classId);
+  const nameText = (Form.useWatch("name", form) as string | undefined) ?? "";
+  const modelText = (Form.useWatch("model_no", form) as string | undefined) ?? "";
+  const specsVal = Form.useWatch("specs", form) as Record<string, unknown> | undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -155,6 +159,14 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
         <Form.Item name="notes" label="備註" initialValue="">
           <Input.TextArea rows={2} />
         </Form.Item>
+        {!part && open && (
+          <ReuseSuggest
+            query={{ kind: "part", name: nameText, spec: modelText, part_class_id: classId ?? null, specs: specsVal ?? {} }}
+            title="現有相似外購件"
+            hint="同分類規格接近或型號相同的外購件，優選件排前面"
+            testid="part-reuse"
+          />
+        )}
       </Form>
     </Modal>
   );

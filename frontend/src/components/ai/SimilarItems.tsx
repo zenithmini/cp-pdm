@@ -3,6 +3,7 @@
 import { Alert, Empty, Image, Space, Spin, Table, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import PreferenceTag from "@/components/PreferenceTag";
 import { api, DOC_STATES, DOC_TYPES, fileUrl, PART_STATUS, type SimilarItem } from "@/lib/api";
 
 /** 相似件：3D 外形特徵＋名稱相似度（文件），規格距離＋品名型號（外購件）。不需要 AI。 */
@@ -66,6 +67,8 @@ export default function SimilarItems({ kind, id }: { kind: "document" | "part"; 
                   {r.state && <Tag color={DOC_STATES[r.state].color}>{DOC_STATES[r.state].label}</Tag>}
                   {r.status && r.status !== "active" && <Tag color={PART_STATUS[r.status].color}>{PART_STATUS[r.status].label}</Tag>}
                   {r.model_no && <Typography.Text type="secondary">{[r.manufacturer, r.model_no].filter(Boolean).join(" ")}</Typography.Text>}
+                  <PreferenceTag mark={r} />
+                  {!!r.uses && <Typography.Text type="secondary">用在 {r.uses} 個組立</Typography.Text>}
                 </Space>
               ),
             },

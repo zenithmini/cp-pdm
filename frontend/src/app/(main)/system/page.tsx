@@ -12,6 +12,7 @@ import PortalSettingsCard from "@/components/PortalSettingsCard";
 import CalcSettingsCard from "@/components/CalcSettingsCard";
 import DesignReviewSettingsCard from "@/components/DesignReviewSettingsCard";
 import FmeaSettingsCard from "@/components/FmeaSettingsCard";
+import ReuseSettingsCard from "@/components/ReuseSettingsCard";
 import LessonSettingsCard from "@/components/LessonSettingsCard";
 import PaperSettingsCard from "@/components/PaperSettingsCard";
 import SubmittalSettingsCard from "@/components/SubmittalSettingsCard";
@@ -243,6 +244,7 @@ export default function SystemPage() {
       <CalcSettingsCard />
       <DesignReviewSettingsCard />
       <FmeaSettingsCard />
+      <ReuseSettingsCard />
     </Space>
   );
 }

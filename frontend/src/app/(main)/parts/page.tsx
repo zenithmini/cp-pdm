@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PartFormModal from "@/components/PartFormModal";
+import PreferenceTag from "@/components/PreferenceTag";
 import SpecFilter, { type SpecCondition } from "@/components/SpecFilter";
-import { api, PART_STATUS, type Part, type PartClass, type PartStatus, type Vendor } from "@/lib/api";
+import { api, PART_STATUS, PREFERENCE, type Part, type PartClass, type PartStatus, type Preference, type Vendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const PAGE_SIZE = 20;
@@ -23,6 +24,7 @@ export default function PartsPage() {
   const [vendorId, setVendorId] = useState<number | undefined>();
   const [status, setStatus] = useState<PartStatus | undefined>("active");
   const [spec, setSpec] = useState<SpecCondition>({});
+  const [pref, setPref] = useState<Preference | undefined>();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; items: Part[] }>({ total: 0, items: [] });
   const [loading, setLoading] = useState(false);
@@ -43,6 +45,7 @@ export default function PartsPage() {
     if (classId) sp.set("part_class_id", String(classId));
     if (vendorId) sp.set("vendor_id", String(vendorId));
     if (status) sp.set("status", status);
+    if (pref) sp.set("preference", pref);
     if (specKey !== "{}") sp.set("spec", specKey);
     try {
       setData(await api(`/api/parts?${sp}`));
@@ -51,7 +54,7 @@ export default function PartsPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, classId, vendorId, status, specKey, page, message]);
+  }, [q, classId, vendorId, status, pref, specKey, page, message]);
 
   useEffect(() => {
     const t = setTimeout(load, 250); // 輸入規格範圍時稍等再查
@@ -126,6 +129,17 @@ export default function PartsPage() {
           }}
           options={Object.entries(PART_STATUS).map(([value, s]) => ({ value, label: s.label }))}
         />
+        <Select<Preference>
+          placeholder="標記"
+          allowClear
+          style={{ width: 110 }}
+          value={pref}
+          onChange={(v) => {
+            setPage(1);
+            setPref(v);
+          }}
+          options={(["preferred", "restricted", "normal"] as Preference[]).map((k) => ({ value: k, label: PREFERENCE[k].label }))}
+        />
       </Space>
       {partClass && partClass.spec_fields.length > 0 && (
         <>
@@ -161,7 +175,20 @@ export default function PartsPage() {
               </Link>
             ),
           },
-          { title: "品名", dataIndex: "name" },
+          {
+            title: "品名",
+            dataIndex: "name",
+            render: (v: string, p) => (
+              <span>
+                {v} <PreferenceTag mark={p} testid={`part-pref-${p.part_number}`} />
+              </span>
+            ),
+          },
+          {
+            title: "使用",
+            width: 90,
+            render: (_, p) => (p.uses ? `${p.uses} 個組立` : <Typography.Text type="secondary">—</Typography.Text>),
+          },
           { title: "廠牌", dataIndex: "manufacturer", width: 110 },
           { title: "型號", dataIndex: "model_no", width: 140 },
           ...(partClass ? specColumns : [{ title: "分類", width: 110, render: (_: unknown, p: Part) => p.part_class?.name ?? "—" }]),
