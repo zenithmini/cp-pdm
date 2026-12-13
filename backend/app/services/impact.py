@@ -40,7 +40,7 @@ from app.models import (
 from app.services import audit, bom, transmittals, versioning
 from app.services.versioning import VersioningError
 
-CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "warnings")
+CATEGORIES = ("suggestions", "parents", "transmittals", "deliverables", "items", "parts", "stacks", "warnings")
 OPEN_ECR = (ECRStatus.draft, ECRStatus.in_review, ECRStatus.approved, ECRStatus.returned)
 STATE_LABEL = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "已作廢"}
 ITEM_STATUS_LABEL = {"draft": "草稿", "active": "使用中", "inactive": "停用"}
@@ -120,7 +120,7 @@ def analyze(
     """分析一組文件的變更影響。executed=True 表示 ECN 已執行（文件本來就在修改中），不再列狀態、簽出與審核警示。"""
     source_ids = {d.id for d in docs}
     suggestions: "OrderedDict[int, dict]" = OrderedDict()
-    parents, trans, delivs, items, parts, warnings = [], [], [], [], [], []
+    parents, trans, delivs, items, parts, stacks, warnings = [], [], [], [], [], [], []
 
     def src(d: Document) -> dict:
         return {"source_id": d.id, "source_number": d.full_number}
@@ -217,6 +217,15 @@ def analyze(
                 }
             )
 
+        # 公差分析（P38）
+        from app.services import tolerance_stacks
+
+        for st in tolerance_stacks.for_impact(db, d):
+            stacks.append({**src(d), "key": f"ts{d.id}-{st['id']}", **st,
+                           "role_label": "組立" if st["role"] == "assembly" else "尺寸鏈零件",
+                           "status_label": tolerance_stacks.STATUS.get(st["status"], st["status"]),
+                           "result_label": tolerance_stacks.RESULTS.get(st["result"], "")})
+
         # 進行中的工作
         def warn(kind: str, text: str, link: str = "") -> None:
             warnings.append({**src(d), "key": f"w{d.id}-{kind}-{text}", "kind": kind, "label": WARNING_LABEL[kind], "text": text, "link": link})
@@ -257,6 +266,7 @@ def analyze(
         "deliverables": delivs,
         "items": items,
         "parts": parts,
+        "stacks": stacks,
         "warnings": warnings,
         "summary": {
             "documents": len(docs),
@@ -267,6 +277,7 @@ def analyze(
             "transmittals": len({t["transmittal_id"] for t in trans}),
             "projects": len(projects),
             "warnings": len(warnings),
+            "stacks": len({x["id"] for x in stacks}),
         },
     }
 
@@ -450,6 +461,9 @@ def export_excel(result: dict, title: str) -> bytes:
          "deliverables"),
         ("料號與外購件", ["變更文件", "種類", "編號", "名稱", "狀態／關係", "說明"],
          None, None),
+        ("公差分析", ["變更文件", "分析", "標題", "關係", "狀態", "判定"],
+         lambda r: [r["source_number"], r["number"], r["title"], r["role_label"], r["status_label"], r["result_label"]],
+         "stacks"),
         ("進行中的工作", ["變更文件", "種類", "說明"],
          lambda r: [r["source_number"], r["label"], r["text"]],
          "warnings"),
@@ -460,7 +474,7 @@ def export_excel(result: dict, title: str) -> bytes:
         for c in w[1]:
             c.font = Font(bold=True)
         if cat:
-            for r in result[cat]:
+            for r in result.get(cat, []):
                 w.append(row(r))
         else:
             for r in result["items"]:
