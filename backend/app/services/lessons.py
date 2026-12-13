@@ -36,7 +36,7 @@ KEY = "lessons"
 DEFAULTS = {"enabled": True, "enforce": True, "lesson_min_severity": "important"}
 SEVERITY = {"info": "參考", "important": "重要", "critical": "必看"}
 RANK = {"info": 0, "important": 1, "critical": 2}
-SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查"}
+SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查", "inspection": "首件檢驗"}
 DOC_TYPES = {t.value for t in DocType}
 MAX_TAGS = 10
 
@@ -165,7 +165,7 @@ def source_link(x: Lesson) -> str:
         a = sess.get(DesignReviewAction, x.source_id) if sess else None
         return f"/design-reviews/{a.review_id}" if a else ""
     return {"field_report": f"/field-reports/{x.source_id}", "ecr": f"/changes/ecr/{x.source_id}",
-            "submittal": f"/submittals/{x.source_id}"}.get(x.source_type, "")
+            "submittal": f"/submittals/{x.source_id}", "inspection": f"/inspections/{x.source_id}"}.get(x.source_type, "")
 
 
 def can_edit(x: Lesson, user: User) -> bool:
@@ -305,7 +305,20 @@ def draft_from(db: Session, source_type: str, source_id: int) -> dict:
                 "tags": ["設計審查"], "doc_types": [], "project_id": r.project_id, "document_ids": [d.id for d in docs],
                 "documents": [{"id": d.id, "number": d.full_number, "title": d.title} for d in docs],
                 "source_type": "design_review", "source_id": a.id, "source_label": f"{r.number}-{a.seq}"}
-    fail(422, "來源只能是現場回報、ECR、廠商送審或設計審查")
+    if source_type == "inspection":
+        from app.services import inspections
+
+        x = inspections.load(db, source_id)
+        if x.status != "completed" or x.result not in ("fail", "conditional"):
+            fail(422, "只有判定為不合格或特採的檢驗單可以整理成設計經驗")
+        d = x.document
+        lines = inspections._ng_lines(x)
+        return {"title": f"{d.title} {inspections.KINDS[x.kind]}{inspections.RESULTS[x.result]}",
+                "problem": "\n".join(lines) or x.disposition, "cause": "", "recommendation": x.disposition,
+                "severity": "important", "tags": ["首件檢驗"], "doc_types": [d.doc_type.value], "project_id": d.project_id,
+                "document_ids": [d.id], "documents": [{"id": d.id, "number": d.full_number, "title": d.title}],
+                "source_type": "inspection", "source_id": x.id, "source_label": x.number}
+    fail(422, "來源只能是現場回報、ECR、廠商送審、設計審查或首件檢驗")
 
 
 def search(db: Session, *, q: str = "", tag: str = "", doc_type: str = "", severity: str = "", source_type: str = "",

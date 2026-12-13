@@ -47,7 +47,7 @@ class LessonIn(BaseModel):
     category_id: int | None = None
     project_id: int | None = None
     document_ids: list[int] = []
-    source_type: Literal["manual", "field_report", "ecr", "submittal", "design_review"] = "manual"
+    source_type: Literal["manual", "field_report", "ecr", "submittal", "design_review", "inspection"] = "manual"
     source_id: int | None = None
     source_label: str = Field("", max_length=100)
 

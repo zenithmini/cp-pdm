@@ -1793,3 +1793,68 @@ class DesignReviewAction(Base):
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
     closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
     document: Mapped[Document | None] = relationship()
+
+
+# ---------------------------------------------------------------- P37 首件檢驗
+
+
+class Inspection(Base):
+    """試作／首件／進料檢驗單：依文件某個版次逐項量測。"""
+
+    __tablename__ = "inspections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="first_article", index=True)
+    supplier: Mapped[str] = mapped_column(String(200), default="", index=True)
+    lot_no: Mapped[str] = mapped_column(String(64), default="")
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    sample_size: Mapped[int] = mapped_column(Integer, default=1)
+    inspected_on: Mapped[date | None] = mapped_column(Date, index=True)
+    inspector_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # draft 檢驗中 / completed 已完成
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    # pass 合格 / conditional 特採 / fail 不合格；完成時才有
+    result: Mapped[str] = mapped_column(String(16), default="", index=True)
+    disposition: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship()
+    inspector: Mapped[User | None] = relationship(foreign_keys=[inspector_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    completed_by: Mapped[User | None] = relationship(foreign_keys=[completed_by_id])
+    ecr: Mapped["ChangeRequest | None"] = relationship()
+    items: Mapped[list["InspectionItem"]] = relationship(
+        back_populates="inspection", order_by="InspectionItem.seq", cascade="all, delete-orphan"
+    )
+
+
+class InspectionItem(Base):
+    """檢驗項目：計量（公稱＋上下公差）或計數（ok／ng）；values 為各樣品量測值。"""
+
+    __tablename__ = "inspection_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    inspection_id: Mapped[int] = mapped_column(ForeignKey("inspections.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    balloon: Mapped[str] = mapped_column(String(16), default="")
+    characteristic: Mapped[str] = mapped_column(String(200), default="")
+    item_type: Mapped[str] = mapped_column(String(16), default="variable")
+    nominal: Mapped[float | None] = mapped_column(Float)
+    upper_tol: Mapped[float | None] = mapped_column(Float)
+    lower_tol: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16), default="mm")
+    instrument: Mapped[str] = mapped_column(String(100), default="")
+    values: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(String(255), default="")
+
+    inspection: Mapped[Inspection] = relationship(back_populates="items")
