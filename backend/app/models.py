@@ -81,6 +81,7 @@ class User(Base):
     pending_approval: Mapped[bool] = mapped_column(default=False, server_default=false())  # 自行申請、等管理員核准
     must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())  # 下次登入必須先改密碼
     reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 申請重設密碼的時間
+    hourly_rate: Mapped[float | None] = mapped_column(Float)  # P43：個人時薪（只有管理員看得到），空白用預設時薪
 
 
 class Project(Base):
@@ -92,6 +93,7 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     # 這個專案使用的審核流程範本；空的就用預設範本
     workflow_template_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_templates.id"))
+    budget_hours: Mapped[float | None] = mapped_column(Float)  # P43：專案預算工時
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     workflow_template: Mapped["WorkflowTemplate | None"] = relationship()
@@ -1061,6 +1063,7 @@ class ProjectMilestone(Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     note: Mapped[str] = mapped_column(Text, default="")
+    budget_hours: Mapped[float | None] = mapped_column(Float)  # P43：階段預算工時
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -2159,3 +2162,31 @@ class RequirementLink(Base):
     requirement: Mapped[Requirement] = relationship(back_populates="links")
     confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+
+
+# ---------------------------------------------------------------- P43 設計工時與專案成本
+
+
+class TimesheetEntry(Base):
+    """一筆設計工時：誰、哪天、哪個專案、作業類別、幾小時；可選填文件、交付項目、ECN。"""
+
+    __tablename__ = "timesheet_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    work_date: Mapped[date] = mapped_column(Date, index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    activity: Mapped[str] = mapped_column(String(32), default="設計", index=True)
+    hours: Mapped[float] = mapped_column(Float)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    deliverable_id: Mapped[int | None] = mapped_column(ForeignKey("deliverables.id", ondelete="SET NULL"), index=True)
+    change_notice_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id", ondelete="SET NULL"), index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    user: Mapped[User] = relationship()
+    project: Mapped[Project] = relationship()
+    document: Mapped[Document | None] = relationship()
+    deliverable: Mapped["Deliverable | None"] = relationship()
+    change_notice: Mapped["ChangeNotice | None"] = relationship()
