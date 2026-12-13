@@ -387,6 +387,7 @@ export const ACTIONS: Record<string, string> = {
   calc_link_remove: "刪除計算書關聯",
   calc_confirm: "確認計算書仍適用",
   calc_settings: "修改計算書設定",
+  bom_compare_export: "匯出 BOM 比較",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -2656,4 +2657,83 @@ export interface CalcPrecheck {
     checked_revision: string | null;
   }[];
   ng: { document_id: number; full_number: string; title: string; items: string[] }[];
+}
+
+// ---------------------------------------------------------------- P35 BOM 版次比較
+
+export type BomChange = "added" | "removed" | "qty" | "revision" | "unit" | "meta";
+export const BOM_CHANGE: Record<BomChange, { label: string; color: string }> = {
+  added: { label: "新增", color: "green" },
+  removed: { label: "刪除", color: "red" },
+  qty: { label: "數量", color: "orange" },
+  revision: { label: "換版", color: "blue" },
+  unit: { label: "單位", color: "purple" },
+  meta: { label: "項次／備註", color: "default" },
+};
+
+export interface BomCompareSide {
+  quantity: number;
+  total_quantity: number;
+  unit: string;
+  revision: string | null;
+  find_no: string;
+  note: string;
+}
+
+export interface BomCompareRow {
+  key: string;
+  level: number;
+  kind: "document" | "part" | "unresolved";
+  document_id: number | null;
+  part_id: number | null;
+  number: string;
+  name: string;
+  status: "added" | "removed" | "changed" | "same";
+  changes: BomChange[];
+  left: BomCompareSide | null;
+  right: BomCompareSide | null;
+  delta: number | null;
+  inner_changes: boolean;
+  children: BomCompareRow[];
+}
+
+export interface BomCompareHeader {
+  document_id: number;
+  version_id: number;
+  number: string;
+  title: string;
+  revision: string;
+  label: string;
+  released: boolean;
+  released_at: string | null;
+  has_bom: boolean;
+}
+
+export type BomCompareSummary = Record<BomChange, number> & { changed_rows: number };
+
+export interface BomCompareResult {
+  left: BomCompareHeader;
+  right: BomCompareHeader;
+  same_document: boolean;
+  mode: "tree" | "flat";
+  levels: number;
+  details: boolean;
+  rows: BomCompareRow[];
+  summary: BomCompareSummary;
+}
+
+export interface EcnBomDiff {
+  executed: boolean;
+  items: {
+    document_id: number;
+    number: string;
+    title: string;
+    from_revision: string;
+    left: BomCompareHeader;
+    right: BomCompareHeader;
+    summary: BomCompareSummary;
+    rows: BomCompareRow[];
+    flat_summary: BomCompareSummary;
+    flat_rows: BomCompareRow[];
+  }[];
 }
