@@ -397,6 +397,12 @@ export const ACTIONS: Record<string, string> = {
   dr_action_close: "審查待辦結案",
   dr_action_reopen: "重新開啟審查待辦",
   dr_settings: "修改設計審查設定",
+  qc_create: "新增檢驗單",
+  qc_update: "修改檢驗單",
+  qc_delete: "刪除檢驗單",
+  qc_complete: "完成檢驗",
+  qc_reopen: "重新開啟檢驗單",
+  qc_ecr: "檢驗單轉 ECR",
   checklist_create: "新增送審檢查表",
   checklist_update: "修改送審檢查表",
   checklist_delete: "刪除送審檢查表",
@@ -2394,7 +2400,7 @@ export const LESSON_SEVERITY: Record<LessonSeverity, { label: string; color: str
   important: { label: "重要", color: "gold" },
   critical: { label: "必看", color: "red" },
 };
-export const LESSON_SOURCES: Record<string, string> = { manual: "手動", field_report: "現場回報", ecr: "ECR", submittal: "廠商送審", design_review: "設計審查" };
+export const LESSON_SOURCES: Record<string, string> = { manual: "手動", field_report: "現場回報", ecr: "ECR", submittal: "廠商送審", design_review: "設計審查", inspection: "首件檢驗" };
 export interface Lesson {
   id: number;
   number: string;
@@ -2861,4 +2867,123 @@ export interface DocDesignReviews {
   actions: DrAction[];
   open: number;
   config: DrSettings;
+}
+
+// ---------------------------------------------------------------- P37 首件檢驗
+
+export type QcKind = "first_article" | "prototype" | "incoming";
+export const QC_KINDS: Record<QcKind, string> = { first_article: "首件檢驗", prototype: "試作檢驗", incoming: "進料抽驗" };
+export type QcResult = "pass" | "conditional" | "fail";
+export const QC_RESULT: Record<QcResult, { label: string; color: string }> = {
+  pass: { label: "合格", color: "green" },
+  conditional: { label: "特採", color: "orange" },
+  fail: { label: "不合格", color: "red" },
+};
+export type QcStatus = "draft" | "completed";
+export const QC_STATUS: Record<QcStatus, { label: string; color: string }> = {
+  draft: { label: "檢驗中", color: "blue" },
+  completed: { label: "已完成", color: "default" },
+};
+export type QcMark = "ok" | "ng" | "pending";
+export type QcItemType = "variable" | "attribute";
+
+export interface QcItem {
+  id?: number;
+  seq?: number;
+  balloon: string;
+  characteristic: string;
+  item_type: QcItemType;
+  nominal: number | null;
+  upper_tol: number | null;
+  lower_tol: number | null;
+  unit: string;
+  instrument: string;
+  note: string;
+  values: (number | string | null)[];
+  min?: number | null;
+  max?: number | null;
+  marks?: QcMark[];
+  judge?: QcMark;
+}
+export interface QcSummary {
+  ok: number;
+  ng: number;
+  pending: number;
+  total: number;
+  suggested: "" | "pass" | "fail";
+}
+export interface Inspection {
+  id: number;
+  number: string;
+  document: { id: number; doc_number: string | null; title: string; doc_type: DocType; full_number: string; current_revision: string };
+  project: { id: number; code: string; name: string } | null;
+  version_id: number;
+  revision: string;
+  version_number: string;
+  version_released: boolean;
+  kind: QcKind;
+  supplier: string;
+  lot_no: string;
+  quantity: number | null;
+  sample_size: number;
+  inspected_on: string | null;
+  inspector: { id: number; display_name: string } | null;
+  status: QcStatus;
+  result: "" | QcResult;
+  disposition: string;
+  note: string;
+  ecr: { id: number; number: string } | null;
+  created_by: { id: number; display_name: string } | null;
+  completed_by: { id: number; display_name: string } | null;
+  completed_at: string | null;
+  created_at: string;
+  summary: QcSummary;
+  items?: QcItem[];
+  can_edit?: boolean;
+  can_reopen?: boolean;
+}
+export interface QcPending {
+  document_id: number;
+  doc_number: string | null;
+  title: string;
+  doc_type: DocType;
+  full_number: string;
+  revision: string;
+  released_at: string;
+  released_by: string | null;
+  project: { id: number; code: string } | null;
+  draft: { id: number; number: string } | null;
+}
+export interface QcSupplierRow {
+  supplier: string;
+  total: number;
+  pass: number;
+  conditional: number;
+  fail: number;
+  pass_rate: number | null;
+}
+export interface DocInspectionsData {
+  items: Inspection[];
+  applicable: boolean;
+  released_revision: string | null;
+  first_article_done: boolean;
+  latest_result: "" | QcResult;
+}
+
+/** 判定（與後端相同規則）：計量落在 公稱+下公差～公稱+上公差 為 OK；計數 ok／ng。 */
+export function qcLimits(it: Pick<QcItem, "nominal" | "upper_tol" | "lower_tol">): [number | null, number | null] {
+  if (it.nominal === null || it.nominal === undefined || Number.isNaN(it.nominal)) return [null, null];
+  return [it.nominal + (it.lower_tol ?? 0), it.nominal + (it.upper_tol ?? 0)];
+}
+export function qcJudgeValue(it: Pick<QcItem, "item_type" | "nominal" | "upper_tol" | "lower_tol">, v: number | string | null | undefined): QcMark {
+  if (v === null || v === undefined || v === "") return "pending";
+  if (it.item_type === "attribute") return v === "ok" ? "ok" : v === "ng" ? "ng" : "pending";
+  const [lo, hi] = qcLimits(it);
+  const n = typeof v === "number" ? v : Number(v);
+  if (lo === null || hi === null || Number.isNaN(n)) return "pending";
+  const tol = 1e-9 * Math.max(1, Math.abs(hi), Math.abs(lo));
+  return n >= lo - tol && n <= hi + tol ? "ok" : "ng";
+}
+export function qcJudgeItem(marks: QcMark[]): QcMark {
+  return marks.includes("ng") ? "ng" : marks.includes("pending") ? "pending" : "ok";
 }

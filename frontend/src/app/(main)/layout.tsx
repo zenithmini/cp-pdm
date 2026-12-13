@@ -38,6 +38,7 @@ import {
   ScheduleOutlined,
   CopyOutlined,
   CommentOutlined,
+  SafetyOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -137,6 +138,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "lessons",
     "calcs",
     "design-reviews",
+    "inspections",
     "delegations",
     "groups",
     "workflows",
@@ -244,6 +246,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "design-reviews",
           icon: <CommentOutlined />,
           label: <Link href="/design-reviews">設計審查</Link>,
+        },
+        {
+          key: "inspections",
+          icon: <SafetyOutlined />,
+          label: <Link href="/inspections">首件檢驗</Link>,
         },
         {
           key: "transmittals",
