@@ -42,6 +42,7 @@ import DeliverableEditModal from "@/components/DeliverableEditModal";
 import DeliverableImportModal from "@/components/DeliverableImportModal";
 import DocumentList from "@/components/DocumentList";
 import GanttChart from "@/components/GanttChart";
+import ProjectHours from "@/components/ProjectHours";
 import {
   api,
   DELIVERABLE_STATUS,
@@ -385,6 +386,7 @@ function ProjectDetail() {
           { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} /> },
           { key: "schedule", label: "時程", children: <ScheduleTab projectId={projectId} /> },
           { key: "documents", label: "專案文件", children: <DocumentList fixedProject={projectId} /> },
+          { key: "hours", label: "工時", children: <ProjectHours projectId={projectId} /> },
           {
             key: "info",
             label: "基本資料",

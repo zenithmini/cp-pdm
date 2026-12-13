@@ -434,6 +434,12 @@ export const ACTIONS: Record<string, string> = {
   requirement_confirm: "確認需求關聯",
   requirement_import: "匯入需求",
   requirement_settings: "修改需求追溯設定",
+  timesheet_create: "新增工時",
+  timesheet_update: "修改工時",
+  timesheet_delete: "刪除工時",
+  timesheet_settings: "修改工時設定",
+  timesheet_rate: "修改時薪",
+  project_budget: "修改專案預算工時",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -3858,4 +3864,102 @@ export interface ReqImport {
   rows: ReqImportRow[];
   counts: Record<ReqImportAction, number>;
   committed?: { created: number; updated: number };
+}
+
+// ---------------------------------------------------------------- 設計工時（P43）
+export interface TsRef {
+  id: number;
+  code: string;
+  name: string;
+}
+export interface TsEntry {
+  id: number;
+  user: { id: number; display_name: string };
+  work_date: string;
+  project: TsRef;
+  activity: string;
+  hours: number;
+  document: { id: number; full_number: string; title: string; doc_type: DocType } | null;
+  deliverable: { id: number; title: string; milestone: string } | null;
+  change_notice: { id: number; number: string; title: string } | null;
+  note: string;
+  can_edit?: boolean;
+}
+export interface TsSettings {
+  activities: string[];
+  daily_max: number;
+  lock_days: number;
+  default_rate: number | null;
+  remind_below: number;
+}
+export interface TsSuggestion {
+  project: TsRef;
+  activity: string;
+  document: TsEntry["document"];
+  deliverable: TsEntry["deliverable"];
+  change_notice: TsEntry["change_notice"];
+  last_week_hours: number;
+}
+export interface TsWeek {
+  user: { id: number; display_name: string };
+  start: string;
+  days: { date: string; hours: number; over: boolean; locked: boolean; future: boolean }[];
+  total: number;
+  entries: TsEntry[];
+  suggestions: TsSuggestion[];
+  config: Pick<TsSettings, "activities" | "daily_max" | "lock_days">;
+}
+export interface TsBucket {
+  hours: number;
+}
+export interface TsProjectSummary {
+  project: TsRef;
+  total_hours: number;
+  budget_hours: number | null;
+  usage: number | null;
+  change_hours: number;
+  entries: number;
+  people: number;
+  milestones: { id: number | null; name: string; budget_hours: number | null; hours: number; usage: number | null; cost?: number }[];
+  activities: (TsBucket & { activity: string })[];
+  users: (TsBucket & { user_id: number; display_name: string; rate?: number | null; cost?: number | null })[];
+  documents: (TsBucket & { document_id: number; full_number: string; title: string; doc_type: DocType; released: boolean })[];
+  is_admin: boolean;
+  cost?: number;
+  hours_without_rate?: number;
+}
+export interface TsStats {
+  start: string;
+  end: string;
+  total_hours: number;
+  change_hours: number;
+  people: number;
+  projects: { project: TsRef; hours: number; total_hours: number; budget_hours: number | null; usage: number | null }[];
+  activities: (TsBucket & { activity: string })[];
+  per_type: { doc_type: DocType; label: string; documents: number; average: number; median: number; max: number }[];
+  top_documents: (TsBucket & { document_id: number; full_number: string; title: string; doc_type: DocType })[];
+  ecns: (TsBucket & { id: number; number: string; title: string })[];
+}
+export interface TsMissing {
+  week_start: string;
+  week_end: string;
+  threshold: number;
+  items: { user_id: number; display_name: string; hours: number }[];
+}
+export interface TsTeam {
+  weeks: string[];
+  rows: { user_id: number; display_name: string; hours: number[]; total: number }[];
+  missing: TsMissing;
+}
+export interface TsHours {
+  total_hours: number;
+  users: (TsBucket & { user_id: number; display_name: string })[];
+  activities: (TsBucket & { activity: string })[];
+}
+export interface TsRate {
+  user_id: number;
+  username: string;
+  display_name: string;
+  hourly_rate: number | null;
+  effective_rate: number | null;
 }

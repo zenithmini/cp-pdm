@@ -8,6 +8,7 @@ import {
   ExperimentOutlined,
   BarcodeOutlined,
   AimOutlined,
+  FieldTimeOutlined,
   AlertOutlined,
   AuditOutlined,
   CarryOutOutlined,
@@ -147,6 +148,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "tolerance-stacks",
     "fmeas",
     "requirements",
+    "timesheets",
     "reuse",
     "self-checks",
     "delegations",
@@ -301,6 +303,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "field-reports",
           icon: <NotificationOutlined />,
           label: <Link href="/field-reports">現場回報</Link>,
+        },
+        {
+          key: "timesheets",
+          icon: <FieldTimeOutlined />,
+          label: <Link href="/timesheets">設計工時</Link>,
         },
         {
           key: "reports",
