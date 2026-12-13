@@ -409,6 +409,14 @@ export const ACTIONS: Record<string, string> = {
   ts_confirm: "確認公差分析",
   ts_reopen: "重新開啟公差分析",
   ts_copy: "複製公差分析",
+  fmea_create: "新增 DFMEA",
+  fmea_update: "修改 DFMEA",
+  fmea_confirm: "確認 DFMEA",
+  fmea_reopen: "重新開啟 DFMEA",
+  fmea_action: "更新 DFMEA 對策",
+  fmea_delete: "刪除 DFMEA",
+  fmea_copy: "複製 DFMEA",
+  fmea_settings: "修改 DFMEA 設定",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -1937,6 +1945,18 @@ export interface ImpactStack extends ImpactSource {
   status_label: string;
   result_label: string;
 }
+export interface ImpactFmea extends ImpactSource {
+  id: number;
+  number: string;
+  title: string;
+  status: string;
+  needs_review: boolean;
+  role: "target" | "linked";
+  role_label: string;
+  status_label: string;
+  h: number;
+  open_h: number;
+}
 export interface ImpactWarning extends ImpactSource {
   kind: string;
   label: string;
@@ -1954,6 +1974,8 @@ export interface ImpactResult {
   parts: ImpactPart[];
   /** P38；較早凍結的清單沒有這一類 */
   stacks?: ImpactStack[];
+  /** P40；較早凍結的清單沒有這一類 */
+  fmeas?: ImpactFmea[];
   warnings: ImpactWarning[];
   summary: {
     documents: number;
@@ -1965,9 +1987,10 @@ export interface ImpactResult {
     projects: number;
     warnings: number;
     stacks?: number;
+    fmeas?: number;
   };
 }
-export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "stacks" | "warnings";
+export type ImpactCategory = "suggestions" | "parents" | "transmittals" | "deliverables" | "items" | "parts" | "stacks" | "fmeas" | "warnings";
 export type ImpactDiff = Record<ImpactCategory, { added: string[]; removed: { key: string }[] }> & { changed: boolean };
 export interface ECRImpact {
   snapshot: ImpactResult | null;
@@ -3305,4 +3328,137 @@ export function tsFmt(v: number | null | undefined, digits = 4): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   const s = v.toFixed(digits).replace(/\.?0+$/, "");
   return s === "-0" ? "0" : s;
+}
+
+// DFMEA 設計失效模式與影響分析（P40）
+export type FmeaAp = "" | "H" | "M" | "L";
+export type FmeaActionStatus = "" | "open" | "done" | "cancelled";
+export const FMEA_AP: Record<Exclude<FmeaAp, "">, { label: string; color: string; bg: string }> = {
+  H: { label: "高", color: "#cf1322", bg: "#fff1f0" },
+  M: { label: "中", color: "#d46b08", bg: "#fff7e6" },
+  L: { label: "低", color: "#389e0d", bg: "#f6ffed" },
+};
+export const FMEA_STATUS: Record<string, { label: string; color: string }> = {
+  draft: { label: "編輯中", color: "default" },
+  active: { label: "已確認", color: "success" },
+};
+export const FMEA_ACTION_STATUS: Record<Exclude<FmeaActionStatus, "">, { label: string; color: string }> = {
+  open: { label: "進行中", color: "processing" },
+  done: { label: "已完成", color: "success" },
+  cancelled: { label: "不採取", color: "default" },
+};
+// AIAG-VDA 2019 DFMEA 行動優先度對照表（與後端 app/services/fmea.py 相同）：[S 下限, [[O 下限, D 7-10/5-6/2-4/1]]]
+const FMEA_AP_TABLE: [number, [number, string][]][] = [
+  [9, [[8, "HHHH"], [6, "HHHH"], [4, "HHHM"], [2, "HMLL"], [1, "LLLL"]]],
+  [7, [[8, "HHHH"], [6, "HHHM"], [4, "HMMM"], [2, "MMLL"], [1, "LLLL"]]],
+  [4, [[8, "HHMM"], [6, "MMML"], [4, "MLLL"], [2, "LLLL"], [1, "LLLL"]]],
+  [2, [[8, "MMLL"], [6, "LLLL"], [4, "LLLL"], [2, "LLLL"], [1, "LLLL"]]],
+  [1, [[1, "LLLL"]]],
+];
+export function fmeaAP(s?: number | null, o?: number | null, d?: number | null): FmeaAp {
+  if (!s || !o || !d) return "";
+  for (const [sMin, rows] of FMEA_AP_TABLE) {
+    if (s < sMin) continue;
+    for (const [oMin, cols] of rows) {
+      if (o >= oMin) return cols[d >= 7 ? 0 : d >= 5 ? 1 : d >= 2 ? 2 : 3] as FmeaAp;
+    }
+  }
+  return "L";
+}
+export interface FmeaUser {
+  id: number;
+  display_name: string;
+}
+export interface FmeaRow {
+  id?: number;
+  sort?: number;
+  item: string;
+  failure_mode: string;
+  effect: string;
+  severity: number | null;
+  cause: string;
+  prevention: string;
+  occurrence: number | null;
+  detection_ctrl: string;
+  detection: number | null;
+  ap?: FmeaAp;
+  rpn?: number | null;
+  action: string;
+  owner: FmeaUser | null;
+  due_date: string | null;
+  action_status: FmeaActionStatus;
+  action_taken?: string;
+  completed_at?: string | null;
+  new_severity?: number | null;
+  new_occurrence?: number | null;
+  new_detection?: number | null;
+  new_ap?: FmeaAp;
+  new_rpn?: number | null;
+  overdue_days?: number;
+  has_action?: boolean;
+  document: { id: number; full_number: string; title: string } | null;
+  lesson?: { id: number; number: string; title: string } | null;
+  inspection?: { id: number; number: string } | null;
+  can_act?: boolean;
+}
+export interface FmeaCounts {
+  rows: number;
+  H: number;
+  M: number;
+  L: number;
+  blank: number;
+  open_h: number;
+  h_no_action: number;
+  actions_open: number;
+  actions_done: number;
+  overdue: number;
+}
+export interface Fmea {
+  id: number;
+  number: string;
+  title: string;
+  scope: string;
+  team: string;
+  document: { id: number; doc_number: string; full_number: string; title: string; doc_type: string };
+  project: { id: number; code: string; name: string } | null;
+  version: { id: number; label: string; revision: string } | null;
+  latest_version: { id: number; label: string } | null;
+  status: "draft" | "active";
+  needs_review: boolean;
+  confirmed_by: FmeaUser | null;
+  confirmed_at: string | null;
+  created_by: FmeaUser;
+  created_at: string;
+  updated_at: string | null;
+  counts: FmeaCounts;
+  rows?: FmeaRow[];
+  role?: "target" | "linked";
+  can_edit?: boolean;
+  can_confirm?: boolean;
+  can_reopen?: boolean;
+  can_delete?: boolean;
+  can_copy?: boolean;
+}
+export interface FmeaAction extends FmeaRow {
+  fmea: { id: number; number: string; title: string; status: string };
+  for_document: { id: number; full_number: string; title: string };
+  project: { id: number; code: string } | null;
+}
+export interface FmeaSettings {
+  require_action: boolean;
+  submit_check: boolean;
+  criteria: Record<"S" | "O" | "D", string[]>;
+}
+export interface FmeaStats {
+  fmeas: number;
+  before: Record<"H" | "M" | "L", number>;
+  after: Record<"H" | "M" | "L", number>;
+  actions: { total: number; open: number; done: number; cancelled: number; overdue: number; completion_rate: number };
+  projects: { project: { id: number; code: string; name: string } | null; fmeas: number; rows: number; H: number; open_h: number; actions_open: number }[];
+  causes: { cause: string; count: number }[];
+}
+export interface FmeaPrecheck {
+  enabled: boolean;
+  blocked: boolean;
+  items: { id: number; number: string; title: string; document_id: number; full_number: string; missing: number; rows: string[] }[];
 }

@@ -7,6 +7,7 @@ import {
   CalculatorOutlined,
   ExperimentOutlined,
   BarcodeOutlined,
+  AlertOutlined,
   AuditOutlined,
   CarryOutOutlined,
   BarChartOutlined,
@@ -142,6 +143,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "design-reviews",
     "inspections",
     "tolerance-stacks",
+    "fmeas",
     "self-checks",
     "delegations",
     "groups",
@@ -203,6 +205,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "tolerance-stacks",
           icon: <ColumnWidthOutlined />,
           label: <Link href="/tolerance-stacks">公差分析</Link>,
+        },
+        {
+          key: "fmeas",
+          icon: <AlertOutlined />,
+          label: <Link href="/fmeas">DFMEA</Link>,
         },
         {
           key: "forms",

@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type Review, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
@@ -39,6 +39,7 @@ export default function SubmitReviewModal({
   const [calc, setCalc] = useState<CalcPrecheck | null>(null);
   const [dr, setDr] = useState<DrPrecheck | null>(null);
   const [sc, setSc] = useState<ScPrecheck | null>(null);
+  const [fm, setFm] = useState<FmeaPrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -69,6 +70,10 @@ export default function SubmitReviewModal({
     api<ScPrecheck>(`/api/self-checks/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setSc(r.enabled && r.items.length ? r : null))
       .catch(() => setSc(null));
+    // DFMEA（P40）：送審文件的 AP＝H 項目要有對策
+    api<FmeaPrecheck>(`/api/fmeas/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setFm(r.enabled && r.items.length ? r : null))
+      .catch(() => setFm(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -116,7 +121,8 @@ export default function SubmitReviewModal({
   const calcBlocked = !!calc?.blocked;
   const drBlocked = !!dr?.blocked;
   const scBlocked = !!sc?.enforce && sc.missing > 0;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked;
+  const fmBlocked = !!fm?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked;
 
   return (
     <Modal
@@ -124,7 +130,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -227,6 +233,28 @@ export default function SubmitReviewModal({
                   </Link>{" "}
                   {a.title}（{a.owner?.display_name ?? "未指派"}
                   {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {fm && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="error"
+          showIcon
+          data-testid="submit-fmea"
+          message="DFMEA 有 AP＝H 的項目沒有對策，填寫對策後才能送審"
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {fm.items.map((x) => (
+                <li key={x.id}>
+                  <strong>{x.full_number}</strong>：
+                  <Link href={`/fmeas/${x.id}`} target="_blank">
+                    {x.number}
+                  </Link>{" "}
+                  {x.title}（{x.missing} 項：{x.rows.join("、")}）
                 </li>
               ))}
             </ul>
