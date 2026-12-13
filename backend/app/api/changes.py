@@ -173,3 +173,11 @@ def update_ecn(db: DB, user: Editor, ecn_id: int, body: ECNUpdate):
     audit.log(db, user, "update", "ecn", n.id, fields=sorted(data))
     db.commit()
     return _ecn_out(db, n)
+
+
+@router.get("/ecn/{ecn_id}/bom-diff")
+def ecn_bom_diff(db: DB, _: CurrentUser, ecn_id: int):
+    """ECN 受影響組立的 BOM 差異（P35）：原版次發行版 vs ECN 開出的新版本。"""
+    from app.services import bom_compare
+
+    return bom_compare.for_ecn(db, _ecn(db, ecn_id))

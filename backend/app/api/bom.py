@@ -176,6 +176,58 @@ def export_bom(db: DB, user: CurrentUser, doc_id: int, mode: str = "single", ver
     )
 
 
+def _compare(db, left_doc: int, left_version: int | None, right_doc: int | None, right_version: int | None,
+             levels: int, mode: str, details: bool) -> dict:
+    from app.services import bom_compare
+
+    ld = _load(db, left_doc)
+    rd = ld if right_doc in (None, left_doc) else _load(db, right_doc)
+    return bom_compare.compare(db, ld, bom.bom_version(ld, left_version), rd, bom.bom_version(rd, right_version),
+                               levels=levels, mode=mode, details=details)
+
+
+@router.get("/api/bom/compare")
+def compare_bom(
+    db: DB,
+    _: CurrentUser,
+    left_doc: int,
+    left_version: int | None = None,
+    right_doc: int | None = None,
+    right_version: int | None = None,
+    levels: Annotated[int, Query(ge=0, le=50)] = 0,
+    mode: str = "tree",
+    details: bool = False,
+):
+    """BOM 版次比較（P35）：left 是舊、right 是新；right_doc 省略表示同一份文件的另一個版本。"""
+    return _compare(db, left_doc, left_version, right_doc, right_version, levels, mode, details)
+
+
+@router.get("/api/bom/compare.xlsx")
+def compare_bom_xlsx(
+    db: DB,
+    user: CurrentUser,
+    left_doc: int,
+    left_version: int | None = None,
+    right_doc: int | None = None,
+    right_version: int | None = None,
+    levels: Annotated[int, Query(ge=0, le=50)] = 0,
+    mode: str = "tree",
+    details: bool = False,
+):
+    from app.services import bom_compare
+
+    r = _compare(db, left_doc, left_version, right_doc, right_version, levels, mode, details)
+    audit.log(db, user, "bom_compare_export", "document", r["right"]["document_id"], left=r["left"]["number"] + " " + r["left"]["label"],
+              right=r["right"]["number"] + " " + r["right"]["label"], mode=mode)
+    db.commit()
+    name = f"{r['right']['number'] or 'BOM'}_BOM比較.xlsx"
+    return Response(
+        bom_compare.export_excel(r),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": _disposition(name)},
+    )
+
+
 @router.get("/api/documents/{doc_id}/pack")
 def pack(db: DB, user: CurrentUser, doc_id: int, originals: bool = False):
     """整個 BOM 樹的檔案（最新發行版，沒發行用最新版本）加 BOM.xlsx 打包成 zip。
