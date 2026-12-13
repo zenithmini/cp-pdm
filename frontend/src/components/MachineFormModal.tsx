@@ -1,0 +1,176 @@
+"use client";
+
+import { App, Col, DatePicker, Form, Input, Modal, Row, Select, Typography } from "antd";
+import dayjs from "dayjs";
+import { useEffect, useState } from "react";
+import DocPicker from "@/components/DocPicker";
+import { api, type MachineDetail, type MachineStatus } from "@/lib/api";
+
+type Values = {
+  serial: string;
+  model: number[];
+  customer?: string;
+  order_no?: string;
+  site?: string;
+  status: MachineStatus;
+  built_on?: dayjs.Dayjs | null;
+  shipped_on?: dayjs.Dayjs | null;
+  note?: string;
+};
+
+const day = (d?: dayjs.Dayjs | null) => (d ? d.format("YYYY-MM-DD") : null);
+
+/** 新增或修改機台。狀態改成已出貨時，系統依出貨日當時的發行版凍結實際組態。 */
+export default function MachineFormModal({
+  open,
+  machine,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  machine: MachineDetail | null;
+  onClose: () => void;
+  onSaved: (m: MachineDetail) => void;
+}) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm<Values>();
+  const [saving, setSaving] = useState(false);
+  const status = Form.useWatch("status", form);
+
+  useEffect(() => {
+    if (!open) return;
+    form.resetFields();
+    form.setFieldsValue(
+      machine
+        ? {
+            serial: machine.serial,
+            model: [machine.model.id],
+            customer: machine.customer,
+            order_no: machine.order_no,
+            site: machine.site,
+            status: machine.status,
+            built_on: machine.built_on ? dayjs(machine.built_on) : null,
+            shipped_on: machine.shipped_on ? dayjs(machine.shipped_on) : null,
+            note: machine.note,
+          }
+        : { status: "building", model: [] },
+    );
+  }, [open, machine, form]);
+
+  async function save() {
+    let v: Values;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return;
+    }
+    const body = {
+      serial: v.serial.trim(),
+      model_document_id: v.model[0],
+      customer: v.customer ?? "",
+      order_no: v.order_no ?? "",
+      site: v.site ?? "",
+      status: v.status,
+      built_on: day(v.built_on),
+      shipped_on: day(v.shipped_on),
+      note: v.note ?? "",
+    };
+    setSaving(true);
+    try {
+      const m = machine
+        ? await api<MachineDetail>(`/api/machines/${machine.id}`, { method: "PUT", json: body })
+        : await api<MachineDetail>("/api/machines", { method: "POST", json: body });
+      message.success(m.config_frozen_at && !machine?.config_frozen_at ? `已儲存並凍結 ${m.serial} 的組態` : "已儲存");
+      onSaved(m);
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const frozen = !!machine?.config_frozen_at;
+  return (
+    <Modal
+      title={machine ? `修改機台 ${machine.serial}` : "新增機台"}
+      open={open}
+      onCancel={onClose}
+      onOk={save}
+      confirmLoading={saving}
+      width={680}
+      okButtonProps={{ "data-testid": "machine-save" } as never}
+      destroyOnClose
+    >
+      <Form form={form} layout="vertical">
+        <Row gutter={12}>
+          <Col span={10}>
+            <Form.Item name="serial" label="機台序號" rules={[{ required: true, whitespace: true, message: "請填寫序號" }]}>
+              <Input placeholder="例如 M-2027-015" maxLength={64} data-testid="machine-serial" />
+            </Form.Item>
+          </Col>
+          <Col span={14}>
+            <Form.Item
+              name="model"
+              label="機種（頂層組立）"
+              rules={[{ required: true, type: "array", min: 1, message: "請選擇機種" }]}
+              extra={frozen ? "組態已凍結，不能更換機種" : undefined}
+            >
+              <DocPicker
+                maxCount={1}
+                initial={machine ? [{ id: machine.model.id, doc_number: machine.model.full_number, title: machine.model.title } as never] : []}
+                placeholder="輸入組立圖號或名稱"
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Row gutter={12}>
+          <Col span={10}>
+            <Form.Item name="customer" label="客戶">
+              <Input maxLength={100} data-testid="machine-customer" />
+            </Form.Item>
+          </Col>
+          <Col span={7}>
+            <Form.Item name="order_no" label="訂單號">
+              <Input maxLength={64} />
+            </Form.Item>
+          </Col>
+          <Col span={7}>
+            <Form.Item name="status" label="狀態">
+              <Select
+                data-testid="machine-status"
+                options={[
+                  { value: "building", label: "組裝中" },
+                  { value: "shipped", label: "已出貨" },
+                  { value: "retired", label: "已報廢／回收" },
+                ]}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Row gutter={12}>
+          <Col span={10}>
+            <Form.Item name="site" label="安裝地點">
+              <Input maxLength={200} />
+            </Form.Item>
+          </Col>
+          <Col span={7}>
+            <Form.Item name="built_on" label="組裝完成日">
+              <DatePicker style={{ width: "100%" }} />
+            </Form.Item>
+          </Col>
+          <Col span={7}>
+            <Form.Item name="shipped_on" label="出貨日" extra={status === "shipped" ? "空白時用今天" : undefined}>
+              <DatePicker style={{ width: "100%" }} disabledDate={(d) => d.isAfter(dayjs(), "day")} />
+            </Form.Item>
+          </Col>
+        </Row>
+        <Form.Item name="note" label="備註">
+          <Input.TextArea rows={2} />
+        </Form.Item>
+        {status === "shipped" && !frozen && (
+          <Typography.Text type="secondary">儲存後依出貨日當時各圖面的發行版凍結實際組態，之後改版不會影響這台機台的組態。</Typography.Text>
+        )}
+      </Form>
+    </Modal>
+  );
+}

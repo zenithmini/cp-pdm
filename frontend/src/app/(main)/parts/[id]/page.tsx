@@ -7,6 +7,7 @@ import Link from "next/link";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import DocMachines from "@/components/DocMachines";
 import PartDocuments from "@/components/PartDocuments";
 import WhereUsed from "@/components/WhereUsed";
 import PartFormModal from "@/components/PartFormModal";
@@ -119,6 +120,10 @@ export default function PartPage() {
 
       <Card title="被引用（用到這個外購件的組立）">
         <WhereUsed partId={part.id} />
+      </Card>
+
+      <Card title="出貨機台（實際組態用到這個外購件）">
+        <DocMachines partId={part.id} />
       </Card>
 
       <Card title="相似外購件">
