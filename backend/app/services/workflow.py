@@ -299,6 +299,9 @@ def submit_release(
     from app.services import self_checks
 
     self_checks.submit_guard(db, docs)
+    from app.services import fmea
+
+    fmea.submit_guard(db, docs)
 
     first = docs[0]
     default_title = f"{first.full_number} {first.title}" + (f" 等 {len(docs)} 份" if len(docs) > 1 else "")
@@ -538,6 +541,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         from app.services import self_checks
 
         self_checks.submit_guard(db, [item.document for item in req.items])
+        from app.services import fmea
+
+        fmea.submit_guard(db, [item.document for item in req.items])
         self_checks.on_submitted(db, req)
         for item in req.items:
             d = item.document

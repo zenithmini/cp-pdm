@@ -13,7 +13,7 @@ export default function LessonFromSource({
   size,
   label = "整理成設計經驗",
 }: {
-  sourceType: "field_report" | "ecr" | "submittal" | "design_review" | "inspection";
+  sourceType: "field_report" | "ecr" | "submittal" | "design_review" | "inspection" | "fmea_row";
   sourceId: number;
   size?: "small" | "middle";
   label?: string;

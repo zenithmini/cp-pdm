@@ -33,6 +33,7 @@ import DocCalcs from "@/components/DocCalcs";
 import DocDesignReviews from "@/components/DocDesignReviews";
 import DocInspections from "@/components/DocInspections";
 import DocToleranceStacks from "@/components/DocToleranceStacks";
+import DocFmeas from "@/components/DocFmeas";
 import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
@@ -112,6 +113,13 @@ export default function DocumentPage() {
       .catch(() => setTsStale(0));
   }, [id]);
   useEffect(loadTsStale, [loadTsStale]);
+  const [fmeaOpenH, setFmeaOpenH] = useState(0);
+  const loadFmea = useCallback(() => {
+    api<{ open_h: number }>(`/api/documents/${id}/fmeas`)
+      .then((r) => setFmeaOpenH(r.open_h))
+      .catch(() => setFmeaOpenH(0));
+  }, [id]);
+  useEffect(loadFmea, [loadFmea]);
   const [sc, setSc] = useState<{ enabled: boolean; applicable: boolean; state: string } | null>(null);
   const loadSc = useCallback(() => {
     api<{ enabled: boolean; applicable: boolean; state: string }>(`/api/documents/${id}/self-check`)
@@ -471,6 +479,15 @@ export default function DocumentPage() {
                       </Badge>
                     ),
                     children: tab === "ts" ? <DocToleranceStacks docId={doc.id} canCreate={canEdit(user)} /> : null,
+                  },
+                  {
+                    key: "fmea",
+                    label: (
+                      <Badge count={fmeaOpenH} size="small" offset={[8, -2]} data-testid="doc-fmea-badge">
+                        DFMEA
+                      </Badge>
+                    ),
+                    children: tab === "fmea" ? <DocFmeas docId={doc.id} canCreate={canEdit(user)} onChanged={loadFmea} /> : null,
                   },
                 ]
               : []),

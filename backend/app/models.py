@@ -1977,3 +1977,79 @@ class SelfCheckItem(Base):
 
     self_check: Mapped[SelfCheck] = relationship(back_populates="items")
     reviewed_by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P40 DFMEA
+
+
+class Fmea(Base):
+    """設計失效模式與影響分析（DFMEA）：掛在一份組立或零件文件上，逐列評分 S／O／D 並追蹤對策。"""
+
+    __tablename__ = "fmeas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), default="", index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(255), default="")
+    scope: Mapped[str] = mapped_column(Text, default="")
+    team: Mapped[str] = mapped_column(String(255), default="")
+    # draft 編輯中 / active 已確認
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    needs_review: Mapped[bool] = mapped_column(default=False, server_default=false(), index=True)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion | None] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
+    rows: Mapped[list["FmeaRow"]] = relationship(
+        back_populates="fmea", order_by="FmeaRow.sort, FmeaRow.id", cascade="all, delete-orphan"
+    )
+
+
+class FmeaRow(Base):
+    """一列失效模式：項目或功能、失效模式、影響、原因、現行管制、S／O／D、AP 與對策。"""
+
+    __tablename__ = "fmea_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fmea_id: Mapped[int] = mapped_column(ForeignKey("fmeas.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    item: Mapped[str] = mapped_column(String(255), default="")
+    failure_mode: Mapped[str] = mapped_column(Text, default="")
+    effect: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[int | None] = mapped_column(Integer)
+    cause: Mapped[str] = mapped_column(Text, default="")
+    prevention: Mapped[str] = mapped_column(Text, default="")
+    occurrence: Mapped[int | None] = mapped_column(Integer)
+    detection_ctrl: Mapped[str] = mapped_column(Text, default="")
+    detection: Mapped[int | None] = mapped_column(Integer)
+    ap: Mapped[str] = mapped_column(String(1), default="", index=True)
+    rpn: Mapped[int | None] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(Text, default="")
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    # "" 未指定 / open 進行中 / done 已完成 / cancelled 不採取
+    action_status: Mapped[str] = mapped_column(String(16), default="", index=True)
+    action_taken: Mapped[str] = mapped_column(Text, default="")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    new_severity: Mapped[int | None] = mapped_column(Integer)
+    new_occurrence: Mapped[int | None] = mapped_column(Integer)
+    new_detection: Mapped[int | None] = mapped_column(Integer)
+    new_ap: Mapped[str] = mapped_column(String(1), default="")
+    new_rpn: Mapped[int | None] = mapped_column(Integer)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    lesson_id: Mapped[int | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"))
+    inspection_id: Mapped[int | None] = mapped_column(ForeignKey("inspections.id", ondelete="SET NULL"))
+
+    fmea: Mapped[Fmea] = relationship(back_populates="rows")
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    document: Mapped[Document | None] = relationship()
+    lesson: Mapped["Lesson | None"] = relationship()
+    inspection: Mapped["Inspection | None"] = relationship()
