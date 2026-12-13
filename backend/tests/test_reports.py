@@ -73,7 +73,7 @@ def test_dashboard_is_personal(client, admin, make_user):
     eng = client.get("/api/dashboard/me", headers=u["eng"]).json()
     assert eng["counts"] == {
         "pending": 0, "returned": 0, "checkouts": 1, "ecrs": 1, "ecns": 0, "unread": eng["counts"]["unread"],
-        "deliverables": 0, "deliverables_overdue": 0, "transmittals": 0, "transmittals_overdue": 0, "numbers_expiring": 0, "field_reports": 0, "periodic_review": 0, "submittals": 0, "submittals_overdue": 0, "paper_recall": 0, "paper_loans": 0,
+        "deliverables": 0, "deliverables_overdue": 0, "transmittals": 0, "transmittals_overdue": 0, "numbers_expiring": 0, "field_reports": 0, "periodic_review": 0, "submittals": 0, "submittals_overdue": 0, "paper_recall": 0, "paper_loans": 0, "dr_actions": 0, "dr_actions_overdue": 0,
     }
     assert eng["checkouts"][0]["number"] == "RSH320AC0000" and eng["checkouts"][0]["days"] == 0
     assert eng["ecrs"][0]["priority"] == "high"
