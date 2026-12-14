@@ -155,6 +155,13 @@ export default function BomRollup({ docId, versionId }: { docId: number; version
         </Col>
       </Row>
 
+      <Typography.Text type="secondary">
+        這裡只算材料與處理費。要含加工途程、組裝工時、匯率換算與管銷利潤，請{" "}
+        <Link href={`/estimates?new=${docId}`} data-testid="rollup-estimate">
+          建立成本估算單
+        </Link>
+        。
+      </Typography.Text>
       {diff !== null && Math.abs(diff) > 0.05 && (
         <Alert
           type="info"

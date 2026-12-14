@@ -2737,3 +2737,107 @@ class PrototypeIssueComment(Base):
 
     issue: Mapped[PrototypeIssue] = relationship(back_populates="comments")
     user: Mapped[User | None] = relationship()
+
+
+# ---------- P52：成本估算與報價 BOM ----------
+
+
+class WorkCenter(Base):
+    """工作中心與費率：kind = machining 加工 / assembly 組裝 / other。"""
+
+    __tablename__ = "work_centers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="machining")
+    hourly_rate: Mapped[float | None] = mapped_column(Float)
+    setup_rate: Mapped[float | None] = mapped_column(Float)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ItemOperation(Base):
+    """料號加工途程：每批換線分鐘、每件分鐘；委外工序用委外單價。"""
+
+    __tablename__ = "item_operations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=10)
+    work_center_id: Mapped[int | None] = mapped_column(ForeignKey("work_centers.id", ondelete="RESTRICT"), index=True)
+    description: Mapped[str] = mapped_column(String(200), default="")
+    setup_min: Mapped[float] = mapped_column(Float, default=0)
+    cycle_min: Mapped[float] = mapped_column(Float, default=0)
+    outsourced: Mapped[bool] = mapped_column(default=False)
+    outsource_price: Mapped[float | None] = mapped_column(Float)
+    outsource_currency: Mapped[str] = mapped_column(String(8), default="TWD")
+
+    work_center: Mapped[WorkCenter | None] = relationship()
+
+
+class ExchangeRate(Base):
+    __tablename__ = "exchange_rates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    currency: Mapped[str] = mapped_column(String(8), unique=True, index=True)
+    rate_to_twd: Mapped[float] = mapped_column(Float)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class CostEstimate(Base):
+    """成本估算單：status = draft 草稿 / approved 已核定 / void 作廢。snapshot 為凍結的成本明細。"""
+
+    __tablename__ = "cost_estimates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    customer: Mapped[str] = mapped_column(String(100), default="", index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    top_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    option_value_ids: Mapped[list] = mapped_column(JSON, default=list)
+    option_snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    batch_qty: Mapped[float] = mapped_column(Float, default=1)
+    overhead_pct: Mapped[float] = mapped_column(Float, default=0)
+    contingency_pct: Mapped[float] = mapped_column(Float, default=0)
+    margin_pct: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    totals: Mapped[dict] = mapped_column(JSON, default=dict)
+    frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    copied_from_id: Mapped[int | None] = mapped_column(ForeignKey("cost_estimates.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    top_document: Mapped[Document | None] = relationship()
+    version: Mapped[DocumentVersion | None] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    adjustments: Mapped[list["CostEstimateAdjustment"]] = relationship(
+        back_populates="estimate", cascade="all, delete-orphan", order_by="CostEstimateAdjustment.id"
+    )
+
+
+class CostEstimateAdjustment(Base):
+    """手動調整列（包裝運費、安裝試車、客製治具…），amount 可為負（折讓）。"""
+
+    __tablename__ = "cost_estimate_adjustments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    estimate_id: Mapped[int] = mapped_column(ForeignKey("cost_estimates.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(100), default="")
+    category: Mapped[str] = mapped_column(String(16), default="other")
+    amount: Mapped[float] = mapped_column(Float, default=0)
+
+    estimate: Mapped[CostEstimate] = relationship(back_populates="adjustments")

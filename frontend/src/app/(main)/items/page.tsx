@@ -9,6 +9,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import ItemFormModal from "@/components/ItemFormModal";
 import ItemImportModal from "@/components/ItemImportModal";
+import ItemOperationsModal from "@/components/ItemOperationsModal";
 import ItemParamsModal from "@/components/ItemParamsModal";
 import PreferenceModal from "@/components/PreferenceModal";
 import PreferenceTag from "@/components/PreferenceTag";
@@ -56,6 +57,7 @@ function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily
   const [family, setFamily] = useState<number | undefined>(initialFamily);
   const [fams, setFams] = useState<ItemFamily[]>([]);
   const [paramsItem, setParamsItem] = useState<Item | null>(null);
+  const [opsItem, setOpsItem] = useState<Item | null>(null);
   const [marking, setMarking] = useState<Item | null>(null);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ItemPage | null>(null);
@@ -253,13 +255,16 @@ function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily
             ? [
                 {
                   title: "",
-                  width: user.role === "admin" ? 210 : 160,
+                  width: user.role === "admin" ? 260 : 210,
                   fixed: "right" as const,
                   render: (_: unknown, i: Item) => (
                     <Space size={0}>
                       <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditing(i)} aria-label={`編輯 ${i.number}`} />
                       <Button type="link" size="small" onClick={() => setParamsItem(i)} data-testid={`item-params-btn-${i.number}`}>
                         參數
+                      </Button>
+                      <Button type="link" size="small" onClick={() => setOpsItem(i)} data-testid={`item-ops-btn-${i.number}`}>
+                        途程
                       </Button>
                       {user.role === "admin" && (
                         <Button type="link" size="small" onClick={() => setMarking(i)} data-testid={`item-mark-${i.number}`}>
@@ -282,6 +287,7 @@ function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily
             : []),
         ]}
       />
+      <ItemOperationsModal item={opsItem} editable={editable} onClose={() => setOpsItem(null)} />
       <ItemParamsModal item={paramsItem} onClose={() => setParamsItem(null)} onSaved={() => load()} />
       <ItemFormModal
         open={!!editing}
