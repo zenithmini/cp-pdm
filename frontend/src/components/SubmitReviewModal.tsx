@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type AnnotationPrecheck, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type AnnotationPrecheck, type BomTree, type CalcPrecheck, type DfmPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
@@ -40,6 +40,7 @@ export default function SubmitReviewModal({
   const [dr, setDr] = useState<DrPrecheck | null>(null);
   const [sc, setSc] = useState<ScPrecheck | null>(null);
   const [fm, setFm] = useState<FmeaPrecheck | null>(null);
+  const [dfm, setDfm] = useState<DfmPrecheck | null>(null);
   const [ru, setRu] = useState<ReusePrecheck | null>(null);
   const [an, setAn] = useState<AnnotationPrecheck | null>(null);
 
@@ -76,6 +77,10 @@ export default function SubmitReviewModal({
     api<FmeaPrecheck>(`/api/fmeas/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setFm(r.enabled && r.items.length ? r : null))
       .catch(() => setFm(null));
+    // DFM 檢查（P53）：未完成或有未解決的必須項目
+    api<DfmPrecheck>(`/api/dfm/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setDfm(r.enabled && r.items.length ? r : null))
+      .catch(() => setDfm(null));
     // 限用料號（P41）：BOM 含限用件時提示或擋下
     api<ReusePrecheck>(`/api/reuse/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setRu(r.enabled && r.items.length ? r : null))
@@ -132,9 +137,10 @@ export default function SubmitReviewModal({
   const drBlocked = !!dr?.blocked;
   const scBlocked = !!sc?.enforce && sc.missing > 0;
   const fmBlocked = !!fm?.blocked;
+  const dfmBlocked = !!dfm?.blocked;
   const ruBlocked = !!ru?.blocked;
   const anBlocked = !!an?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || ruBlocked || anBlocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || dfmBlocked || ruBlocked || anBlocked;
 
   return (
     <Modal
@@ -142,7 +148,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={anBlocked ? "送出（圖面標註不符合規範）" : fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={anBlocked ? "送出（圖面標註不符合規範）" : dfmBlocked ? "送出（DFM 檢查未完成）" : fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -316,6 +322,27 @@ export default function SubmitReviewModal({
                     {x.number}
                   </Link>{" "}
                   {x.title}（{x.missing} 項：{x.rows.join("、")}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {dfm && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={dfm.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-dfm"
+          message={dfm.blocked ? "DFM 檢查未完成或有必須項目不符合，處理後才能送審" : "DFM 檢查尚未完成"}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {dfm.items.map((x) => (
+                <li key={x.document_id}>
+                  <Link href={`/documents/${x.document_id}?tab=dfm`} target="_blank">
+                    {x.full_number}
+                  </Link>{" "}
+                  {x.title}：{x.reasons.join("、")}
                 </li>
               ))}
             </ul>

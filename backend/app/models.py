@@ -2841,3 +2841,130 @@ class CostEstimateAdjustment(Base):
     amount: Mapped[float] = mapped_column(Float, default=0)
 
     estimate: Mapped[CostEstimate] = relationship(back_populates="adjustments")
+
+
+# ---------- P53：設計檢查清單 DFM／DFA ----------
+
+
+class DfmRule(Base):
+    """DFM 規則：依製程（sheet_metal／machining／turning／welding／casting／molding）。
+    check 為空時人工判定；param_min／param_max：參數與 value 比較；param_ratio_min／param_ratio_max：param ÷ ref_param 與 value 比較。"""
+
+    __tablename__ = "dfm_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    process: Mapped[str] = mapped_column(String(16), index=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    guidance: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(8), default="should")
+    check: Mapped[str] = mapped_column(String(16), default="")
+    param: Mapped[str] = mapped_column(String(32), default="")
+    ref_param: Mapped[str] = mapped_column(String(32), default="")
+    value: Mapped[float | None] = mapped_column(Float)
+    material_category: Mapped[str] = mapped_column(String(40), default="")
+    standard_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    clause: Mapped[str] = mapped_column(String(64), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    standard_document: Mapped[Document | None] = relationship()
+
+
+class DfmReview(Base):
+    """一份文件的 DFM 檢查（對應版次）：status = draft 填寫中 / completed 已完成。"""
+
+    __tablename__ = "dfm_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True, index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    processes: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion | None] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    completed_by: Mapped[User | None] = relationship(foreign_keys=[completed_by_id])
+    items: Mapped[list["DfmReviewItem"]] = relationship(back_populates="review", cascade="all, delete-orphan",
+                                                        order_by="DfmReviewItem.sort")
+
+
+class DfmReviewItem(Base):
+    """檢查項目：規則快照＋判定 result = ok / ng / na（空白＝未判定）。auto_* 為自動判定結果。"""
+
+    __tablename__ = "dfm_review_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("dfm_reviews.id", ondelete="CASCADE"), index=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("dfm_rules.id", ondelete="SET NULL"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    process: Mapped[str] = mapped_column(String(16), default="")
+    code: Mapped[str] = mapped_column(String(32), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    guidance: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(8), default="should")
+    auto_result: Mapped[str] = mapped_column(String(8), default="")
+    auto_text: Mapped[str] = mapped_column(String(255), default="")
+    result: Mapped[str] = mapped_column(String(8), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    countermeasure: Mapped[str] = mapped_column(Text, default="")
+    resolved: Mapped[bool] = mapped_column(default=False)
+
+    review: Mapped[DfmReview] = relationship(back_populates="items")
+
+
+class DfaAnalysis(Base):
+    """組立的 DFA 分析（對應版次）：status = draft / completed。totals 為最近一次計算結果。"""
+
+    __tablename__ = "dfa_analyses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"))
+    version_label: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    totals: Mapped[dict] = mapped_column(JSON, default=dict)
+    copied_from_id: Mapped[int | None] = mapped_column(ForeignKey("dfa_analyses.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    created_by: Mapped[User] = relationship()
+    rows: Mapped[list["DfaRow"]] = relationship(back_populates="analysis", cascade="all, delete-orphan", order_by="DfaRow.sort")
+
+
+class DfaRow(Base):
+    """DFA 子件列：必要性三問（相對運動、必須不同材質、必須可拆）任一為是＝理論必要；取放與裝入難度換算秒數。"""
+
+    __tablename__ = "dfa_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("dfa_analyses.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    path: Mapped[str] = mapped_column(String(64), default="")
+    number: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(String(255), default="")
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    kind: Mapped[str] = mapped_column(String(16), default="make")
+    moves: Mapped[bool] = mapped_column(default=False)
+    diff_material: Mapped[bool] = mapped_column(default=False)
+    separate: Mapped[bool] = mapped_column(default=False)
+    all_needed: Mapped[bool] = mapped_column(default=False)
+    handling: Mapped[str] = mapped_column(String(16), default="easy")
+    insertion: Mapped[str] = mapped_column(String(16), default="align")
+    note: Mapped[str] = mapped_column(Text, default="")
+    idea: Mapped[str] = mapped_column(Text, default="")
+
+    analysis: Mapped[DfaAnalysis] = relationship(back_populates="rows")

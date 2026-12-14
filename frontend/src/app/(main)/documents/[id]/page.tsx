@@ -34,6 +34,7 @@ import DocCalcs from "@/components/DocCalcs";
 import DocDesignReviews from "@/components/DocDesignReviews";
 import DocInspections from "@/components/DocInspections";
 import DocToleranceStacks from "@/components/DocToleranceStacks";
+import DocDfm from "@/components/DocDfm";
 import DocFmeas from "@/components/DocFmeas";
 import DocRequirements from "@/components/DocRequirements";
 import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
@@ -516,6 +517,11 @@ export default function DocumentPage() {
                       </Badge>
                     ),
                     children: tab === "fmea" ? <DocFmeas docId={doc.id} canCreate={canEdit(user)} onChanged={loadFmea} /> : null,
+                  },
+                  {
+                    key: "dfm",
+                    label: "DFM／DFA",
+                    children: tab === "dfm" ? <DocDfm key={latest.id} docId={doc.id} editable={canEdit(user)} /> : null,
                   },
                 ]
               : []),
