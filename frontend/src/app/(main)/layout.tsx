@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  BlockOutlined,
+  RadarChartOutlined,
   SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
@@ -153,6 +155,8 @@ function Shell({ children }: { children: React.ReactNode }) {
     "requirements",
     "timesheets",
     "reuse",
+    "part-search",
+    "item-families",
     "machines",
     "eol",
     "spare-quotes",
@@ -340,6 +344,16 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "reuse",
           icon: <StarOutlined />,
           label: <Link href="/reuse">共用件</Link>,
+        },
+        {
+          key: "part-search",
+          icon: <RadarChartOutlined />,
+          label: <Link href="/part-search">相似件搜尋</Link>,
+        },
+        {
+          key: "item-families",
+          icon: <BlockOutlined />,
+          label: <Link href="/item-families">零件族</Link>,
         },
         {
           key: "machines",

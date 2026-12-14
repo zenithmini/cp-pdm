@@ -35,7 +35,8 @@ export default function ReuseSuggest({
   useEffect(() => {
     clearTimeout(timer.current);
     const text = `${query.name ?? ""}${query.spec ?? ""}`.trim();
-    if (text.length < 2) {
+    const hasParams = !!query.family_id && Object.values(query.params ?? {}).some((v) => v !== null && v !== undefined && v !== "");
+    if (text.length < 2 && !hasParams) {
       setItems([]);
       resultRef.current?.([]);
       return;

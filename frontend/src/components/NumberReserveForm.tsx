@@ -3,8 +3,9 @@
 import { CopyOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Row, Segmented, Select, Space, Tag, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
+import FamilyParamsInput, { compactParams } from "@/components/FamilyParamsInput";
 import ReuseSuggest from "@/components/ReuseSuggest";
-import { api, DOC_TYPES, type Deliverable, type NumberItem, type NumberRule, type Project } from "@/lib/api";
+import { api, DOC_TYPES, type Deliverable, type ItemFamily, type NumberItem, type NumberRule, type Project } from "@/lib/api";
 
 type Preview = { key: string; numbers: string[]; exhausted: boolean };
 
@@ -20,6 +21,9 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
   const [result, setResult] = useState<NumberItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const [fams, setFams] = useState<ItemFamily[]>([]);
+  const [familyId, setFamilyId] = useState<number | undefined>();
+  const [fparams, setFparams] = useState<Record<string, string | number | null | undefined>>({});
 
   const ruleId = Form.useWatch("rule_id", form) as number | undefined;
   const values = Form.useWatch("values", form) as (string | null)[] | undefined;
@@ -31,7 +35,9 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
 
   useEffect(() => {
     api<Project[]>("/api/projects").then(setProjects).catch(() => undefined);
+    api<ItemFamily[]>("/api/item-families?active_only=true").then(setFams).catch(() => undefined);
   }, []);
+  const fam = fams.find((f) => f.id === familyId);
   useEffect(() => {
     if (!form.getFieldValue("rule_id") && rules.length) form.setFieldValue("rule_id", rules[0].id);
   }, [rules, form]);
@@ -208,7 +214,29 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
               </Form.Item>
             </Col>
           </Row>
-          <ReuseSuggest query={{ kind: "item", name: title }} hint="申請新圖號前，先看看有沒有現成的零件可以沿用" testid="number-reuse" />
+          <Space direction="vertical" size={8} style={{ width: "100%", marginBottom: 16 }}>
+            <Space wrap>
+              <Typography.Text>零件族（選填，用參數找現成零件）</Typography.Text>
+              <Select
+                allowClear
+                placeholder="例如：軸"
+                style={{ width: 160 }}
+                value={familyId}
+                onChange={(v) => {
+                  setFamilyId(v);
+                  setFparams({});
+                }}
+                options={fams.map((f) => ({ value: f.id, label: f.name }))}
+                data-testid="number-family"
+              />
+            </Space>
+            {fam && <FamilyParamsInput fields={fam.fields} value={fparams} onChange={setFparams} only="number" testid="number-param" width={130} />}
+          </Space>
+          <ReuseSuggest
+            query={{ kind: "item", name: title, family_id: familyId ?? null, params: compactParams(fparams) }}
+            hint="申請新圖號前，先看看有沒有現成的零件可以沿用"
+            testid="number-reuse"
+          />
           <Form.Item name="note" label="備註">
             <Input.TextArea rows={2} />
           </Form.Item>

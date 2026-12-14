@@ -4,10 +4,9 @@ import { Alert, Spin } from "antd";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { api } from "@/lib/api";
 import { collectTriangles, signatureFromTriangles } from "@/lib/geometry";
+import { loadModel } from "@/lib/modelLoader";
 
 /** 伺服器沒有這個檔案的外形特徵時，由瀏覽器計算後回寫（相似件搜尋用）；失敗不影響檢視 */
 async function writeBackGeometry(geometryUrl: string, obj: THREE.Object3D) {
@@ -19,43 +18,6 @@ async function writeBackGeometry(geometryUrl: string, obj: THREE.Object3D) {
   } catch {
     // 忽略
   }
-}
-
-interface OcctMesh {
-  attributes: { position: { array: number[] }; normal?: { array: number[] } };
-  index: { array: number[] };
-  color?: [number, number, number];
-}
-
-async function loadStep(buffer: ArrayBuffer): Promise<THREE.Object3D> {
-  const occtimportjs = (await import("occt-import-js")).default;
-  const occt = await occtimportjs({ locateFile: () => "/occt-import-js.wasm" });
-  const result = occt.ReadStepFile(new Uint8Array(buffer), null);
-  if (!result.success) throw new Error("STEP 檔案解析失敗");
-  const group = new THREE.Group();
-  for (const m of result.meshes as OcctMesh[]) {
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute("position", new THREE.Float32BufferAttribute(m.attributes.position.array, 3));
-    if (m.attributes.normal) geom.setAttribute("normal", new THREE.Float32BufferAttribute(m.attributes.normal.array, 3));
-    else geom.computeVertexNormals();
-    geom.setIndex(new THREE.Uint32BufferAttribute(Uint32Array.from(m.index.array), 1));
-    const color = m.color ? new THREE.Color(m.color[0], m.color[1], m.color[2]) : new THREE.Color(0xb8c4d0);
-    group.add(new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.6, side: THREE.DoubleSide })));
-  }
-  return group;
-}
-
-async function loadModel(buffer: ArrayBuffer, ext: string): Promise<THREE.Object3D> {
-  if (ext === "stl") {
-    const geom = new STLLoader().parse(buffer);
-    geom.computeVertexNormals();
-    return new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: 0xb8c4d0, metalness: 0.2, roughness: 0.6 }));
-  }
-  if (ext === "glb" || ext === "gltf") {
-    const gltf = await new GLTFLoader().parseAsync(buffer, "");
-    return gltf.scene;
-  }
-  return loadStep(buffer);
 }
 
 /** 在瀏覽器顯示 STEP / STL / glTF 3D 模型（拖曳旋轉、滾輪縮放、右鍵平移） */

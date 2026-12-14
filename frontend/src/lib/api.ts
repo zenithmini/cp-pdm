@@ -479,6 +479,12 @@ export const ACTIONS: Record<string, string> = {
   option_rule_create: "新增選配規則",
   option_rule_delete: "刪除選配規則",
   machine_options: "修改機台配置",
+  item_family_create: "新增零件族",
+  item_family_update: "修改零件族",
+  item_family_delete: "刪除零件族",
+  item_params: "修改料號參數",
+  item_params_bulk: "批次套用零件族",
+  geometry_backfill: "補算 3D 外形特徵",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -1745,6 +1751,12 @@ export interface Item {
   alt?: ReuseAlt | null;
   uses?: number;
   projects?: number;
+  family: FamilyBrief | null;
+  params: Record<string, string | number>;
+  params_text: string;
+  params_label: string;
+  params_missing: string[];
+  params_orphans: Record<string, string | number>;
 }
 export interface ItemPage {
   total: number;
@@ -1773,6 +1785,8 @@ export interface ItemImportRow {
   category?: string;
   weight?: number | null;
   note?: string;
+  family?: string | null;
+  params?: string | null;
 }
 export interface ItemImport {
   rows: ItemImportRow[];
@@ -3639,6 +3653,8 @@ export interface ReuseRecommendIn {
   exclude_kind?: "" | "item" | "part";
   exclude_id?: number | null;
   limit?: number;
+  family_id?: number | null;
+  params?: Record<string, unknown>;
 }
 export interface ReuseBrief {
   kind: "item" | "part";
@@ -4660,3 +4676,129 @@ export function validateOptions(groups: OptionGroup[], ids: number[]): string[] 
   }
   return errors;
 }
+
+
+// ---------------------------------------------------------------- P49 相似零件搜尋
+
+export type FamilyFieldType = "number" | "select" | "text";
+export const FAMILY_FIELD_TYPES: Record<FamilyFieldType, string> = { number: "數字", select: "選單", text: "文字" };
+export interface FamilyField {
+  key: string;
+  label: string;
+  unit: string;
+  type: FamilyFieldType;
+  required: boolean;
+  bbox: 0 | 1 | 2 | null;
+  options?: string[];
+}
+export interface FamilyBrief {
+  id: number;
+  code: string;
+  name: string;
+  active: boolean;
+}
+export interface ItemFamily extends FamilyBrief {
+  description: string;
+  keywords: string;
+  fields: FamilyField[];
+  seq: number;
+  item_count: number;
+  complete_count: number;
+}
+export interface FamilyOverview {
+  families: ItemFamily[];
+  items: number;
+  classified: number;
+  unclassified: number;
+}
+export interface ParamsSuggest {
+  family: FamilyBrief | null;
+  dims: number[] | null;
+  params: Record<string, number>;
+  hint: string | null;
+}
+export interface UnclassifiedItem {
+  id: number;
+  number: string;
+  name: string;
+  spec: string;
+  material: string;
+  document_id: number | null;
+  version_id: number | null;
+  has_thumbnail: boolean;
+  dims: number[] | null;
+  suggested_family: FamilyBrief | null;
+  suggested_params: Record<string, number>;
+}
+export interface ParamDeviation {
+  key: string;
+  label: string;
+  value: number;
+  limit: number;
+  diff: number;
+  pct: number;
+  text: string;
+}
+export interface ParamSearchRow extends ReuseCandidate {
+  surface_treatment: string;
+  family: FamilyBrief | null;
+  params: Record<string, string | number>;
+  params_text: string;
+  params_label: string;
+  params_missing: string[];
+  deviations: ParamDeviation[];
+}
+export interface ParamSearchResult {
+  family: ItemFamily;
+  matches: ParamSearchRow[];
+  near: ParamSearchRow[];
+  searched: number;
+  near_pct: number;
+}
+export interface GeometryCoverage {
+  total: number;
+  with_signature: number;
+  missing_stl: number;
+  missing_other: number;
+}
+export interface GeometryHit {
+  document_id: number;
+  number: string;
+  title: string;
+  state: DocState;
+  released: boolean;
+  version_id: number;
+  has_thumbnail: boolean;
+  score: number;
+  dims: number[];
+  item:
+    | (ReuseMark & {
+        id: number;
+        number: string;
+        name: string;
+        material: string;
+        status: ItemStatus;
+        family: FamilyBrief | null;
+        params_text: string;
+        params_label: string;
+      })
+    | null;
+  uses: number;
+  projects: number;
+}
+export interface GeometryResult {
+  query: { dims: number[]; volume: number; area: number };
+  items: GeometryHit[];
+  coverage: GeometryCoverage;
+}
+export interface GeometryFilters {
+  size_min?: number | null;
+  size_max?: number | null;
+  material?: string;
+  family_id?: number | null;
+  released_only?: boolean;
+  include_restricted?: boolean;
+  limit?: number;
+}
+/** 尺寸顯示：150 × 20 × 20 */
+export const fmtDims = (d: number[] | null | undefined) => (d && d.length ? d.map((x) => Math.round(x * 10) / 10).join(" × ") : "—");

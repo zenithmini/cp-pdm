@@ -9,6 +9,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import ItemFormModal from "@/components/ItemFormModal";
 import ItemImportModal from "@/components/ItemImportModal";
+import ItemParamsModal from "@/components/ItemParamsModal";
 import PreferenceModal from "@/components/PreferenceModal";
 import PreferenceTag from "@/components/PreferenceTag";
 import {
@@ -19,6 +20,7 @@ import {
   ITEM_STATUS,
   type ErpStatus,
   type Item,
+  type ItemFamily,
   type ItemPage,
   type ItemStatus,
   type OutboxEvent,
@@ -43,7 +45,7 @@ const OUTBOX_EVENTS: Record<string, string> = {
   "ecn.effective": "ECN 已生效",
 };
 
-function ItemsTab({ initialQ }: { initialQ: string }) {
+function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily?: number }) {
   const user = useCurrentUser();
   const editable = canEdit(user);
   const { message } = App.useApp();
@@ -51,6 +53,9 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
   const [status, setStatus] = useState<ItemStatus | undefined>();
   const [erp, setErp] = useState<ErpStatus | undefined>();
   const [pref, setPref] = useState<Preference | undefined>();
+  const [family, setFamily] = useState<number | undefined>(initialFamily);
+  const [fams, setFams] = useState<ItemFamily[]>([]);
+  const [paramsItem, setParamsItem] = useState<Item | null>(null);
   const [marking, setMarking] = useState<Item | null>(null);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ItemPage | null>(null);
@@ -63,13 +68,19 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
     if (status) sp.set("status", status);
     if (erp) sp.set("erp", erp);
     if (pref) sp.set("preference", pref);
+    if (family !== undefined) sp.set("family", String(family));
     setLoading(true);
     api<ItemPage>(`/api/items?${sp}`)
       .then(setData)
       .catch((e) => message.error(e.message))
       .finally(() => setLoading(false));
-  }, [q, status, erp, pref, page, message]);
+  }, [q, status, erp, pref, family, page, message]);
   useEffect(load, [load]);
+  useEffect(() => {
+    api<ItemFamily[]>("/api/item-families?active_only=true")
+      .then(setFams)
+      .catch(() => setFams([]));
+  }, []);
 
   async function toggle(i: Item) {
     try {
@@ -138,6 +149,18 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
           options={(["preferred", "restricted", "normal"] as Preference[]).map((k) => ({ value: k, label: PREFERENCE[k].label }))}
           data-testid="items-pref-filter"
         />
+        <Select<number>
+          allowClear
+          placeholder="零件族"
+          style={{ width: 130 }}
+          value={family}
+          onChange={(v) => {
+            setFamily(v);
+            setPage(1);
+          }}
+          options={[{ value: 0, label: "未分類" }, ...fams.map((f) => ({ value: f.id, label: f.name }))]}
+          data-testid="items-family-filter"
+        />
         <span style={{ flex: 1 }} />
         {editable && (
           <>
@@ -185,6 +208,19 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
             render: (n?: number) => (n ? <Link href="/reuse?tab=usage">{n} 個組立</Link> : <Typography.Text type="secondary">—</Typography.Text>),
           },
           { title: "規格", dataIndex: "spec", width: 130, render: (v: string) => v || "—" },
+          {
+            title: "零件族／參數",
+            width: 200,
+            render: (_, i) =>
+              i.family ? (
+                <span data-testid={`item-params-${i.number}`}>
+                  <Tag style={{ marginInlineEnd: 4 }}>{i.family.name}</Tag>
+                  <Typography.Text style={{ fontSize: 12 }}>{i.params_text || "—"}</Typography.Text>
+                </span>
+              ) : (
+                <Typography.Text type="secondary">—</Typography.Text>
+              ),
+          },
           { title: "材質", dataIndex: "material", width: 90, render: (v: string) => v || "—" },
           { title: "單位", dataIndex: "unit", width: 60 },
           { title: "類別", dataIndex: "category", width: 100, render: (v: string) => v || "—" },
@@ -217,11 +253,14 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
             ? [
                 {
                   title: "",
-                  width: user.role === "admin" ? 160 : 110,
+                  width: user.role === "admin" ? 210 : 160,
                   fixed: "right" as const,
                   render: (_: unknown, i: Item) => (
                     <Space size={0}>
                       <Button type="text" size="small" icon={<EditOutlined />} onClick={() => setEditing(i)} aria-label={`編輯 ${i.number}`} />
+                      <Button type="link" size="small" onClick={() => setParamsItem(i)} data-testid={`item-params-btn-${i.number}`}>
+                        參數
+                      </Button>
                       {user.role === "admin" && (
                         <Button type="link" size="small" onClick={() => setMarking(i)} data-testid={`item-mark-${i.number}`}>
                           標記
@@ -243,6 +282,7 @@ function ItemsTab({ initialQ }: { initialQ: string }) {
             : []),
         ]}
       />
+      <ItemParamsModal item={paramsItem} onClose={() => setParamsItem(null)} onSaved={() => load()} />
       <ItemFormModal
         open={!!editing}
         item={editing === "new" ? null : editing}
@@ -443,7 +483,7 @@ function ItemsPage() {
         activeKey={tab}
         onChange={(k) => router.replace(k === "erp" ? "/items?tab=erp" : "/items")}
         items={[
-          { key: "items", label: "料號", children: <ItemsTab initialQ={search.get("q") ?? ""} /> },
+          { key: "items", label: "料號", children: <ItemsTab initialQ={search.get("q") ?? ""} initialFamily={search.get("family") ? Number(search.get("family")) : undefined} /> },
           ...(user.role === "admin" ? [{ key: "erp", label: "ERP 同步紀錄", children: <OutboxTab /> }] : []),
         ]}
       />
