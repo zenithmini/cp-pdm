@@ -1350,6 +1350,8 @@ class FieldReport(Base):
     resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 第一次處理（P28 統計用）
+    machine_id: Mapped[int | None] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), index=True)  # P45
+    machine_serial_text: Mapped[str] = mapped_column(String(64), default="", server_default="")
     track_token: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -1360,6 +1362,7 @@ class FieldReport(Base):
     assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
     resolved_by: Mapped[User | None] = relationship(foreign_keys=[resolved_by_id])
     ecr: Mapped["ChangeRequest | None"] = relationship()
+    machine: Mapped["Machine | None"] = relationship()
     photos: Mapped[list["FieldReportPhoto"]] = relationship(
         back_populates="report", order_by="FieldReportPhoto.id", cascade="all, delete-orphan", passive_deletes=True
     )
@@ -2227,3 +2230,89 @@ class TimesheetEntry(Base):
     document: Mapped[Document | None] = relationship()
     deliverable: Mapped["Deliverable | None"] = relationship()
     change_notice: Mapped["ChangeNotice | None"] = relationship()
+
+
+# ---------------------------------------------------------------- P45 機台序號履歷
+
+
+class Machine(Base):
+    """一台機台（序號）：機種（頂層組立）、客戶、出貨日；出貨時凍結實際組態。"""
+
+    __tablename__ = "machines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    serial: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    customer: Mapped[str] = mapped_column(String(100), default="", index=True)
+    order_no: Mapped[str] = mapped_column(String(64), default="")
+    site: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(16), default="building", index=True)  # building / shipped / retired
+    built_on: Mapped[date | None] = mapped_column(Date)
+    shipped_on: Mapped[date | None] = mapped_column(Date, index=True)
+    config_frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    config_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 組態依哪個時間點的發行版
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document] = relationship()
+    project: Mapped[Project | None] = relationship()
+    created_by: Mapped[User | None] = relationship()
+    config_lines: Mapped[list["MachineConfigLine"]] = relationship(
+        back_populates="machine", order_by="MachineConfigLine.seq", cascade="all, delete-orphan", passive_deletes=True
+    )
+    retrofits: Mapped[list["MachineRetrofit"]] = relationship(
+        back_populates="machine", order_by="MachineRetrofit.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class MachineConfigLine(Base):
+    """凍結的實際組態（as-built）一列：level 0 是頂層組立。"""
+
+    __tablename__ = "machine_config_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    level: Mapped[int] = mapped_column(Integer, default=0)
+    path: Mapped[str] = mapped_column(String(200), default="")
+    find_no: Mapped[str] = mapped_column(String(20), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="document")  # document / part / unresolved
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"), index=True)
+    number: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(String(255), default="")
+    revision: Mapped[str | None] = mapped_column(String(8))
+    original_revision: Mapped[str | None] = mapped_column(String(8))
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    total_quantity: Mapped[float] = mapped_column(Float, default=1)
+    unit: Mapped[str] = mapped_column(String(16), default="PCS")
+    replaced_by_ecn_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    machine: Mapped[Machine] = relationship(back_populates="config_lines")
+    document: Mapped[Document | None] = relationship()
+    part: Mapped["PurchasedPart | None"] = relationship()
+    replaced_by_ecn: Mapped["ChangeNotice | None"] = relationship()
+
+
+class MachineRetrofit(Base):
+    """ECN 對已出貨機台的回收改裝追蹤：pending 待改裝、done 已改裝、not_needed 不需改裝。"""
+
+    __tablename__ = "machine_retrofits"
+    __table_args__ = (UniqueConstraint("machine_id", "ecn_item_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    ecn_item_id: Mapped[int] = mapped_column(ForeignKey("change_notice_items.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship(back_populates="retrofits")
+    ecn_item: Mapped[ChangeNoticeItem] = relationship()
+    done_by: Mapped[User | None] = relationship()

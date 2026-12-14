@@ -23,6 +23,7 @@ async def create_report(
     name: Annotated[str, Form()] = "",
     company: Annotated[str, Form()] = "",
     contact: Annotated[str, Form()] = "",
+    machine_serial: Annotated[str, Form()] = "",
     photos: Annotated[list[UploadFile] | None, File()] = None,
 ):
     ip = login_guard.client_ip(request)
@@ -52,7 +53,8 @@ async def create_report(
             raise HTTPException(422, "照片太大（每張最多 15 MB）")
         datas.append(data)
     r = field_reports.create(
-        db, v, category=category, description=description, name=name, company=company, contact=contact, photos=datas, user=user, ip=ip
+        db, v, category=category, description=description, name=name, company=company, contact=contact, photos=datas, user=user, ip=ip,
+        machine_serial=machine_serial,
     )
     db.commit()
     return {"number": r.number, "track_token": r.track_token, "track_url": f"/q/r/{r.track_token}"}
@@ -171,3 +173,17 @@ def convert(db: DB, user: Editor, report_id: int):
     r = _get(db, report_id)
     ecr = _act(db, field_reports.convert_to_ecr, r, user)
     return {"ecr_id": ecr.id, "ecr_number": ecr.number, "report": field_reports.out(r, detail=True)}
+
+
+class MachineIn(BaseModel):
+    machine_id: int | None = None
+
+
+@router.put("/api/field-reports/{report_id}/machine")
+def set_machine(db: DB, user: Editor, report_id: int, body: MachineIn):
+    from app.services import machines
+
+    r = _get(db, report_id)
+    _act(db, machines.set_field_report_machine, r, user, body.machine_id)
+    db.refresh(r)
+    return field_reports.out(r, detail=True)

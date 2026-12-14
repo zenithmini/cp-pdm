@@ -307,9 +307,17 @@ def copy_bom(src: DocumentVersion | None, dst: DocumentVersion) -> None:
 # ---------------------------------------------------------------- 展開、Where-used
 
 
+def _aware(dt):
+    """SQLite 讀回來的時間沒有時區（存的是 UTC），比較前補上。"""
+    from datetime import timezone
+
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 def version_as_of(doc: Document, at) -> DocumentVersion | None:
     """某個時間點當時的發行版（at 之前或同時發行的最後一版）；沒有則 None。"""
-    released = [v for v in doc.versions if v.released_at and v.released_at <= at]
+    at = _aware(at)
+    released = [v for v in doc.versions if v.released_at and _aware(v.released_at) <= at]
     return released[-1] if released else None
 
 
@@ -320,7 +328,7 @@ def structure_version(doc: Document, released_only: bool = False, as_of=None) ->
         rel = version_as_of(doc, as_of)
         if rel:
             return rel
-        older = [v for v in doc.versions if v.created_at and v.created_at <= as_of]
+        older = [v for v in doc.versions if v.created_at and _aware(v.created_at) <= _aware(as_of)]
         return older[-1] if older else None
     rel = doc.latest_released_version
     if rel or released_only:

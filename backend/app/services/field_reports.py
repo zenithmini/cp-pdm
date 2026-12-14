@@ -164,6 +164,7 @@ def create(
     photos: list[bytes] | None = None,
     user: User | None = None,
     ip: str = "",
+    machine_serial: str = "",
 ) -> FieldReport:
     from app.storage import get_storage
 
@@ -202,6 +203,10 @@ def create(
     db.add(r)
     db.flush()
     r.number = f"FR-{r.id:05d}"
+    if (machine_serial or "").strip():
+        from app.services import machines
+
+        machines.match_field_report(db, r, machine_serial)
     st = get_storage()
     for n, (data, w, h) in enumerate(processed, 1):
         key = f"field-reports/{r.id}/{n}.jpg"
@@ -216,6 +221,8 @@ def create(
     body = f"{who} 回報「{CATEGORIES[category]}」：{description[:200]}"
     if old:
         body += f"\n注意：回報的是舊版 {v.revision}，最新版是 {latest.revision}。"
+    if r.machine_serial_text:
+        body += f"\n機台序號：{r.machine_serial_text}" + ("" if r.machine_id else "（系統裡沒有這台機台）")
     if processed:
         body += f"\n附 {len(processed)} 張照片。"
     notify(db, handlers(db, doc), f"現場回報：{_subject(r)}", body, _link(r), exclude=user)
@@ -362,6 +369,8 @@ def out(r: FieldReport, detail: bool = False) -> dict:
             "user": _user_brief(r.reporter_user),
         },
         "assignee": _user_brief(r.assignee),
+        "machine": {"id": r.machine.id, "serial": r.machine.serial, "customer": r.machine.customer} if r.machine else None,
+        "machine_serial_text": r.machine_serial_text,
         "photo_count": len(r.photos),
         "ecr": {"id": r.ecr.id, "number": r.ecr.number, "status": r.ecr.status.value} if r.ecr else None,
         "resolution": r.resolution,

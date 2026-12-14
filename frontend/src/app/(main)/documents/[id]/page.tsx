@@ -39,6 +39,7 @@ import DocRequirements from "@/components/DocRequirements";
 import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
+import DocMachines from "@/components/DocMachines";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
 import AiSuggestions from "@/components/ai/AiSuggestions";
@@ -704,6 +705,11 @@ export default function DocumentPage() {
               key: "transmittals",
               label: "發圖紀錄",
               children: tab === "transmittals" ? <DocTransmittals docId={doc.id} /> : null,
+            },
+            {
+              key: "machines",
+              label: "出貨機台",
+              children: tab === "machines" ? <DocMachines documentId={doc.id} /> : null,
             },
             {
               key: "paper",

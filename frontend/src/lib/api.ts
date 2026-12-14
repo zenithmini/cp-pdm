@@ -448,6 +448,14 @@ export const ACTIONS: Record<string, string> = {
   ecn_disposition_done: "完成 ECN 舊版處置",
   ecn_disposition_undone: "取消完成 ECN 舊版處置",
   ecn_effectivity_settings: "修改 ECN 生效設定",
+  machine_create: "新增機台",
+  machine_update: "修改機台",
+  machine_delete: "刪除機台",
+  machine_freeze: "凍結機台組態",
+  machine_retrofit: "更新機台改裝",
+  machine_import: "匯入機台",
+  machine_settings: "修改機台提醒設定",
+  field_report_machine: "指定現場回報的機台",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -2260,6 +2268,8 @@ export interface FieldReport {
   reporter: { name: string; company: string; contact: string; user: UserBrief | null; ip?: string };
   assignee: UserBrief | null;
   photo_count: number;
+  machine?: { id: number; serial: string; customer: string } | null;
+  machine_serial_text?: string;
   ecr: { id: number; number: string; status: ECRStatus } | null;
   resolution: string;
   resolved_by: UserBrief | null;
@@ -4055,3 +4065,165 @@ export interface EcnEffSettings {
   require_before_execute: boolean;
   remind_overdue: boolean;
 }
+
+// ---------------------------------------------------------------- P45 機台序號履歷
+
+export type MachineStatus = "building" | "shipped" | "retired";
+export type RetrofitStatus = "pending" | "done" | "not_needed";
+export type MachineCategory = "old" | "mismatch" | "unknown" | "retrofitted";
+export interface Machine {
+  id: number;
+  serial: string;
+  model: { id: number; full_number: string; doc_number: string | null; title: string };
+  project: { id: number; code: string; name: string } | null;
+  customer: string;
+  order_no: string;
+  site: string;
+  status: MachineStatus;
+  status_label: string;
+  built_on: string | null;
+  shipped_on: string | null;
+  config_frozen_at: string | null;
+  config_as_of: string | null;
+  config_revision: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  line_count: number;
+  lag_lines: number;
+  pending_retrofits: number;
+  mismatch: number;
+}
+export interface MachineLine {
+  id: number;
+  seq: number;
+  level: number;
+  path: string;
+  find_no: string;
+  kind: "document" | "part" | "unresolved";
+  document_id: number | null;
+  part_id: number | null;
+  number: string;
+  name: string;
+  revision: string | null;
+  original_revision: string | null;
+  quantity: number;
+  total_quantity: number;
+  unit: string;
+  replaced_by_ecn: { id: number; number: string } | null;
+  current_revision: string | null;
+  lag: number;
+  lag_ecns: { id: number; number: string; title: string; to_revision: string | null }[];
+}
+export interface Retrofit {
+  id: number;
+  status: RetrofitStatus;
+  status_label: string;
+  note: string;
+  done_at: string | null;
+  done_by: string | null;
+  created_at: string | null;
+}
+export interface MachineEcnRow {
+  ecn: { id: number; number: string; title: string; executed_at: string | null };
+  item_id: number;
+  document: { id: number; full_number: string; title: string };
+  revision: string | null;
+  to_revision: string | null;
+  effectivity_text: string;
+  category: MachineCategory;
+  category_label: string;
+  retrofit: Retrofit | null;
+}
+export interface MachineDetail extends Machine {
+  lines: MachineLine[];
+  ecns: MachineEcnRow[];
+  field_reports: {
+    id: number;
+    number: string;
+    status: FieldReportStatus;
+    category: string;
+    description: string;
+    created_at: string | null;
+    document: { id: number; doc_number: string | null; title: string };
+  }[];
+  can_edit: boolean;
+  can_refreeze: boolean;
+}
+export interface MachineList {
+  items: Machine[];
+  options: {
+    models: { id: number; full_number: string; title: string }[];
+    customers: string[];
+    statuses: { value: MachineStatus; label: string }[];
+  };
+}
+export interface MachineBrief {
+  id: number;
+  serial: string;
+  customer: string;
+  status: MachineStatus;
+  status_label: string;
+  shipped_on: string | null;
+  built_on: string | null;
+}
+export interface MachineUsing extends MachineBrief {
+  revisions: string[];
+  quantity: number;
+  replaced_by_ecn_id: number | null;
+  model: { id: number; doc_number: string | null; title: string } | null;
+}
+export interface EcnMachineRow {
+  machine: MachineBrief;
+  revision: string | null;
+  category: MachineCategory;
+  category_label: string;
+  retrofit: Retrofit | null;
+}
+export interface EcnMachines {
+  executed: boolean;
+  total: number;
+  mismatch: number;
+  pending: number;
+  items: {
+    id: number;
+    document: { id: number; full_number: string; title: string };
+    from_revision: string;
+    to_revision: string | null;
+    effectivity: EffectivityKind;
+    effective_serial: string;
+    effective_date: string | null;
+    rows: EcnMachineRow[];
+    counts: Record<MachineCategory, number>;
+    shipped_qty: number | null;
+    warning: string | null;
+    retrofit: { total: number; done: number; pending: number; not_needed: number };
+  }[];
+}
+export interface MachineImportRow {
+  row: number;
+  serial: string;
+  model: string;
+  action: "create" | "update" | "error";
+  status: string | null;
+  errors: string[];
+  freeze?: boolean;
+}
+export interface MachineImport {
+  rows: MachineImportRow[];
+  counts: Record<"create" | "update" | "error", number>;
+  committed?: { created: number; updated: number; frozen: number };
+}
+export interface MachineSettings {
+  remind: boolean;
+  retrofit_days: number;
+}
+export const MACHINE_STATUS_COLOR: Record<MachineStatus, string> = { building: "blue", shipped: "green", retired: "default" };
+export const MACHINE_CATEGORY_COLOR: Record<MachineCategory, string> = {
+  old: "gold",
+  mismatch: "red",
+  unknown: "default",
+  retrofitted: "green",
+};
+

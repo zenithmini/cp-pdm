@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import FieldReportMachine from "@/components/FieldReportMachine";
 import LessonFromSource from "@/components/LessonFromSource";
 import { api, FIELD_REPORT_STATUS, type FieldReport } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -147,6 +148,9 @@ export default function FieldReportPage() {
             )}
           </Descriptions.Item>
           <Descriptions.Item label="聯絡方式">{r.reporter.contact || "—"}</Descriptions.Item>
+          <Descriptions.Item label="機台">
+            <FieldReportMachine report={r} editable={editable} onChange={setR} />
+          </Descriptions.Item>
           <Descriptions.Item label="處理人">{r.assignee?.display_name ?? "—"}</Descriptions.Item>
           {r.first_response_at && <Descriptions.Item label="首次回應">{time(r.first_response_at)}</Descriptions.Item>}
           {r.resolved_at && (

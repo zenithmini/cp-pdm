@@ -291,6 +291,7 @@ def add_disposition(db: Session, ecn: ChangeNotice, it: ChangeNoticeItem, user: 
     db.add(d)
     db.flush()
     _refresh_done(db, ecn, user)
+    _sync_machines(db, ecn)
     audit.log(db, user, "ecn_disposition_create", "ecn", ecn.id, number=ecn.number, document=it.document.full_number,
               location=d.location, disposition_action=d.action, qty=d.qty)
     if d.owner and d.owner_id != user.id:
@@ -298,6 +299,14 @@ def add_disposition(db: Session, ecn: ChangeNotice, it: ChangeNoticeItem, user: 
                f"{it.document.full_number} {LOCATIONS[d.location]} {d.qty:g} → {ACTIONS[d.action]}"
                + (f"，預定 {d.due_date.isoformat()} 完成" if d.due_date else ""), f"/changes/ecn/{ecn.id}")
     return d
+
+
+def _sync_machines(db: Session, ecn: ChangeNotice) -> None:
+    """已出貨回收改裝的處置：替用舊版的已出貨機台建立改裝紀錄（P45）。"""
+    if ecn.executed_at:
+        from app.services import machines
+
+        machines.sync_retrofits(db, ecn)
 
 
 def update_disposition(db: Session, d: EcnDisposition, user: User, data: dict) -> None:
@@ -311,6 +320,7 @@ def update_disposition(db: Session, d: EcnDisposition, user: User, data: dict) -
         setattr(d, k, val)
     db.flush()
     audit.log(db, user, "ecn_disposition_update", "ecn", ecn.id, number=ecn.number, disposition=d.id, fields=sorted(data))
+    _sync_machines(db, ecn)
     if d.owner_id and d.owner_id != old_owner and d.owner_id != user.id:
         notify(db, [d.owner], f"ECN 處置指派給你：{ecn.number}",
                f"{d.ecn_item.document.full_number} {LOCATIONS[d.location]} {d.qty:g} → {ACTIONS[d.action]}", f"/changes/ecn/{ecn.id}")

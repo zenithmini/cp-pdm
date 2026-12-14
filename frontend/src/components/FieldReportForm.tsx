@@ -15,6 +15,7 @@ export default function FieldReportForm({ token, data, onCancel }: { token: stri
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [contact, setContact] = useState("");
+  const [serial, setSerial] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [me, setMe] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export default function FieldReportForm({ token, data, onCancel }: { token: stri
     form.append("name", name);
     form.append("company", company);
     form.append("contact", contact);
+    form.append("machine_serial", serial);
     photos.forEach((p) => form.append("photos", p, p.name || "photo.jpg"));
     const headers: Record<string, string> = {};
     if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
@@ -120,6 +122,18 @@ export default function FieldReportForm({ token, data, onCancel }: { token: stri
             onChange={(e) => setDescription(e.target.value)}
             placeholder="例如：A-A 剖面孔位與現場螺栓差 5 mm"
             style={{ marginTop: 6 }}
+          />
+        </div>
+        <div>
+          <Typography.Text strong>機台序號（選填）</Typography.Text>
+          <Input
+            size="large"
+            value={serial}
+            onChange={(e) => setSerial(e.target.value)}
+            maxLength={64}
+            placeholder="機台銘牌上的序號，例如 M-2027-015"
+            style={{ marginTop: 6 }}
+            data-testid="fr-serial"
           />
         </div>
         <div>
