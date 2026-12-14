@@ -57,7 +57,7 @@ export default function MachineImportModal({ open, onClose, onDone }: { open: bo
     >
       <Space direction="vertical" style={{ width: "100%" }}>
         <Typography.Text type="secondary">
-          前 20 列內要有表頭：序號、機種圖號，以及客戶、訂單、地點、組裝日、出貨日、狀態（組裝中／已出貨／已報廢）、專案、備註。
+          前 20 列內要有表頭：序號、機種圖號，以及客戶、訂單、地點、組裝日、出貨日、狀態（組裝中／已出貨／已報廢）、專案、備註、選配（例如 MOTOR=M15;GUARD=SIDE）。
           已登記的序號會更新資料；狀態空白時，有出貨日視為已出貨。已出貨的機台依出貨日當時的發行版凍結組態。
         </Typography.Text>
         <Upload
@@ -102,6 +102,7 @@ export default function MachineImportModal({ open, onClose, onDone }: { open: bo
                 { title: "序號", dataIndex: "serial", width: 130 },
                 { title: "機種", dataIndex: "model", width: 140 },
                 { title: "狀態", dataIndex: "status", width: 90 },
+                { title: "選配", dataIndex: "options", width: 160, render: (v?: string | null) => v || "" },
                 {
                   title: "說明",
                   render: (_, r) =>

@@ -40,6 +40,7 @@ import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
 import DocMachines from "@/components/DocMachines";
+import DocOptions from "@/components/DocOptions";
 import DocSpares from "@/components/DocSpares";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
@@ -522,6 +523,11 @@ export default function DocumentPage() {
                     ),
                   },
                   { key: "where-used", label: "被引用", children: <WhereUsed docId={doc.id} /> },
+                  {
+                    key: "options",
+                    label: "選配",
+                    children: tab === "options" ? <DocOptions docId={doc.id} editable={canEdit(user)} /> : null,
+                  },
                   {
                     key: "spares",
                     label: "備品",

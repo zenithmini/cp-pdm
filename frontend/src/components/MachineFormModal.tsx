@@ -4,6 +4,7 @@ import { App, Col, DatePicker, Form, Input, Modal, Row, Select, Typography } fro
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import OptionPicker from "@/components/OptionPicker";
 import { api, type MachineDetail, type MachineStatus } from "@/lib/api";
 
 type Values = {
@@ -16,6 +17,7 @@ type Values = {
   built_on?: dayjs.Dayjs | null;
   shipped_on?: dayjs.Dayjs | null;
   note?: string;
+  options?: number[];
 };
 
 const day = (d?: dayjs.Dayjs | null) => (d ? d.format("YYYY-MM-DD") : null);
@@ -36,6 +38,9 @@ export default function MachineFormModal({
   const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
   const status = Form.useWatch("status", form);
+  const model = Form.useWatch("model", form);
+  const modelId = model?.[0];
+  const [hasOptions, setHasOptions] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -52,6 +57,7 @@ export default function MachineFormModal({
             built_on: machine.built_on ? dayjs(machine.built_on) : null,
             shipped_on: machine.shipped_on ? dayjs(machine.shipped_on) : null,
             note: machine.note,
+            options: machine.options,
           }
         : { status: "building", model: [] },
     );
@@ -74,6 +80,7 @@ export default function MachineFormModal({
       built_on: day(v.built_on),
       shipped_on: day(v.shipped_on),
       note: v.note ?? "",
+      ...(hasOptions && !frozen ? { options: v.options ?? [] } : {}),
     };
     setSaving(true);
     try {
@@ -164,6 +171,30 @@ export default function MachineFormModal({
             </Form.Item>
           </Col>
         </Row>
+        {modelId && !frozen && (
+          <Form.Item
+            name="options"
+            label="選配"
+            key={modelId}
+            hidden={!hasOptions}
+            extra={hasOptions ? "組態凍結時只放入選到的子組立與零件" : undefined}
+          >
+            <OptionPicker
+              modelId={modelId}
+              onLoaded={(gs) => {
+                setHasOptions(gs.length > 0);
+                // 換了機種：舊配置不屬於新機種時改用新機種的預設值
+                const all = new Set(gs.flatMap((g) => g.values.map((v) => v.id)));
+                const cur = form.getFieldValue("options") as number[] | undefined;
+                if (cur && cur.some((i) => !all.has(i)))
+                  form.setFieldValue("options", gs.flatMap((g) => g.values.filter((v) => v.is_default).map((v) => v.id)));
+              }}
+            />
+          </Form.Item>
+        )}
+        {frozen && machine?.options_label && (
+          <Typography.Paragraph type="secondary">選配：{machine.options_label}（已凍結，請由管理員在機台頁修改配置）</Typography.Paragraph>
+        )}
         <Form.Item name="note" label="備註">
           <Input.TextArea rows={2} />
         </Form.Item>

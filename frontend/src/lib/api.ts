@@ -470,6 +470,15 @@ export const ACTIONS: Record<string, string> = {
   spare_quote_create: "建立備品報價單",
   spare_quote_update: "修改備品報價單",
   spare_quote_status: "變更備品報價單狀態",
+  option_group_create: "新增選配群組",
+  option_group_update: "修改選配群組",
+  option_group_delete: "刪除選配群組",
+  option_value_create: "新增選項",
+  option_value_update: "修改選項",
+  option_value_delete: "刪除選項",
+  option_rule_create: "新增選配規則",
+  option_rule_delete: "刪除選配規則",
+  machine_options: "修改機台配置",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -4118,6 +4127,10 @@ export interface Machine {
   lag_lines: number;
   pending_retrofits: number;
   mismatch: number;
+  options: number[];
+  options_snapshot: OptionSnapshot[];
+  options_text: string;
+  options_label: string;
 }
 export interface MachineLine {
   id: number;
@@ -4233,6 +4246,7 @@ export interface MachineImportRow {
   status: string | null;
   errors: string[];
   freeze?: boolean;
+  options?: string | null;
 }
 export interface MachineImport {
   rows: MachineImportRow[];
@@ -4522,4 +4536,127 @@ export interface SpareQuote {
   created_by: UserBrief | null;
   lines?: SpareQuoteLine[];
   warnings?: { number: string; name: string; message: string }[];
+}
+
+// ---------------------------------------------------------------- 機種選配 BOM（P48）
+
+export type OptionMode = "single" | "multi";
+export type OptionRuleKind = "requires" | "excludes";
+export const OPTION_MODE: Record<OptionMode, string> = { single: "單選", multi: "複選" };
+export const OPTION_RULE: Record<OptionRuleKind, string> = { requires: "需要", excludes: "不能同時選" };
+export interface OptionSnapshot {
+  value_id: number;
+  group_code: string;
+  group_name: string;
+  code: string;
+  name: string;
+}
+export interface OptionItem {
+  id: number;
+  kind: "document" | "part";
+  target_id: number;
+  number: string;
+  name: string;
+  quantity_override: number | null;
+  link: string;
+}
+export interface OptionRule {
+  id: number;
+  kind: OptionRuleKind;
+  kind_label: string;
+  target_value_id: number;
+  target: string;
+  note: string;
+}
+export interface OptionValue {
+  id: number;
+  code: string;
+  name: string;
+  is_default: boolean;
+  note: string;
+  items: OptionItem[];
+  rules: OptionRule[];
+  usage: { shipped: number; building: number; total: number };
+}
+export interface OptionGroup {
+  id: number;
+  code: string;
+  name: string;
+  mode: OptionMode;
+  mode_label: string;
+  required: boolean;
+  note: string;
+  seq: number;
+  values: OptionValue[];
+}
+export interface ModelOptions {
+  model: { id: number; doc_number: string; title: string };
+  groups: OptionGroup[];
+  defaults: number[];
+  checks: { level: "error" | "warning" | "info"; message: string }[];
+  machines: number;
+  machines_without_options: number;
+}
+export interface OptionCandidate {
+  kind: "document" | "part";
+  id: number;
+  number: string;
+  name: string;
+  level: number;
+  path: string;
+  quantity: number;
+  unit: string;
+  has_bom: boolean;
+  mapped: string[];
+}
+export interface OptionPreviewLine {
+  path: string;
+  level: number;
+  kind: string;
+  number: string;
+  name: string;
+  revision: string | null;
+  quantity: number;
+  total_quantity: number;
+  unit: string;
+  option: boolean;
+  status: "kept" | "removed" | "changed";
+  configured_quantity: number | null;
+  configured_total: number | null;
+}
+export interface OptionPreview {
+  values: number[];
+  snapshot: OptionSnapshot[];
+  text: string;
+  errors: string[];
+  number: string;
+  lines: OptionPreviewLine[];
+  counts: { total: number; kept: number; removed: number; changed: number };
+}
+
+/** 依群組與規則檢查配置（和後端 model_options.validate 一致）。 */
+export function validateOptions(groups: OptionGroup[], ids: number[]): string[] {
+  const vals = new Map<number, { v: OptionValue; g: OptionGroup }>();
+  groups.forEach((g) => g.values.forEach((v) => vals.set(v.id, { v, g })));
+  const chosen = new Set(ids.filter((i) => vals.has(i)));
+  const label = (id: number) => {
+    const x = vals.get(id);
+    return x ? `${x.g.name}：${x.v.name}` : "";
+  };
+  const errors: string[] = [];
+  if (ids.some((i) => !vals.has(i))) errors.push("有選項不屬於這個機種");
+  for (const g of groups) {
+    const picked = g.values.filter((v) => chosen.has(v.id));
+    if (g.required && !picked.length) errors.push(`「${g.name}」必須選一個`);
+    if (g.mode === "single" && picked.length > 1) errors.push(`「${g.name}」只能選一個（選了 ${picked.map((v) => v.name).join("、")}）`);
+  }
+  for (const i of Array.from(chosen).sort((a, b) => a - b)) {
+    const v = vals.get(i)!.v;
+    for (const r of v.rules) {
+      const note = r.note ? `（${r.note}）` : "";
+      if (r.kind === "requires" && !chosen.has(r.target_value_id)) errors.push(`選了「${label(i)}」需要「${label(r.target_value_id)}」${note}`);
+      if (r.kind === "excludes" && chosen.has(r.target_value_id)) errors.push(`「${label(i)}」和「${label(r.target_value_id)}」不能同時選${note}`);
+    }
+  }
+  return errors;
 }
