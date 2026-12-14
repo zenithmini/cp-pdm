@@ -244,10 +244,16 @@ export default function RunPage() {
             .map((f) => (
               <Descriptions.Item key={f.key} label={f.label}>
                 {label(f.key, run.inputs[f.key])} {f.type === "number" ? f.unit : ""}
-                {run.source_fields.includes(f.key) && (
+                {run.source_links?.[f.key] ? (
                   <Typography.Text type="secondary" style={{ marginLeft: 4, fontSize: 12 }}>
-                    （帶入）
+                    （來自 <Link href={`/mech-calc/runs/${run.source_links[f.key].run_id}`}>{run.source_links[f.key].number ?? `#${run.source_links[f.key].run_id}`}</Link>）
                   </Typography.Text>
+                ) : (
+                  run.source_fields.includes(f.key) && (
+                    <Typography.Text type="secondary" style={{ marginLeft: 4, fontSize: 12 }}>
+                      （帶入）
+                    </Typography.Text>
+                  )
                 )}
               </Descriptions.Item>
             ))}

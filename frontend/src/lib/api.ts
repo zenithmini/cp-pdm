@@ -5532,7 +5532,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
@@ -5543,6 +5543,7 @@ export interface MechField {
   type: "number" | "select" | "material";
   options: { value: string; label: string }[];
   help: string;
+  show: Record<string, string[]>;
 }
 export interface MechToolDef {
   key: MechTool;
@@ -5587,11 +5588,34 @@ export interface MechResult {
     sizes?: { D: number; b: number }[];
     key?: { b: number; h: number; t1: number };
     thread?: Record<string, number>;
+    profile?: MechProfile;
+    max_work_mass?: number;
   };
+}
+export interface MechProfile {
+  time: number[];
+  speed: number[];
+  torque: { t0: number; t1: number; value: number; label: string }[];
+  rated_t: number;
+  max_t: number;
+}
+export interface MechLink {
+  run_id: number;
+  key: string;
+  number?: string;
+}
+export interface MechLinkSource {
+  id: number;
+  number: string;
+  title: string;
+  tool: MechTool;
+  tool_label: string;
+  ok: boolean;
 }
 export interface MechSource {
   values: Record<string, MechValue>;
   fields: Record<string, string>;
+  links: Record<string, MechLink>;
 }
 export interface MechDocBrief {
   id: number;
@@ -5622,6 +5646,7 @@ export interface MechRun extends MechRunRow {
   checks: MechCheck[];
   stale_fields: { key: string; label: string; old: MechValue; new: MechValue }[];
   source_fields: string[];
+  source_links: Record<string, MechLink>;
   notes: string[];
   extra: MechResult["extra"];
 }

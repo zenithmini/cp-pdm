@@ -120,6 +120,7 @@ export default function MechCalcForm({
   };
 
   const hidden = (f: MechField) => {
+    if (Object.entries(f.show ?? {}).some(([k, vals]) => !vals.includes(String(values[k] ?? "")))) return true;
     if (tool.key === "oring") {
       if (values.size !== "custom" && (f.key === "d1" || f.key === "d2")) return true;
       if (values.usage === "face" && ["mate_dia", "groove_dia", "gap"].includes(f.key)) return true;

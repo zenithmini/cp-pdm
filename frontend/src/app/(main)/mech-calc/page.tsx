@@ -9,7 +9,7 @@ import DocPicker from "@/components/DocPicker";
 import MechCalcForm, { defaults, type MechValues } from "@/components/MechCalcForms";
 import MechCalcResult, { OkTag } from "@/components/MechCalcResult";
 import PartSearchSelect from "@/components/PartSearchSelect";
-import { api, authUrl, type MechResult, type MechRun, type MechRunRow, type MechSettings, type MechSource, type MechTool, type MechTools } from "@/lib/api";
+import { api, authUrl, type MechResult, type MechLink, type MechLinkSource, type MechRun, type MechRunRow, type MechSettings, type MechSource, type MechTool, type MechTools } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 /** 計算工具：左側選工具，右側輸入與即時結果。 */
@@ -20,10 +20,13 @@ function Calculator({ meta }: { meta: MechTools }) {
   const user = useCurrentUser();
   const editable = canEdit(user);
   const runId = search.get("run");
-  const [toolKey, setToolKey] = useState<MechTool>((search.get("tool") as MechTool) || "bolt");
+  const [toolKey, setToolKey] = useState<MechTool>((search.get("tool") as MechTool) || "roller_cam");
   const tool = meta.tools.find((t) => t.key === toolKey) ?? meta.tools[0];
   const [values, setValues] = useState<MechValues>(() => defaults(tool));
   const [sources, setSources] = useState<Record<string, string>>({});
+  const [links, setLinks] = useState<Record<string, MechLink>>({});
+  const [linkRuns, setLinkRuns] = useState<MechLinkSource[]>([]);
+  const [linkRun, setLinkRun] = useState<number | null>(null);
   const [docId, setDocId] = useState<number | null>(search.get("document_id") ? Number(search.get("document_id")) : null);
   const [partId, setPartId] = useState<number | null>(null);
   const [result, setResult] = useState<MechResult | null>(null);
@@ -41,7 +44,8 @@ function Calculator({ meta }: { meta: MechTools }) {
         setToolKey(r.tool);
         const t = meta.tools.find((x) => x.key === r.tool)!;
         setValues({ ...defaults(t), ...r.inputs });
-        setSources(Object.fromEntries(r.source_fields.map((k) => [k, "紀錄中為帶入值"])));
+        setSources(Object.fromEntries(r.source_fields.map((k) => [k, r.source_links?.[k] ? `來自紀錄 ${r.source_links[k].number ?? r.source_links[k].run_id}` : "紀錄中為帶入值"])));
+        setLinks(r.source_links ?? {});
         setDocId(r.document?.id ?? null);
         setPartId(r.part?.id ?? null);
       })
@@ -53,10 +57,19 @@ function Calculator({ meta }: { meta: MechTools }) {
     const t = meta.tools.find((x) => x.key === k)!;
     setValues(defaults(t));
     setSources({});
+    setLinks({});
+    setLinkRun(null);
     setRun(null);
     setResult(null);
     router.replace(`/mech-calc?tool=${k}${docId ? `&document_id=${docId}` : ""}`);
   };
+
+  // 可以帶入這個工具的其他計算紀錄
+  useEffect(() => {
+    api<{ items: MechLinkSource[] }>(`/api/mech-calc/link-sources?tool=${tool.key}`)
+      .then((r) => setLinkRuns(r.items))
+      .catch(() => setLinkRuns([]));
+  }, [tool.key]);
 
   // 即時試算（防抖）
   useEffect(() => {
@@ -76,13 +89,14 @@ function Calculator({ meta }: { meta: MechTools }) {
   }, [tool.key, values]);
 
   const bringIn = useCallback(async () => {
-    if (!docId && !partId) {
-      message.warning("請先選零件文件或外購件");
+    if (!docId && !partId && !linkRun) {
+      message.warning("請先選零件文件、外購件或計算紀錄");
       return;
     }
     const sp = new URLSearchParams({ tool: tool.key });
     if (docId) sp.set("document_id", String(docId));
     if (partId) sp.set("part_id", String(partId));
+    if (linkRun) sp.set("run_id", String(linkRun));
     try {
       const s = await api<MechSource>(`/api/mech-calc/source?${sp}`);
       const n = Object.keys(s.values).length;
@@ -92,11 +106,17 @@ function Calculator({ meta }: { meta: MechTools }) {
       }
       setValues((v) => ({ ...v, ...s.values }));
       setSources((old) => ({ ...old, ...s.fields }));
+      setLinks((old) => {
+        const n = { ...old };
+        // 這次帶入的欄位若不是來自紀錄，移除舊的紀錄連結
+        Object.keys(s.values).forEach((k) => delete n[k]);
+        return { ...n, ...(s.links ?? {}) };
+      });
       message.success(`已帶入 ${n} 個欄位`);
     } catch (e) {
       message.error((e as Error).message);
     }
-  }, [docId, partId, tool.key, message]);
+  }, [docId, partId, linkRun, tool.key, message]);
 
   // 從文件頁進來時自動帶入一次
   const auto = useRef(false);
@@ -164,6 +184,19 @@ function Calculator({ meta }: { meta: MechTools }) {
             <div style={{ width: 240 }}>
               <PartSearchSelect value={partId} onChange={setPartId} placeholder="外購件（軸承、O 型環、油封…）" testid="mech-part" />
             </div>
+            {linkRuns.length > 0 && (
+              <Select
+                style={{ width: 260 }}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="從計算紀錄帶入（減速比、扭矩）"
+                value={linkRun ?? undefined}
+                onChange={(v) => setLinkRun(v ?? null)}
+                data-testid="mech-link-run"
+                options={linkRuns.map((x) => ({ value: x.id, label: `${x.number} ${x.tool_label}${x.title ? `：${x.title}` : ""}${x.ok ? "" : "（不合格）"}` }))}
+              />
+            )}
             <Button icon={<ImportOutlined />} onClick={bringIn} data-testid="mech-bring-in">
               帶入
             </Button>
@@ -174,13 +207,18 @@ function Calculator({ meta }: { meta: MechTools }) {
             values={values}
             onChange={setValues}
             sources={sources}
-            onSourceClear={(keys) =>
+            onSourceClear={(keys) => {
               setSources((s) => {
                 const n = { ...s };
                 keys.forEach((k) => delete n[k]);
                 return n;
-              })
-            }
+              });
+              setLinks((s) => {
+                const n = { ...s };
+                keys.forEach((k) => delete n[k]);
+                return n;
+              });
+            }}
           />
         </Card>
         <Card size="small" title="計算結果" style={{ marginTop: 12 }}>
@@ -196,6 +234,7 @@ function Calculator({ meta }: { meta: MechTools }) {
         docId={docId}
         partId={partId}
         sourceFields={Object.keys(sources)}
+        sourceLinks={Object.fromEntries(Object.entries(links).filter(([k]) => k in sources).map(([k, v]) => [k, { run_id: v.run_id, key: v.key }]))}
         onClose={() => setSaveOpen(false)}
         onSaved={(r) => {
           setSaveOpen(false);
@@ -215,6 +254,7 @@ function SaveModal(props: {
   docId: number | null;
   partId: number | null;
   sourceFields: string[];
+  sourceLinks: Record<string, { run_id: number; key: string }>;
   onClose: () => void;
   onSaved: (r: MechRun) => void;
 }) {
@@ -233,6 +273,7 @@ function SaveModal(props: {
         document_id: props.docId,
         part_id: props.partId,
         source_fields: props.sourceFields,
+        source_links: props.sourceLinks,
       };
       const r = await api<MechRun>(props.run ? `/api/mech-calc/runs/${props.run.id}` : "/api/mech-calc/runs", {
         method: props.run ? "PUT" : "POST",
@@ -417,7 +458,7 @@ function MechCalcPage() {
   return (
     <Card title="機構計算">
       <Typography.Paragraph type="secondary">
-        螺栓、軸承壽命、軸、平行鍵、壓縮彈簧、O 型環溝與油封的常用計算。輸入、公式、係數與判定都留在系統裡；可從料號參數、材料主檔與外購件規格帶入，
+        轉台與搖擺頭（滾齒凸輪、軸馬達選型、主軸承、夾緊扭矩），以及螺栓、軸承壽命、軸、平行鍵、壓縮彈簧、O 型環溝與油封的常用計算。輸入、公式、係數與判定都留在系統裡；可從料號參數、材料主檔與外購件規格帶入，
         結果可寫入計算書的關鍵結果。料號參數或材料改了，紀錄會標示「需重新計算」。
       </Typography.Paragraph>
       {!meta ? (

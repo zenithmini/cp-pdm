@@ -3,6 +3,7 @@
 import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import { Alert, Space, Table, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
+import MotionChart from "@/components/MotionChart";
 import type { MechCheck, MechOutput, MechResult } from "@/lib/api";
 
 const OK_COLOR = "#2f9e44";
@@ -111,7 +112,16 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
       {result.notes.map((n) => (
         <Alert key={n} type="info" showIcon message={n} />
       ))}
+      {result.extra?.max_work_mass != null && (
+        <div data-testid="mech-max-mass" style={{ border: "1px solid rgba(0,0,0,0.08)", borderRadius: 8, padding: "10px 14px" }}>
+          <Typography.Text type="secondary">可裝最大工件質量（目前偏心與切削條件、滿足靜安全係數）</Typography.Text>
+          <div style={{ fontSize: 28, fontWeight: 600, lineHeight: 1.3 }}>
+            {fmtNum(result.extra.max_work_mass)} <span style={{ fontSize: 14, fontWeight: 400 }}>kg</span>
+          </div>
+        </div>
+      )}
       <CheckTable checks={result.checks} />
+      {result.extra?.profile && <MotionChart profile={result.extra.profile} />}
       <OutputTable outputs={result.outputs} />
     </Space>
   );
