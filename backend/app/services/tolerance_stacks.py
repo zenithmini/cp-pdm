@@ -24,7 +24,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, fits
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -151,7 +151,7 @@ def clean_requirement(lower, upper) -> tuple[float | None, float | None]:
 def clean_items(db: Session, rows: list) -> list[dict]:
     out = []
     for i, r in enumerate(rows or []):
-        r = r or {}
+        r = fits.apply_to_row(r or {})
         name = (r.get("label") or "").strip()
         nominal_raw = r.get("nominal")
         if not name and nominal_raw in (None, "") and not r.get("document_id"):

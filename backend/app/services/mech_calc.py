@@ -17,12 +17,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit
+from app.services import audit, fits
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
 KEY = "mech_calc"
+BEARING_FIT_KEY = "mech_calc_bearing_fit"
 DEFAULTS = {
+    "fit": {},
+    "press_fit": {"sf": 1.5, "max_temp": 250.0},
+    "bearing_fit": {},
     "roller_cam": {"static_sf": 2.0, "sigma_allow": 1500.0},
     "axis_motor": {"inertia_max": 10.0, "torque_margin": 0.8},
     "main_bearing": {"static_sf": 2.0},
@@ -37,6 +41,9 @@ DEFAULTS = {
     "oil_seal": {"v_NBR": 12.0, "v_ACM": 18.0, "v_VMQ": 25.0, "v_FKM": 30.0, "ra_min": 0.2, "ra_max": 0.63, "plain_pressure": 0.03},
 }
 SETTING_LABELS = {
+    "fit": {},
+    "press_fit": {"sf": "干涉配合安全係數下限", "max_temp": "熱裝加熱溫度上限 °C"},
+    "bearing_fit": {},
     "roller_cam": {"static_sf": "滾子靜安全係數下限", "sigma_allow": "容許接觸應力 MPa"},
     "axis_motor": {"inertia_max": "慣量比上限", "torque_margin": "扭矩使用率上限（峰值、實效）"},
     "main_bearing": {"static_sf": "靜安全係數下限"},
@@ -53,7 +60,8 @@ SETTING_LABELS = {
                  "ra_min": "軸粗糙度下限 Ra μm", "ra_max": "軸粗糙度上限 Ra μm", "plain_pressure": "一般型容許壓力 MPa"},
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
-             "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength"}
+             "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
+             "fit": "fit", "press_fit": "fit", "bearing_fit": "fit"}
 
 
 def fail(status: int, msg: str):
@@ -261,7 +269,81 @@ ROTARY_TOOLS = {
     },
 }
 
-TOOLS = {**ROTARY_TOOLS, **TOOLS}
+GROUP_FIT = "配合與公差"
+
+
+def _codes(letters, grades) -> list[dict]:
+    out = []
+    for g in grades:
+        for le in letters:
+            if le in ("j", "J") and g not in ((5, 6, 7) if le == "j" else (6, 7, 8)):
+                continue
+            out.append({"value": f"{le}{g}", "label": f"{le}{g}"})
+    return out
+
+
+HOLE_OPTS = _codes(fits.HOLE_LETTERS, range(5, 13))
+SHAFT_OPTS = _codes(fits.SHAFT_LETTERS, range(4, 13))
+BEARING_TYPES = {"deep_groove": "深溝滾珠軸承", "angular": "角接觸滾珠軸承", "tapered": "圓錐滾子軸承", "cylindrical": "圓柱滾子軸承",
+                 "crossed": "交叉滾子軸承"}
+BEARING_GROUP = {"deep_groove": "ball", "angular": "ball", "tapered": "roller", "cylindrical": "roller", "crossed": "crossed"}
+LOADS = {"auto": "依 P／Cr 判斷", "light": "輕負荷（P ≤ 0.06 Cr）", "normal": "一般負荷（0.06～0.12 Cr）", "heavy": "重負荷（P > 0.12 Cr）"}
+
+FIT_TOOLS = {
+    "fit": {
+        "label": "配合查表", "group": GROUP_FIT, "standard": "ISO 286／JIS B 0401",
+        "fields": [
+            _f("size", "公稱尺寸", "mm", 50, help="1～500 mm"),
+            _f("hole", "孔公差", kind="select", default="H7", options=HOLE_OPTS),
+            _f("shaft", "軸公差", kind="select", default="k6", options=SHAFT_OPTS),
+            _f("req_min", "要求最小間隙", "μm", None, required=False, help="選填；負值代表干涉，例如滑動配合要 10 μm 以上"),
+            _f("req_max", "要求最大間隙", "μm", None, required=False, help="選填；負值代表干涉"),
+        ],
+    },
+    "press_fit": {
+        "label": "干涉配合強度", "group": GROUP_FIT, "standard": "Lamé 厚壁圓筒、DIN 7190 簡化",
+        "fields": [
+            _f("assembly", "組裝方式", kind="select", default="shrink", options=_opts({"shrink": "熱裝", "press": "壓入"})),
+            _f("mode", "干涉量", kind="select", default="grade", options=_opts({"grade": "依孔軸公差", "direct": "直接填干涉量"})),
+            _f("d", "配合直徑", "mm", 100),
+            _f("hole", "孔公差", kind="select", default="H7", options=HOLE_OPTS, show={"mode": ["grade"]}),
+            _f("shaft", "軸公差", kind="select", default="r6", options=SHAFT_OPTS, show={"mode": ["grade"]}),
+            _f("i_min", "最小干涉量", "μm", 20, show={"mode": ["direct"]}),
+            _f("i_max", "最大干涉量", "μm", 60, show={"mode": ["direct"]}),
+            _f("shaft_id", "軸內徑（實心填 0）", "mm", 0, required=False),
+            _f("hub_od", "輪轂外徑", "mm", 160), _f("length", "配合長度", "mm", 50),
+            _f("shaft_material", "軸材料", kind="material", required=False, help="選材料主檔帶入楊氏係數與降伏強度"),
+            _f("shaft_elastic_modulus", "軸楊氏係數", "GPa", 206), _f("shaft_yield_strength", "軸降伏強度", "MPa", 345),
+            _f("hub_material", "輪轂材料", kind="material", required=False),
+            _f("hub_elastic_modulus", "輪轂楊氏係數", "GPa", 206), _f("hub_yield_strength", "輪轂降伏強度", "MPa", 345),
+            _f("nu", "蒲松比", "", 0.3),
+            _f("mu", "摩擦係數", "", 0.14, help="鋼對鋼：壓入約 0.1、熱裝約 0.14（乾燥脫脂）"),
+            _f("rz_shaft", "軸面粗糙度 Rz", "μm", 3.2), _f("rz_hub", "孔面粗糙度 Rz", "μm", 6.3),
+            _f("torque", "需傳遞扭矩", "N·m", 800), _f("axial", "需傳遞軸向力", "N", 0, required=False),
+            _f("alpha", "輪轂線膨脹係數", "×10⁻⁶/°C", 11.5, show={"assembly": ["shrink"]}),
+            _f("assy_clear", "熱裝組裝間隙", "mm", None, required=False, show={"assembly": ["shrink"]}, help="空白時取 0.001 × 直徑"),
+            _f("room", "室溫", "°C", 20, show={"assembly": ["shrink"]}),
+        ],
+    },
+    "bearing_fit": {
+        "label": "軸承配合建議", "group": GROUP_FIT, "standard": "JIS B 1566、軸承 0 級公差 JIS B 1514（以型錄為準）",
+        "fields": [
+            _f("type", "軸承種類", kind="select", default="deep_groove", options=_opts(BEARING_TYPES)),
+            _f("bore_d", "軸承內徑 d", "mm", 50), _f("outer_d", "軸承外徑 D", "mm", 90),
+            _f("rotate", "旋轉的圈", kind="select", default="inner",
+               options=_opts({"inner": "內圈旋轉（負荷方向固定）", "outer": "外圈旋轉（或負荷隨軸旋轉）"})),
+            _f("load", "負荷大小", kind="select", default="normal", options=_opts(LOADS)),
+            _f("p", "等價負荷 P", "N", None, required=False, show={"load": ["auto"]}),
+            _f("cr", "動額定負荷 Cr", "kN", None, required=False, show={"load": ["auto"]}),
+            _f("hollow", "空心軸", kind="select", default="no", options=_opts({"no": "實心軸", "yes": "空心軸（薄壁）"})),
+            _f("housing", "殼體材質", kind="select", default="steel", options=_opts({"steel": "鋼、鑄鐵", "light": "鋁合金等輕合金"})),
+            _f("shaft_code", "自訂軸公差", kind="select", default=None, required=False, options=SHAFT_OPTS, help="空白用建議值"),
+            _f("housing_code", "自訂殼孔公差", kind="select", default=None, required=False, options=HOLE_OPTS, help="空白用建議值"),
+        ],
+    },
+}
+
+TOOLS = {**ROTARY_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -906,8 +988,265 @@ def _clamp(x: dict, cfg: dict, c: _Ctx) -> dict:
         c.notes.append("氣壓一般在 0.4～0.7 MPa，請確認供氣壓力")
     return clean
 
+# ---------------------------------------------------------------- 配合與公差（P56）
 
-FUNCS = {"roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
+
+def _code(x: dict, key: str, label: str, kind: str) -> str:
+    v = str(x.get(key) or "").strip()
+    if not v:
+        fail(422, f"請選{label}")
+    letter = fits.split(v)[0]
+    if (kind == "hole") != letter[0].isupper():
+        fail(422, f"{label}的記號要用{'大寫（例：H7）' if kind == 'hole' else '小寫（例：g6）'}")
+    return v
+
+
+def _zone(title: str, a: dict, b: dict, mx: float, mn: float) -> dict:
+    k = fits.classify(mx, mn)
+    return {"title": title, "items": [a, b], "max_clearance": round(mx, 1), "min_clearance": round(mn, 1), "kind": k,
+            "kind_label": fits.FIT_KINDS[k]}
+
+
+def _fit(x: dict, cfg: dict, c: _Ctx) -> dict:
+    hole, shaft = _code(x, "hole", "孔公差", "hole"), _code(x, "shaft", "軸公差", "shaft")
+    f = fits.fit(_num(x, "size", "公稱尺寸"), hole, shaft)
+    s, h, sh = f["size"], f["hole"], f["shaft"]
+    rmin = _num(x, "req_min", "要求最小間隙", required=False, positive=False)
+    rmax = _num(x, "req_max", "要求最大間隙", required=False, positive=False)
+    if rmin is not None and rmax is not None and rmin >= rmax:
+        fail(422, "要求最小間隙要小於最大間隙")
+    c.out("hole_upper", f"孔 {hole} 上偏差 ES", h["upper"], "μm", f"IT{h['grade']} = {h['it']:g} μm", 1)
+    c.out("hole_lower", f"孔 {hole} 下偏差 EI", h["lower"], "μm", "", 1)
+    c.out("shaft_upper", f"軸 {shaft} 上偏差 es", sh["upper"], "μm", f"IT{sh['grade']} = {sh['it']:g} μm", 1)
+    c.out("shaft_lower", f"軸 {shaft} 下偏差 ei", sh["lower"], "μm", "", 1)
+    c.out("hole_max", "孔最大尺寸", h["max"], "mm", "", 4)
+    c.out("hole_min", "孔最小尺寸", h["min"], "mm", "", 4)
+    c.out("shaft_max", "軸最大尺寸", sh["max"], "mm", "", 4)
+    c.out("shaft_min", "軸最小尺寸", sh["min"], "mm", "", 4)
+    c.out("max_clearance", "最大間隙（負值為干涉）", f["max_clearance"], "μm", "ES − ei", 1)
+    c.out("min_clearance", "最小間隙（負值為干涉）", f["min_clearance"], "μm", "EI − es", 1)
+    c.out("mean_clearance", "平均間隙", f["mean_clearance"], "μm", "(最大 + 最小) ÷ 2", 1)
+    c.notes.append(f"Ø{s:g} {hole}/{shaft}：{f['kind_label']}（{f['system']}）")
+    if rmin is not None:
+        c.check("最小間隙", f["min_clearance"], ">=", rmin, "μm", "要求範圍下限")
+    if rmax is not None:
+        c.check("最大間隙", f["max_clearance"], "<=", rmax, "μm", "要求範圍上限")
+    c.extra["zones"] = [_zone(f"Ø{s:g} {hole}/{shaft}", {"label": f"孔 {hole}", "kind": "hole", "upper": h["upper"], "lower": h["lower"]},
+                              {"label": f"軸 {shaft}", "kind": "shaft", "upper": sh["upper"], "lower": sh["lower"]},
+                              f["max_clearance"], f["min_clearance"])]
+    return {"size": s, "hole": hole, "shaft": shaft, "req_min": rmin, "req_max": rmax}
+
+
+def _press_fit(x: dict, cfg: dict, c: _Ctx) -> dict:
+    asm = _choice(x, "assembly", "組裝方式", ("shrink", "press"))
+    mode = _choice(x, "mode", "干涉量", ("grade", "direct"))
+    d = _num(x, "d", "配合直徑")
+    clean: dict = {"assembly": asm, "mode": mode, "d": d}
+    if mode == "grade":
+        hole, shaft = _code(x, "hole", "孔公差", "hole"), _code(x, "shaft", "軸公差", "shaft")
+        f = fits.fit(d, hole, shaft)
+        imin, imax = -f["max_clearance"], -f["min_clearance"]
+        if imax <= 0:
+            fail(422, f"{hole}/{shaft} 沒有干涉，請改用干涉配合（例如 H7/s6）")
+        clean.update(hole=hole, shaft=shaft)
+        c.out("i_min", "最小干涉量", imin, "μm", f"{hole}/{shaft}：ei − ES", 1)
+        c.out("i_max", "最大干涉量", imax, "μm", "es − EI", 1)
+    else:
+        imin = _num(x, "i_min", "最小干涉量", allow_zero=True)
+        imax = _num(x, "i_max", "最大干涉量")
+        if imin > imax:
+            fail(422, "最小干涉量不能大於最大干涉量")
+        clean.update(i_min=imin, i_max=imax)
+    di = _num(x, "shaft_id", "軸內徑", required=False, allow_zero=True) or 0.0
+    da, length = _num(x, "hub_od", "輪轂外徑"), _num(x, "length", "配合長度")
+    if di >= d:
+        fail(422, "軸內徑要小於配合直徑")
+    if da <= d:
+        fail(422, "輪轂外徑要大於配合直徑")
+    es = _num(x, "shaft_elastic_modulus", "軸楊氏係數") * 1000
+    eh = _num(x, "hub_elastic_modulus", "輪轂楊氏係數") * 1000
+    ys, yh = _num(x, "shaft_yield_strength", "軸降伏強度"), _num(x, "hub_yield_strength", "輪轂降伏強度")
+    nu, mu = _num(x, "nu", "蒲松比"), _num(x, "mu", "摩擦係數")
+    if nu >= 0.5:
+        fail(422, "蒲松比要小於 0.5")
+    rzs, rzh = _num(x, "rz_shaft", "軸面粗糙度", allow_zero=True), _num(x, "rz_hub", "孔面粗糙度", allow_zero=True)
+    torque = _num(x, "torque", "需傳遞扭矩", allow_zero=True)
+    axial = _num(x, "axial", "需傳遞軸向力", required=False, allow_zero=True) or 0.0
+    sf = cfg["sf"]
+    loss = c.out("smooth", "粗糙度壓平量", 0.8 * (rzs + rzh), "μm", "0.8 × (Rz軸 + Rz孔)", 1)
+    emin = c.out("e_min", "最小有效干涉量", imin - loss, "μm", "最小干涉量 − 壓平量", 1)
+    emax = c.out("e_max", "最大有效干涉量", imax - loss, "μm", "最大干涉量 − 壓平量", 1)
+    if emax <= 0:
+        fail(422, "扣除粗糙度壓平量後沒有干涉，請加大干涉量")
+    qa, qi = d / da, di / d
+    k = (1 / eh) * ((1 + qa**2) / (1 - qa**2) + nu) + (1 / es) * ((1 + qi**2) / (1 - qi**2) - nu)
+
+    def pressure(e):
+        return max(0.0, e / 1000 / (d * k))
+
+    pmin = c.out("p_min", "最小接觸壓力", pressure(emin), "MPa",
+                 "p = δ ÷ (d·[(1/Ea)((1+Qa²)/(1−Qa²)+ν) + (1/Ei)((1+Qi²)/(1−Qi²)−ν)])，Qa = d/Da、Qi = di/d", 2)
+    pmax = c.out("p_max", "最大接觸壓力", pressure(emax), "MPa", "同上，用最大有效干涉量", 2)
+    cap_f = pmin * math.pi * d * length * mu
+    t_cap = c.out("t_cap", "可傳遞扭矩（最小干涉）", cap_f * d / 2 / 1000, "N·m", "p·π·d²·L·μ ÷ 2", 1)
+    c.out("fa_cap", "可傳遞軸向力（最小干涉）", cap_f, "N", "p·π·d·L·μ", 0)
+    c.out("press_force", "壓入力（最大干涉）", pmax * math.pi * d * length * mu / 1000, "kN", "p_max·π·d·L·μ", 2)
+    s_hub = c.out("s_hub", "輪轂內壁等效應力", 2 * pmax / (1 - qa**2), "MPa", "2p ÷ (1 − Qa²)（Tresca）", 1)
+    s_shaft = c.out("s_shaft", "軸等效應力", pmax if di == 0 else 2 * pmax / (1 - qi**2), "MPa",
+                    "實心軸 p；空心軸 2p ÷ (1 − Qi²)", 1)
+    if emin <= 0:
+        c.notes.append("最小干涉量扣除粗糙度壓平量後沒有干涉，公差下限組合時無法靠干涉傳遞扭矩")
+    c.check("可傳遞扭矩", t_cap, ">=", torque * sf, "N·m", f"需求 × 安全係數 {sf:g}")
+    if axial > 0:
+        need = math.hypot(2000 * torque / d, axial)
+        c.check("可傳遞合力（扭矩＋軸向）", cap_f, ">=", need * sf, "N", f"√((2T/d)² + Fa²) × {sf:g}")
+    c.check("輪轂應力", s_hub, "<=", yh / sf, "MPa", f"降伏強度 ÷ {sf:g}")
+    c.check("軸應力", s_shaft, "<=", ys / sf, "MPa", f"降伏強度 ÷ {sf:g}")
+    clean.update(shaft_id=di, hub_od=da, length=length, shaft_material=x.get("shaft_material") or "", hub_material=x.get("hub_material") or "",
+                 shaft_elastic_modulus=es / 1000, hub_elastic_modulus=eh / 1000, shaft_yield_strength=ys, hub_yield_strength=yh, nu=nu, mu=mu,
+                 rz_shaft=rzs, rz_hub=rzh, torque=torque, axial=axial)
+    if asm == "shrink":
+        alpha = _num(x, "alpha", "線膨脹係數")
+        gap = _num(x, "assy_clear", "組裝間隙", required=False, allow_zero=True)
+        gap = 0.001 * d if gap is None else gap
+        room = _num(x, "room", "室溫", positive=False)
+        temp = c.out("heat_temp", "熱裝加熱溫度", room + (imax / 1000 + gap) / (alpha * 1e-6 * d), "°C",
+                     f"室溫 + (最大干涉 + 組裝間隙 {gap:g} mm) ÷ (α·d)", 0)
+        c.check("熱裝加熱溫度", temp, "<=", cfg["max_temp"], "°C", "避免輪轂回火或變質")
+        clean.update(alpha=alpha, assy_clear=x.get("assy_clear"), room=room)
+    return clean
+
+
+DEFAULT_BEARING_TABLE = [
+    # 內圈旋轉（負荷方向固定）：軸緊配合、殼孔 H7
+    *[{"group": "ball", "rotate": "inner", "load": "light", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((18, "h5"), (100, "js6"), (200, "k6"), (None, "m6"))],
+    *[{"group": "ball", "rotate": "inner", "load": "normal", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((18, "js5"), (100, "k5"), (140, "m5"), (200, "m6"), (None, "n6"))],
+    *[{"group": "ball", "rotate": "inner", "load": "heavy", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((50, "n6"), (140, "p6"), (None, "r6"))],
+    *[{"group": "roller", "rotate": "inner", "load": "light", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((40, "js6"), (140, "k6"), (None, "m6"))],
+    *[{"group": "roller", "rotate": "inner", "load": "normal", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((40, "k5"), (100, "m5"), (140, "m6"), (200, "n6"), (None, "p6"))],
+    *[{"group": "roller", "rotate": "inner", "load": "heavy", "d_max": dm, "shaft": sc, "housing": "H7"}
+      for dm, sc in ((50, "n6"), (140, "p6"), (None, "r6"))],
+    # 外圈旋轉：殼孔緊配合、軸 h6
+    *[{"group": g, "rotate": "outer", "load": ld, "d_max": None, "shaft": "h6", "housing": hc}
+      for g in ("ball", "roller") for ld, hc in (("light", "M7"), ("normal", "N7"), ("heavy", "P7"))],
+    # 交叉滾子軸承（型錄常見建議）
+    {"group": "crossed", "rotate": "inner", "load": "any", "d_max": None, "shaft": "h5", "housing": "H7"},
+    {"group": "crossed", "rotate": "outer", "load": "any", "d_max": None, "shaft": "h5", "housing": "M7"},
+]
+
+
+def bearing_table(db: Session) -> list[dict]:
+    row = db.get(SystemSetting, BEARING_FIT_KEY)
+    return list(row.value.get("rows", [])) if row and row.value.get("rows") else [dict(r) for r in DEFAULT_BEARING_TABLE]
+
+
+def save_bearing_table(db: Session, user: User, rows: list) -> list[dict]:
+    if user.role != Role.admin:
+        fail(403, "只有管理員可以修改軸承配合建議表")
+    clean = []
+    for i, r in enumerate(rows or [], 1):
+        if not isinstance(r, dict):
+            fail(422, f"第 {i} 列格式不正確")
+        g, rot, ld = r.get("group"), r.get("rotate"), r.get("load")
+        if g not in ("ball", "roller", "crossed") or rot not in ("inner", "outer") or ld not in ("light", "normal", "heavy", "any"):
+            fail(422, f"第 {i} 列的軸承種類、旋轉圈或負荷不正確")
+        dm = r.get("d_max")
+        if dm not in (None, ""):
+            try:
+                dm = float(dm)
+            except (TypeError, ValueError):
+                fail(422, f"第 {i} 列的內徑上限要填數字")
+        else:
+            dm = None
+        sc, hc = str(r.get("shaft") or "").strip(), str(r.get("housing") or "").strip()
+        try:
+            if fits.split(sc)[0][0].isupper() or fits.split(hc)[0][0].islower():
+                raise VersioningError(422, "")
+        except VersioningError:
+            fail(422, f"第 {i} 列的軸或殼孔公差不正確（軸小寫、孔大寫）")
+        clean.append({"group": g, "rotate": rot, "load": ld, "d_max": dm, "shaft": sc, "housing": hc})
+    if not clean:
+        fail(422, "建議表至少要有一列")
+    row = db.get(SystemSetting, BEARING_FIT_KEY)
+    if row is None:
+        row = SystemSetting(key=BEARING_FIT_KEY, value={})
+        db.add(row)
+    row.value = {"rows": clean}
+    row.updated_by_id = user.id
+    db.flush()
+    audit.log(db, user, "mech_calc_settings", "system_setting", None, part="bearing_fit")
+    return bearing_table(db)
+
+
+def _bearing_fit(x: dict, cfg: dict, c: _Ctx) -> dict:
+    typ = _choice(x, "type", "軸承種類", BEARING_TYPES)
+    d, big_d = _num(x, "bore_d", "軸承內徑"), _num(x, "outer_d", "軸承外徑")
+    if big_d <= d:
+        fail(422, "外徑要大於內徑")
+    rot = _choice(x, "rotate", "旋轉的圈", ("inner", "outer"))
+    load = _choice(x, "load", "負荷大小", LOADS)
+    p = cr = None
+    if load == "auto":
+        p, cr = _num(x, "p", "等價負荷 P"), _num(x, "cr", "動額定負荷 Cr")
+        ratio = c.out("p_cr", "P ÷ Cr", p / (cr * 1000), "", "≤ 0.06 輕、≤ 0.12 一般、> 0.12 重", 3)
+        load = "light" if ratio <= 0.06 else "normal" if ratio <= 0.12 else "heavy"
+    hollow = _choice(x, "hollow", "空心軸", ("no", "yes"))
+    housing = _choice(x, "housing", "殼體材質", ("steel", "light"))
+    group = BEARING_GROUP[typ]
+    rows = [r for r in cfg.get("table", []) if r["group"] == group and r["rotate"] == rot and r["load"] in (load, "any")]
+    rows.sort(key=lambda r: (r["d_max"] is None, r["d_max"] or 0))
+    rec = next((r for r in rows if r["d_max"] is None or d <= r["d_max"]), None)
+    if rec is None:
+        fail(422, "軸承配合建議表沒有符合的列，請管理員補上或自訂公差")
+    sc = str(x.get("shaft_code") or "").strip() or rec["shaft"]
+    hc = str(x.get("housing_code") or "").strip() or rec["housing"]
+    if fits.split(sc)[0][0].isupper() or fits.split(hc)[0][0].islower():
+        fail(422, "軸公差用小寫、殼孔公差用大寫")
+    shaft, hole = fits.deviation(d, sc), fits.deviation(big_d, hc)
+    bore, od = fits.bearing_ring("bore", d), fits.bearing_ring("od", big_d)
+    load_name = {"light": "輕負荷", "normal": "一般負荷", "heavy": "重負荷"}[load]
+    c.notes.append(f"{BEARING_TYPES[typ]}、{'內圈' if rot == 'inner' else '外圈'}旋轉、{load_name}：建議軸 {rec['shaft']}、殼孔 {rec['housing']}"
+                   + ("（使用自訂公差）" if (sc, hc) != (rec["shaft"], rec["housing"]) else ""))
+    in_max, in_min = bore["upper"] - shaft["lower"], bore["lower"] - shaft["upper"]
+    out_max, out_min = hole["upper"] - od["lower"], hole["lower"] - od["upper"]
+    c.out("bore_tol", "內圈內徑容許差 Δdmp", bore["lower"], "μm", "上 0、下表值（0 級）", 1)
+    c.out("shaft_upper", f"軸 {sc} 上偏差", shaft["upper"], "μm", "", 1)
+    c.out("shaft_lower", f"軸 {sc} 下偏差", shaft["lower"], "μm", "", 1)
+    c.out("inner_max_clear", "內圈最大間隙（負值為干涉）", in_max, "μm", "0 − 軸下偏差", 1)
+    c.out("inner_min_clear", "內圈最小間隙（負值為干涉）", in_min, "μm", "Δdmp − 軸上偏差", 1)
+    c.out("od_tol", "外圈外徑容許差 ΔDmp", od["lower"], "μm", "上 0、下表值（0 級）", 1)
+    c.out("housing_upper", f"殼孔 {hc} 上偏差", hole["upper"], "μm", "", 1)
+    c.out("housing_lower", f"殼孔 {hc} 下偏差", hole["lower"], "μm", "", 1)
+    c.out("outer_max_clear", "外圈最大間隙（負值為干涉）", out_max, "μm", "殼孔上偏差 − ΔDmp", 1)
+    c.out("outer_min_clear", "外圈最小間隙（負值為干涉）", out_min, "μm", "殼孔下偏差 − 0", 1)
+    mean = (in_max + in_min) / 2 if rot == "inner" else (out_max + out_min) / 2
+    c.check("旋轉圈平均干涉（防潛變）", mean, "<=", 0, "μm", "旋轉的圈平均要有干涉，避免潛滑")
+    if hollow == "yes":
+        c.notes.append("空心薄壁軸的實際干涉會變小，建議軸公差加緊一級或依型錄計算")
+    if housing == "light":
+        c.notes.append("輕合金殼體受熱膨脹大、剛性低，外圈配合建議加緊一級或依型錄")
+    if typ == "crossed":
+        c.notes.append("交叉滾子軸承依廠商型錄的建議配合為準，薄型與高精度級另有規定")
+    c.extra["zones"] = [
+        _zone(f"內圈 Ø{d:g} 與軸 {sc}", {"label": "內圈內徑", "kind": "hole", "upper": bore["upper"], "lower": bore["lower"]},
+              {"label": f"軸 {sc}", "kind": "shaft", "upper": shaft["upper"], "lower": shaft["lower"]}, in_max, in_min),
+        _zone(f"外圈 Ø{big_d:g} 與殼孔 {hc}", {"label": f"殼孔 {hc}", "kind": "hole", "upper": hole["upper"], "lower": hole["lower"]},
+              {"label": "外圈外徑", "kind": "shaft", "upper": od["upper"], "lower": od["lower"]}, out_max, out_min),
+    ]
+    if in_min < 0:
+        c.extra["press_preset"] = {"mode": "direct", "assembly": "press", "d": d, "i_min": round(max(0.0, -in_max), 1),
+                                   "i_max": round(-in_min, 1), "hub_od": round((3 * d + big_d) / 4, 1)}
+    return {"type": typ, "bore_d": d, "outer_d": big_d, "rotate": rot, "load": x.get("load"), "p": p, "cr": cr, "hollow": hollow,
+            "housing": housing, "shaft_code": x.get("shaft_code") or None, "housing_code": x.get("housing_code") or None}
+
+
+FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
+         "roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
          "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal}
 
 
@@ -916,7 +1255,10 @@ def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> di
         fail(404, "沒有這個計算工具")
     cfg = cfg or get_config(db)
     c = _Ctx()
-    clean = FUNCS[tool](dict(inputs or {}), cfg[tool], c)
+    tcfg = dict(cfg[tool])
+    if tool == "bearing_fit":
+        tcfg["table"] = bearing_table(db)
+    clean = FUNCS[tool](dict(inputs or {}), tcfg, c)
     return {"tool": tool, "inputs": clean, "outputs": c.outputs, "checks": c.checks, "ok": all(x["ok"] for x in c.checks),
             "notes": c.notes, "extra": c.extra}
 
@@ -1062,6 +1404,25 @@ def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedP
                         break
             if "roller" in text.lower() or "滾子" in text:
                 put("type", "roller", f"外購件 {part.part_number}")
+        if tool == "bearing_fit":
+            lab = f"外購件 {part.part_number}"
+            for k, v in (part.specs or {}).items():
+                names = (str(k), str(labels.get(k, k)))
+                num = _parse_num(v)
+                if num is None:
+                    continue
+                if any(re.fullmatch(r"\s*(d|內徑|bore)\s*", n) for n in names):
+                    put("bore_d", num, f"{lab} 規格 {labels.get(k, k)}")
+                elif any(re.fullmatch(r"\s*(D|外徑|OD|od)\s*", n) for n in names):
+                    put("outer_d", num, f"{lab} 規格 {labels.get(k, k)}")
+                elif any(re.fullmatch(r"\s*(Cr|C|動額定負荷.*|基本動額定負荷.*)\s*", n, re.I) for n in names):
+                    put("cr", _parse_kn(v), f"{lab} 規格 {labels.get(k, k)}")
+            low = text.lower()
+            for kw, typ in (("交叉", "crossed"), ("cross", "crossed"), ("圓錐", "tapered"), ("taper", "tapered"), ("角接觸", "angular"),
+                            ("angular", "angular"), ("圓柱滾子", "cylindrical"), ("cylindrical", "cylindrical")):
+                if kw in low:
+                    put("type", typ, lab)
+                    break
         if tool == "oring":
             m = re.search(r"\b([PG]\d{1,3}A?)\b", text.upper())
             if m and m.group(1) in T.ORINGS:
@@ -1085,6 +1446,14 @@ def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedP
     return {"values": vals, "fields": src}
 
 
+STRENGTH_KEYS = ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus")
+
+
+def _material_fields(tool: str) -> list[tuple[str, str]]:
+    """材料欄位與它帶入的強度欄位字首：material → ""、shaft_material → "shaft_"。"""
+    return [(f["key"], f["key"][: -len("material")]) for f in TOOLS[tool]["fields"] if f["type"] == "material"]
+
+
 def material_values(db: Session, code: str) -> dict:
     m = db.scalar(select(Material).where(Material.code == code))
     if m is None:
@@ -1098,12 +1467,13 @@ def _current_source(db: Session, run: CalcRun) -> dict:
         return {}
     vals = source_values(db, run.tool, run.document, run.part)["values"]
     # 使用者選材料（不是從料號帶入）時，材料強度跟著材料主檔
-    mat = (run.inputs or {}).get("material")
-    if mat and "material" not in vals:
-        m = db.scalar(select(Material).where(Material.code == mat))
-        if m is not None:
-            for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus"):
-                vals.setdefault(k, getattr(m, k))
+    for mf, prefix in _material_fields(run.tool):
+        mat = (run.inputs or {}).get(mf)
+        if mat and mf not in vals:
+            m = db.scalar(select(Material).where(Material.code == mat))
+            if m is not None:
+                for k in STRENGTH_KEYS:
+                    vals.setdefault(prefix + k, getattr(m, k))
     for k, ln in ((run.source or {}).get("links") or {}).items():
         src = db.get(CalcRun, ln.get("run_id"))
         vals[k] = _run_value(src, ln.get("key")) if src is not None else None
@@ -1176,9 +1546,9 @@ def save_run(db: Session, user: User, data: dict, run: CalcRun | None = None) ->
     run.updated_by_id = user.id
     # 帶入欄位：前端送來哪些欄位是從料號或外購件帶入的；材料欄位跟著材料主檔
     fields = [k for k in (data.get("source_fields") or []) if any(f["key"] == k for f in TOOLS[tool]["fields"])]
-    if (data.get("inputs") or {}).get("material"):
-        fields += [k for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus")
-                   if any(f["key"] == k for f in TOOLS[tool]["fields"]) and k not in fields]
+    for mf, prefix in _material_fields(tool):
+        if (data.get("inputs") or {}).get(mf):
+            fields += [prefix + k for k in STRENGTH_KEYS if any(f["key"] == prefix + k for f in TOOLS[tool]["fields"]) and prefix + k not in fields]
     links = {}
     for k, ln in (data.get("source_links") or {}).items():
         if not any(f["key"] == k for f in TOOLS[tool]["fields"]) or not isinstance(ln, dict):

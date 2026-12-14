@@ -3007,3 +3007,18 @@ class CalcRun(Base):
     calc_document: Mapped[Document | None] = relationship(foreign_keys=[calc_document_id])
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
     updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])
+
+
+class CommonFit(Base):
+    """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
+
+    __tablename__ = "common_fits"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hole: Mapped[str] = mapped_column(String(8))
+    shaft: Mapped[str] = mapped_column(String(8))
+    usage: Mapped[str] = mapped_column(String(255), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

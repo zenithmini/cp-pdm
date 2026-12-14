@@ -27,7 +27,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, fits
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -125,6 +125,8 @@ def clean_items(rows: list, sample_size: int) -> list[dict]:
         kind = r.get("item_type") or "variable"
         if kind not in ITEM_TYPES:
             fail(422, f"{label}類型只能是計量或計數")
+        if kind == "variable":
+            r = fits.apply_to_row(r)
         item = {"balloon": balloon, "characteristic": name[:200], "item_type": kind, "nominal": None, "upper_tol": None,
                 "lower_tol": None, "unit": (r.get("unit") or "")[:16], "instrument": (r.get("instrument") or "").strip()[:100],
                 "note": (r.get("note") or "").strip()[:255]}

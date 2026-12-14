@@ -19,7 +19,7 @@ from app.services.versioning import VersioningError
 KEY = "calcs"
 DEFAULTS = {"enabled": True, "on_submit": "warn", "notify_on_release": True}
 ON_SUBMIT = ("off", "warn", "block")
-KINDS = {"strength": "強度", "bearing": "軸承壽命", "motor": "馬達選型", "bolt": "螺栓", "spring": "彈簧", "seal": "密封", "other": "其他"}
+KINDS = {"strength": "強度", "bearing": "軸承壽命", "motor": "馬達選型", "bolt": "螺栓", "spring": "彈簧", "seal": "密封", "fit": "配合", "other": "其他"}
 CRITERIA = ("", ">=", "<=")
 STATUS_LABEL = {"valid": "有效", "pending": "待確認", "unreleased": "計算書未發行"}
 MAX_RESULTS = 50
