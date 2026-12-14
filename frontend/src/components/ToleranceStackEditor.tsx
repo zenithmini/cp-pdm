@@ -1,10 +1,11 @@
 "use client";
 
 import { DeleteOutlined, PlusOutlined, SnippetsOutlined, SelectOutlined } from "@ant-design/icons";
-import { Button, Empty, Input, List, Modal, Select, Space, Table, Tooltip, Typography } from "antd";
+import { App, Button, Empty, Input, List, Modal, Select, Space, Table, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import FitNominalInput, { convertFitRows } from "@/components/FitInput";
 import { api, tsFmt, type TsContribution, type TsDim, type TsDocBrief, type TsItem } from "@/lib/api";
 
 /** 編輯中的一列：數字欄位用字串，方便輸入負號與小數點。 */
@@ -195,9 +196,10 @@ export default function ToleranceStackEditor({
   const [pasteText, setPasteText] = useState("");
   const [picking, setPicking] = useState<number | null>(null);
 
+  const { message } = App.useApp();
   const set = (i: number, patch: Partial<TsDraft>) => onChange(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
-  const applyPaste = () => {
+  const applyPaste = async () => {
     const parsed = pasteText
       .split(/\r?\n/)
       .map((line) => line.split("\t").map((c) => c.trim()))
@@ -210,7 +212,7 @@ export default function ToleranceStackEditor({
         upper_tol: upper.replace("+", ""),
         lower_tol: lower.replace("+", ""),
       }));
-    onChange([...rows.filter((r) => r.label || r.nominal), ...parsed]);
+    onChange([...rows.filter((r) => r.label || r.nominal), ...(await convertFitRows(parsed))]);
     setPasting(false);
     setPasteText("");
   };
@@ -294,7 +296,20 @@ export default function ToleranceStackEditor({
               />
             ),
           },
-          { title: "公稱", width: 90, render: (_, __, i) => num(i, "nominal", "") },
+          {
+            title: "公稱",
+            width: 96,
+            render: (_, r, i) => (
+              <FitNominalInput
+                value={r.nominal}
+                readOnly={ro}
+                onChange={(v) => set(i, { nominal: v })}
+                onConvert={(t) => set(i, r.upper_tol.trim() || r.lower_tol.trim() ? { nominal: t.nominal } : t)}
+                onError={(m) => message.warning(m)}
+                testid={`ts-nominal-${i}`}
+              />
+            ),
+          },
           { title: "上公差", width: 84, render: (_, __, i) => num(i, "upper_tol", "+0") },
           { title: "下公差", width: 84, render: (_, __, i) => num(i, "lower_tol", "-0") },
           {
@@ -353,7 +368,7 @@ export default function ToleranceStackEditor({
       )}
       <Modal title="從 Excel 貼上尺寸" open={pasting} onOk={applyPaste} okText="加入" onCancel={() => setPasting(false)} destroyOnHidden>
         <Typography.Paragraph type="secondary">
-          每列一個尺寸，欄位依序：尺寸名稱、方向（+ 或 -）、公稱、上公差、下公差（Tab 分隔，從 Excel 複製即可）。
+          每列一個尺寸，欄位依序：尺寸名稱、方向（+ 或 -）、公稱、上公差、下公差（Tab 分隔，從 Excel 複製即可）。公稱可以寫配合（例如 30H7），上下公差空白時依 ISO 286 換算。
         </Typography.Paragraph>
         <Input.TextArea rows={8} value={pasteText} onChange={(e) => setPasteText(e.target.value)} data-testid="ts-paste-text" />
       </Modal>

@@ -8,6 +8,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import DocPicker from "@/components/DocPicker";
 import MechCalcForm, { defaults, type MechValues } from "@/components/MechCalcForms";
 import MechCalcResult, { OkTag } from "@/components/MechCalcResult";
+import { BearingFitTable, CommonFitsAdmin } from "@/components/FitSettings";
 import PartSearchSelect from "@/components/PartSearchSelect";
 import { api, authUrl, type MechResult, type MechLink, type MechLinkSource, type MechRun, type MechRunRow, type MechSettings, type MechSource, type MechTool, type MechTools } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -22,7 +23,15 @@ function Calculator({ meta }: { meta: MechTools }) {
   const runId = search.get("run");
   const [toolKey, setToolKey] = useState<MechTool>((search.get("tool") as MechTool) || "roller_cam");
   const tool = meta.tools.find((t) => t.key === toolKey) ?? meta.tools[0];
-  const [values, setValues] = useState<MechValues>(() => defaults(tool));
+  // 網址可帶欄位初值（例如圖面標註的「開啟配合查表」帶 hole、shaft）
+  const [values, setValues] = useState<MechValues>(() => {
+    const v = defaults(tool);
+    for (const f of tool.fields) {
+      const q = search.get(f.key);
+      if (q !== null && q !== "") v[f.key] = f.type === "number" ? Number(q) : q;
+    }
+    return v;
+  });
   const [sources, setSources] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Record<string, MechLink>>({});
   const [linkRuns, setLinkRuns] = useState<MechLinkSource[]>([]);
@@ -223,6 +232,26 @@ function Calculator({ meta }: { meta: MechTools }) {
         </Card>
         <Card size="small" title="計算結果" style={{ marginTop: 12 }}>
           <MechCalcResult result={result} error={error} />
+          {result?.extra?.press_preset && (
+            <Button
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                const t = meta.tools.find((x) => x.key === "press_fit")!;
+                setToolKey("press_fit");
+                setValues({ ...defaults(t), ...result.extra.press_preset });
+                setSources({});
+                setLinks({});
+                setLinkRun(null);
+                setRun(null);
+                setResult(null);
+                router.replace(`/mech-calc?tool=press_fit${docId ? `&document_id=${docId}` : ""}`);
+                message.info("已帶入內圈干涉量；輪轂外徑以 (3d + D) ÷ 4 估計內圈外徑，請依型錄修正");
+              }}
+              data-testid="mech-press-preset"
+            >
+              用內圈配合計算干涉配合強度
+            </Button>
+          )}
         </Card>
       </Col>
       <SaveModal
@@ -443,6 +472,8 @@ function Settings({ meta, onSaved }: { meta: MechTools; onSaved: () => void }) {
           儲存設定
         </Button>
       )}
+      <CommonFitsAdmin admin={admin} />
+      <BearingFitTable admin={admin} />
     </>
   );
 }
@@ -458,7 +489,7 @@ function MechCalcPage() {
   return (
     <Card title="機構計算">
       <Typography.Paragraph type="secondary">
-        轉台與搖擺頭（滾齒凸輪、軸馬達選型、主軸承、夾緊扭矩），以及螺栓、軸承壽命、軸、平行鍵、壓縮彈簧、O 型環溝與油封的常用計算。輸入、公式、係數與判定都留在系統裡；可從料號參數、材料主檔與外購件規格帶入，
+        轉台與搖擺頭（滾齒凸輪、軸馬達選型、主軸承、夾緊扭矩）、配合與公差（ISO 286 查表、干涉配合強度、軸承配合建議），以及螺栓、軸承壽命、軸、平行鍵、壓縮彈簧、O 型環溝與油封的常用計算。輸入、公式、係數與判定都留在系統裡；可從料號參數、材料主檔與外購件規格帶入，
         結果可寫入計算書的關鍵結果。料號參數或材料改了，紀錄會標示「需重新計算」。
       </Typography.Paragraph>
       {!meta ? (
