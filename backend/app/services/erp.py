@@ -209,7 +209,8 @@ def part_payload(part: PurchasedPart) -> dict:
 def queue(db: Session, entity_type: str, entity, event: str, payload: dict | None = None) -> ErpOutbox:
     """排入一筆同步事件。同一個交易裡同一筆料號只留一筆（內容取最新）；commit 後推送。
 
-    entity_type：item 自製件、part 外購件、ecn 工程變更生效（P44，payload 由呼叫端提供，同一事件類型合併）。
+    entity_type：item 自製件、part 外購件、ecn 工程變更生效（P44，payload 由呼叫端提供，同一事件類型合併）、
+    spare_quote 備品報價單下單（P47，payload 由呼叫端提供）。
     """
     db.flush()
     if payload is None:
@@ -232,7 +233,7 @@ def queue(db: Session, entity_type: str, entity, event: str, payload: dict | Non
 
 def message(row: ErpOutbox) -> dict:
     """推送與拉取共用的事件格式。"""
-    body_key = "ecn" if row.entity_type == "ecn" else "item"
+    body_key = row.entity_type if row.entity_type in ("ecn", "spare_quote") else "item"
     return {"id": row.id, "event": row.event, "created_at": row.created_at.isoformat() if row.created_at else None, body_key: row.payload}
 
 

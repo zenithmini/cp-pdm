@@ -353,6 +353,7 @@ class PurchasedPart(Base):
     lifecycle_source: Mapped[str] = mapped_column(String(100), default="", server_default="")
     lifecycle_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     lifecycle_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    spare_category: Mapped[str] = mapped_column(String(16), default="", server_default="")  # P47 預設備品類別（空白＝不是備品）
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -2390,3 +2391,80 @@ class EolCase(Base):
     closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     ecns: Mapped[list["ChangeNotice"]] = relationship(secondary=eol_case_ecns, order_by="ChangeNotice.id")
+
+
+# ---------------------------------------------------------------- P47 機台備品清單
+
+
+class SpareDef(Base):
+    """機種（頂層組立）的建議備品：document（零件）或 part（外購件）擇一。
+    category：wear 易損件、critical 關鍵備品、consumable 消耗品；qty_mode：fixed 每台固定、ratio 裝用量 × 比例（進位）。"""
+
+    __tablename__ = "spare_defs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(16), default="wear")
+    qty_mode: Mapped[str] = mapped_column(String(8), default="fixed")
+    qty_value: Mapped[float] = mapped_column(Float, default=1)
+    interval_months: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document] = relationship(foreign_keys=[model_document_id])
+    document: Mapped[Document | None] = relationship(foreign_keys=[document_id])
+    part: Mapped[PurchasedPart | None] = relationship()
+    created_by: Mapped[User | None] = relationship()
+
+
+class SpareQuote(Base):
+    """備品報價單：draft 草稿、sent 已報價、ordered 已下單、cancelled 取消。明細是建立時的快照。"""
+
+    __tablename__ = "spare_quotes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), default="", index=True)
+    customer: Mapped[str] = mapped_column(String(100), default="", index=True)
+    machine_ids: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    currency: Mapped[str] = mapped_column(String(8), default="TWD")
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    created_by: Mapped[User | None] = relationship()
+    lines: Mapped[list["SpareQuoteLine"]] = relationship(
+        back_populates="quote", order_by="SpareQuoteLine.seq", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class SpareQuoteLine(Base):
+    __tablename__ = "spare_quote_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("spare_quotes.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(16), default="part")  # document / part / manual
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"))
+    number: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(String(255), default="")
+    revision: Mapped[str] = mapped_column(String(8), default="")
+    category: Mapped[str] = mapped_column(String(16), default="")
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    unit: Mapped[str] = mapped_column(String(16), default="PCS")
+    unit_price: Mapped[float | None] = mapped_column(Float)
+    lead_time_days: Mapped[int | None] = mapped_column(Integer)
+    lifecycle: Mapped[str] = mapped_column(String(16), default="")
+    machines: Mapped[str] = mapped_column(String(500), default="")  # 需要的機台序號
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    quote: Mapped[SpareQuote] = relationship(back_populates="lines")

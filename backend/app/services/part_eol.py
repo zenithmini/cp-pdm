@@ -209,8 +209,13 @@ def after_change(db: Session, user: User, part: PurchasedPart, old: str) -> EolC
     names = "、".join(x["number"] for x in parents[:5]) + (f" 等 {len(parents)} 份" if len(parents) > 5 else "")
     alt = suggest(part)
     alt_txt = f"，可改用 {alt}" if alt else ""
+    from app.services import spares
+
+    n_models = len(spares.spare_models(db, part.id))
+    spare_txt = f"是 {n_models} 個機種的備品。" if n_models else ""
     notify(db, _notify_users(db, part, parents), f"外購件{LIFECYCLE[new]}：{part.part_number} {part.name}",
-           f"{date_txt + '。' if date_txt else ''}用到的組立：{names}{alt_txt}。處理案 {case.number}。", f"/eol/{case.id}", exclude=user)
+           f"{date_txt + '。' if date_txt else ''}用到的組立：{names}{alt_txt}。{spare_txt}處理案 {case.number}。", f"/eol/{case.id}",
+           exclude=user)
     return case
 
 
@@ -308,7 +313,7 @@ def delete_alternate(db: Session, user: User, a: PartAlternate) -> None:
 
 
 def impact(db: Session, part: PurchasedPart) -> dict:
-    from app.services import machines
+    from app.services import machines, spares
 
     wu = bom.where_used(db, part=part, recursive=True)
     direct = [{k: x[k] for k in ("id", "number", "base_number", "title", "state", "revision", "released_revision", "quantity", "unit")}
@@ -335,15 +340,18 @@ def impact(db: Session, part: PurchasedPart) -> dict:
     model_ids = set(tops) | {x["id"] for x in direct}
     building = db.scalars(select(Machine).where(Machine.status == "building", Machine.model_document_id.in_(model_ids))
                           .order_by(Machine.serial)).all() if model_ids else []
+    spare = spares.eol_need(db, part, shipped)  # P47：列為備品的機種與已出貨機台的備品需求
     return {
         "assemblies": direct,
         "tops": sorted(tops.values(), key=lambda x: x["number"]),
         "projects": sorted(projects.values(), key=lambda x: x["code"]),
         "machines": shipped,
         "building": [{"id": m.id, "serial": m.serial, "customer": m.customer} for m in building],
+        "spare_models": spare["models"],
         "counts": {
             "assemblies": len(direct), "tops": len(tops), "projects": len(projects), "machines": len(shipped),
             "machine_quantity": sum(x["quantity"] for x in shipped), "building": len(building),
+            "spare_models": len(spare["models"]), "spare_quantity": spare["quantity"],
         },
     }
 

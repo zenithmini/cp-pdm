@@ -142,7 +142,8 @@ def test_case_impact_ecn_and_close(client, admin, make_user):
 
     # 影響範圍：直接與頂層組立、已出貨機台與用量、組裝中機台
     imp = out["impact"]
-    assert imp["counts"] == {"assemblies": 1, "tops": 1, "projects": 0, "machines": 2, "machine_quantity": 8, "building": 1}
+    assert imp["counts"] == {"assemblies": 1, "tops": 1, "projects": 0, "machines": 2, "machine_quantity": 8, "building": 1,
+                             "spare_models": 0, "spare_quantity": 0}
     assert imp["assemblies"][0]["number"].startswith("RSH320AA00") and imp["assemblies"][0]["quantity"] == 4
     assert [m["serial"] for m in imp["machines"]] == ["M-2027-001", "M-2027-002"]
 

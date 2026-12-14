@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -366,6 +367,7 @@ class PartIn(BaseModel):
     unit: str = Field(default="PCS", min_length=1, max_length=16)
     status: PartStatus = PartStatus.active
     notes: str = ""
+    spare_category: Literal["", "wear", "critical", "consumable"] = ""
 
 
 class PartUpdate(BaseModel):
@@ -383,6 +385,7 @@ class PartUpdate(BaseModel):
     unit: str | None = Field(default=None, min_length=1, max_length=16)
     status: PartStatus | None = None
     notes: str | None = None
+    spare_category: Literal["", "wear", "critical", "consumable"] | None = None
 
 
 class PartDocOut(BaseModel):
@@ -421,6 +424,7 @@ class PartOut(BaseModel):
     eol_notice_date: date | None = None
     last_buy_date: date | None = None
     obsolete_date: date | None = None
+    spare_category: str = ""
 
     @classmethod
     def build(cls, p, with_documents: bool = False, uses: int | None = None) -> "PartOut":
@@ -451,6 +455,7 @@ class PartOut(BaseModel):
             eol_notice_date=p.eol_notice_date,
             last_buy_date=p.last_buy_date,
             obsolete_date=p.obsolete_date,
+            spare_category=p.spare_category or "",
             documents=[PartDocOut(role=l.role, document=DocumentOut.build(l.document)) for l in p.doc_links]
             if with_documents
             else [],
