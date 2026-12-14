@@ -2,6 +2,7 @@
 
 import {
   BlockOutlined,
+  BuildOutlined,
   BugOutlined,
   DollarOutlined,
   NodeIndexOutlined,
@@ -163,6 +164,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "drawing-standards",
     "prototypes",
     "estimates",
+    "dfm",
     "work-centers",
     "item-families",
     "machines",
@@ -311,6 +313,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "estimates",
           icon: <DollarOutlined />,
           label: <Link href="/estimates">成本估算</Link>,
+        },
+        {
+          key: "dfm",
+          icon: <BuildOutlined />,
+          label: <Link href="/dfm">DFM／DFA</Link>,
         },
         {
           key: "inspections",

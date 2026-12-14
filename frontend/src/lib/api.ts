@@ -513,6 +513,22 @@ export const ACTIONS: Record<string, string> = {
   cost_estimate_void: "作廢估算單",
   cost_estimate_copy: "複製估算單",
   cost_estimate_delete: "刪除估算單",
+  dfm_settings: "修改 DFM 送審設定",
+  dfm_rule_create: "新增 DFM 規則",
+  dfm_rule_update: "修改 DFM 規則",
+  dfm_rule_delete: "刪除 DFM 規則",
+  dfm_review_start: "開始 DFM 檢查",
+  dfm_review_update: "填寫 DFM 檢查",
+  dfm_review_recheck: "重新檢查 DFM",
+  dfm_review_complete: "完成 DFM 檢查",
+  dfm_review_reopen: "重新開啟 DFM 檢查",
+  dfm_review_delete: "刪除 DFM 檢查",
+  dfa_create: "建立 DFA 分析",
+  dfa_copy: "複製 DFA 分析",
+  dfa_update: "填寫 DFA 分析",
+  dfa_complete: "完成 DFA 分析",
+  dfa_reopen: "重新開啟 DFA 分析",
+  dfa_delete: "刪除 DFA 分析",
   geometry_backfill: "補算 3D 外形特徵",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
@@ -5301,3 +5317,205 @@ export interface CostCompare {
 
 export const fmtMoney = (v: number | null | undefined, digits = 0) =>
   v === null || v === undefined ? "—" : v.toLocaleString("zh-TW", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+// ---------------------------------------------------------------- P53 設計檢查清單 DFM／DFA
+
+export type DfmProcess = "sheet_metal" | "machining" | "turning" | "welding" | "casting" | "molding";
+export const DFM_PROCESSES: Record<DfmProcess, string> = {
+  sheet_metal: "鈑金",
+  machining: "銑削／綜合加工",
+  turning: "車削",
+  welding: "焊接",
+  casting: "鑄造",
+  molding: "塑膠射出",
+};
+export const DFM_SEVERITY: Record<string, { label: string; color: string }> = {
+  must: { label: "必須", color: "red" },
+  should: { label: "建議", color: "default" },
+};
+export const DFM_CHECKS: Record<string, string> = {
+  "": "人工判定",
+  param_min: "參數 ≥ 門檻",
+  param_max: "參數 ≤ 門檻",
+  param_ratio_min: "參數 ÷ 參考參數 ≥ 門檻",
+  param_ratio_max: "參數 ÷ 參考參數 ≤ 門檻",
+};
+export const DFM_RESULTS: Record<string, { label: string; color: string }> = {
+  ok: { label: "符合", color: "green" },
+  ng: { label: "不符合", color: "red" },
+  na: { label: "不適用", color: "default" },
+};
+export const DFA_KINDS: Record<string, string> = { make: "自製", assy: "子組立", buy: "外購", fastener: "緊固件" };
+export const DFA_HANDLING: Record<string, { label: string; seconds: number }> = {
+  easy: { label: "容易取放", seconds: 1.5 },
+  orient: { label: "需要轉向對位", seconds: 3.0 },
+  small: { label: "細小、易滑或需工具夾取", seconds: 4.0 },
+  heavy: { label: "笨重、易纏或需兩人", seconds: 6.0 },
+};
+export const DFA_INSERTION: Record<string, { label: string; seconds: number }> = {
+  snap: { label: "直接放入或卡扣", seconds: 1.5 },
+  align: { label: "需對位或扶持", seconds: 3.5 },
+  screw: { label: "螺絲鎖付", seconds: 6.0 },
+  hard: { label: "受阻擋、需翻面或壓入", seconds: 8.0 },
+};
+export const DFM_SUBMIT_MODES: Record<string, string> = { off: "不檢查", warn: "送審時提示", block: "有未解決的必須項目不能送審" };
+
+export interface DocBrief {
+  id: number;
+  full_number: string;
+  doc_number: string;
+  title: string;
+}
+
+export interface DfmRule {
+  id: number;
+  process: DfmProcess;
+  code: string;
+  title: string;
+  guidance: string;
+  severity: "must" | "should";
+  check: string;
+  param: string;
+  ref_param: string;
+  value: number | null;
+  material_category: string;
+  standard_document: DocBrief | null;
+  clause: string;
+  sort: number;
+  is_active: boolean;
+  used: number;
+}
+
+export interface DfmItem {
+  id: number;
+  rule_id: number | null;
+  process: DfmProcess;
+  code: string;
+  title: string;
+  guidance: string;
+  severity: "must" | "should";
+  auto_result: "" | "ok" | "ng";
+  auto_text: string;
+  result: "" | "ok" | "ng" | "na";
+  note: string;
+  countermeasure: string;
+  resolved: boolean;
+}
+
+export interface DfmCounts {
+  total: number;
+  done: number;
+  ok: number;
+  ng: number;
+  na: number;
+  must_open: number;
+  auto: number;
+}
+
+export interface DfmReview {
+  id: number;
+  document: DocBrief;
+  processes: DfmProcess[];
+  status: "draft" | "completed";
+  note: string;
+  version_label: string;
+  stale: boolean;
+  counts: DfmCounts;
+  created_by: UserBrief | null;
+  completed_by: UserBrief | null;
+  completed_at: string | null;
+  created_at: string | null;
+  items?: DfmItem[];
+  problems?: string[];
+}
+
+export interface DfaTotals {
+  parts: number;
+  lines: number;
+  theoretical_min: number;
+  fasteners: number;
+  fastener_types: number;
+  seconds: number;
+  minutes: number;
+  index: number | null;
+  removable: number;
+  removable_seconds: number;
+  fastener_share: number;
+  assembly_cost: number | null;
+  assembly_rate: number | null;
+  assembly_center: string;
+}
+
+export interface DfaRow {
+  id: number;
+  path: string;
+  number: string;
+  name: string;
+  quantity: number;
+  kind: string;
+  moves: boolean;
+  diff_material: boolean;
+  separate: boolean;
+  all_needed: boolean;
+  handling: string;
+  insertion: string;
+  note: string;
+  idea: string;
+  seconds_each: number;
+  seconds: number;
+  needed: boolean;
+  needed_count: number;
+  removable: number;
+}
+
+export interface DfaCandidate {
+  id: number;
+  path: string;
+  number: string;
+  name: string;
+  kind: string;
+  quantity: number;
+  removable: number;
+  seconds: number;
+  idea: string;
+}
+
+export interface DfaAnalysis {
+  id: number;
+  document: DocBrief;
+  version_label: string;
+  status: "draft" | "completed";
+  note: string;
+  stale: boolean;
+  totals: DfaTotals;
+  copied_from_id: number | null;
+  created_by: UserBrief | null;
+  completed_at: string | null;
+  created_at: string | null;
+  rows?: DfaRow[];
+  candidates?: DfaCandidate[];
+  previous?: { id: number; version_label: string; totals: DfaTotals } | null;
+}
+
+export interface DocDfmState {
+  review: DfmReview | null;
+  suggested: DfmProcess[];
+  item: { id: number; number: string; material: string; params: Record<string, unknown>; family: string } | null;
+  has_bom: boolean;
+  dfa: DfaAnalysis[];
+  config: { submit_check: string };
+}
+
+export interface DfmPrecheck {
+  enabled: boolean;
+  mode: string;
+  blocked: boolean;
+  items: { document_id: number; full_number: string; title: string; reasons: string[]; must_open: number }[];
+}
+
+export interface DfmStats {
+  reviews: { total: number; draft: number; completed: number; stale: number };
+  rules: { code: string; title: string; process: DfmProcess; severity: string; judged: number; ng: number; na: number; auto_ng: number; rate: number }[];
+  processes: { process: DfmProcess; label: string; reviews: number; judged: number; ng: number; rate: number }[];
+  dfa: (DfaAnalysis & { trend: { id: number; version_label: string; index: number | null; parts: number | null }[] })[];
+}
