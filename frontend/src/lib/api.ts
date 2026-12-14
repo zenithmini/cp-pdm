@@ -1291,6 +1291,10 @@ export interface Dashboard {
     /** 我負責的未結設計審查待辦（P36） */
     dr_actions?: number;
     dr_actions_overdue?: number;
+    /** 待我簽核的閘門、我負責的閘門附帶條件（P57） */
+    gates_to_sign?: number;
+    gate_conditions?: number;
+    gate_conditions_overdue?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -5690,3 +5694,164 @@ export interface MechRun extends MechRunRow {
   notes: string[];
   extra: MechResult["extra"];
 }
+
+// ---------------------------------------------------------------- P57 設計階段閘門
+
+export type GateStatus = "open" | "passed" | "conditional" | "failed" | "waived";
+export type GateLight = "green" | "yellow" | "red";
+export type GateCheckStatus = "ok" | "ng" | "na";
+export interface GateCheckDef {
+  type: string;
+  required: boolean;
+  params: { stages?: string[]; severities?: string[] };
+}
+export interface GateStageDef {
+  key: string;
+  name: string;
+  dr_stage: string;
+  milestone: string;
+  checks: GateCheckDef[];
+  manual: { text: string; hint: string }[];
+}
+export interface GateTemplate {
+  id: number;
+  name: string;
+  description: string;
+  stages: GateStageDef[];
+  is_default: boolean;
+  is_active: boolean;
+  project_count?: number;
+}
+export interface GateCheckType {
+  type: string;
+  label: string;
+  help: string;
+  params: { stages?: string[]; severities?: string[] };
+}
+export interface GateCheckResult {
+  type: string;
+  label: string;
+  help: string;
+  required: boolean;
+  status: GateCheckStatus;
+  status_label: string;
+  detail: string;
+  items: { label: string; note: string; link: string }[];
+  item_count: number;
+}
+export interface GateCondition {
+  index: number;
+  text: string;
+  owner: { id: number; display_name: string } | null;
+  due_date: string | null;
+  done: boolean;
+  done_at: string | null;
+  overdue: boolean;
+}
+export interface GateHistory {
+  action: "decide" | "reopen" | "waive";
+  status: GateStatus;
+  by: string;
+  at: string;
+  comment?: string;
+  reason?: string;
+  previous?: GateStatus;
+  light?: GateLight;
+  conditions?: number;
+}
+export interface ProjectGate {
+  key: string;
+  name: string;
+  index: number;
+  dr_stage: string;
+  milestone: string;
+  checks: GateCheckResult[];
+  manual: { text: string; hint: string; done: boolean; by: string | null; at: string | null }[];
+  light: GateLight;
+  light_label: string;
+  missing: string[];
+  status: GateStatus;
+  status_label: string;
+  comment: string;
+  conditions: GateCondition[];
+  conditions_open: number;
+  conditions_overdue: number;
+  requested_by: { id: number; display_name: string } | null;
+  requested_at: string | null;
+  decided_by: { id: number; display_name: string } | null;
+  decided_at: string | null;
+  snapshot: {
+    light: GateLight;
+    missing: string[];
+    at: string;
+    checks: { type: string; label: string; required: boolean; status: GateCheckStatus; detail: string; item_count: number }[];
+    manual: { text: string; done: boolean }[];
+  } | null;
+  changed_since: string[];
+  history: GateHistory[];
+  can_decide: boolean;
+  can_edit: boolean;
+  can_waive: boolean;
+}
+export interface GateSetting {
+  project_id: number;
+  template_id: number | null;
+  template: { id: number; name: string } | null;
+  approvers: { id: number; display_name: string }[];
+  cost_target: number | null;
+}
+export interface ProjectGates {
+  project: { id: number; code: string; name: string };
+  setting: GateSetting;
+  stages: ProjectGate[];
+  can_setting: boolean;
+}
+export interface GateOverviewCell {
+  key: string;
+  name: string;
+  index: number;
+  status: GateStatus;
+  status_label: string;
+  light: GateLight | null;
+  requested: boolean;
+  conditions_open: number;
+  conditions_overdue: number;
+  decided_at: string | null;
+}
+export interface GateOverview {
+  rows: {
+    project: { id: number; code: string; name: string };
+    template: { id: number; name: string };
+    cells: GateOverviewCell[];
+    current: string;
+    to_sign: number;
+  }[];
+  stage_names: string[];
+}
+export interface GateConfig {
+  enabled: boolean;
+  on_submit: "off" | "warn" | "block";
+  remind_days: number;
+}
+export interface GatePrecheck {
+  enabled: boolean;
+  on_submit: "off" | "warn" | "block";
+  blocked: boolean;
+  items: {
+    project: { id: number; code: string };
+    stage_key: string;
+    stage: string;
+    status: GateStatus;
+    status_label: string;
+    for_stage: string;
+    for_document: { id: number; full_number: string };
+    link: string;
+  }[];
+}
+export const GATE_STATUS_COLOR: Record<GateStatus, string> = {
+  open: "default",
+  passed: "success",
+  conditional: "warning",
+  failed: "error",
+  waived: "processing",
+};

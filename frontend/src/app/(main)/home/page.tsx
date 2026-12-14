@@ -81,6 +81,8 @@ export default function HomePage() {
     ...(c.dr_actions
       ? [{ key: "dr_actions", title: "我的設計審查待辦", value: c.dr_actions, href: "/design-reviews?tab=actions" }]
       : []),
+    ...(c.gates_to_sign ? [{ key: "gates_to_sign", title: "待我簽核的設計閘門", value: c.gates_to_sign, href: "/gates" }] : []),
+    ...(c.gate_conditions ? [{ key: "gate_conditions", title: "我的閘門附帶條件", value: c.gate_conditions, href: "/gates" }] : []),
     ...(c.numbers_expiring
       ? [{ key: "numbers", title: "預約圖號即將到期", value: c.numbers_expiring, href: "/numbers?tab=list&mine=1" }]
       : []),
@@ -121,6 +123,10 @@ export default function HomePage() {
                     ) : s.key === "dr_actions" && c.dr_actions_overdue ? (
                       <Typography.Text type="danger" style={{ fontSize: 14 }}>
                         <ExclamationCircleOutlined /> 逾期 {c.dr_actions_overdue}
+                      </Typography.Text>
+                    ) : s.key === "gate_conditions" && c.gate_conditions_overdue ? (
+                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
+                        <ExclamationCircleOutlined /> 逾期 {c.gate_conditions_overdue}
                       </Typography.Text>
                     ) : s.key === "transmittals" && c.transmittals_overdue ? (
                       <Typography.Text type="danger" style={{ fontSize: 14 }}>

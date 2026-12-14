@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  FlagOutlined,
   BlockOutlined,
   BuildOutlined,
   BugOutlined,
@@ -154,6 +155,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "lessons",
     "calcs",
     "design-reviews",
+    "gates",
     "inspections",
     "tolerance-stacks",
     "fmeas",
@@ -304,6 +306,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "design-reviews",
           icon: <CommentOutlined />,
           label: <Link href="/design-reviews">設計審查</Link>,
+        },
+        {
+          key: "gates",
+          icon: <FlagOutlined />,
+          label: <Link href="/gates">設計階段閘門</Link>,
         },
         {
           key: "prototypes",
