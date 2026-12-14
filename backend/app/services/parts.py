@@ -122,6 +122,7 @@ def search_parts(
     status: PartStatus | None = None,
     spec: dict | None = None,
     preference: str | None = None,
+    lifecycle: str | None = None,
     offset: int = 0,
     limit: int = 50,
 ) -> tuple[int, list[PurchasedPart]]:
@@ -145,6 +146,8 @@ def search_parts(
         stmt = stmt.where(PurchasedPart.status == status)
     if preference:
         stmt = stmt.where(PurchasedPart.preference == preference)
+    if lifecycle:
+        stmt = stmt.where(PurchasedPart.lifecycle == lifecycle)
     parts = db.scalars(stmt.order_by(PurchasedPart.part_number)).all()
     if spec:
         parts = [p for p in parts if all(_spec_match((p.specs or {}).get(k), c) for k, c in spec.items())]

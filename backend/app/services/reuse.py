@@ -554,6 +554,17 @@ def annotate_bom(db: Session, result: dict) -> dict:
         p, note, alt = prefs.get(key, ("normal", "", ""))
         n["preference"], n["preference_note"], n["alt_number"] = p, note, alt
         n["alt"] = alt_out(db, alt, alts) if p == "restricted" and alt else None
+    # P46 外購件生命週期
+    from app.services import part_eol
+
+    lc = part_eol.flags(db, pids)
+    for n in nodes:
+        f = lc.get(n["part"]["id"]) if n.get("part") else None
+        n["lifecycle"] = f["lifecycle"] if f else ("active" if n.get("part") else None)
+        n["lifecycle_label"] = f["lifecycle_label"] if f else ""
+        n["lifecycle_message"] = f["message"] if f else ""
+        n["lifecycle_suggest"] = f["suggest"] if f else ""
+        n["last_buy_date"] = f["last_buy_date"] if f else None
     return result
 
 
@@ -563,6 +574,9 @@ def bom_warnings(result: dict) -> list[str]:
         if n.get("preference") == "restricted":
             alt = f"，建議改用 {n['alt']['number']} {n['alt']['name']}" if n.get("alt") else ""
             out.append(f"{n['number']} {n['name']} 已限用（{n['preference_note']}）{alt}")
+        elif n.get("lifecycle") in ("eol", "obsolete"):
+            alt = f"，建議改用 {n['lifecycle_suggest']}" if n.get("lifecycle_suggest") else ""
+            out.append(f"{n['number']} {n['name']} {n['lifecycle_message']}{alt}")
     return out
 
 
@@ -898,6 +912,8 @@ def stats(db: Session) -> dict:
 
 
 def precheck(db: Session, docs: list[Document]) -> dict:
+    from app.services import part_eol
+
     cfg = get_config(db)
     mode = cfg["restricted_check"]
     items = []
@@ -908,13 +924,19 @@ def precheck(db: Session, docs: list[Document]) -> dict:
                 continue
             lines = [ln for ln in v.bom_lines if ln.child_document_id or ln.child_part_id]
             numbers = {ln.child_document.doc_number for ln in lines if ln.child_document and ln.child_document.doc_number}
-            prefs = lookup(db, numbers, {ln.child_part_id for ln in lines if ln.child_part_id})
+            pids = {ln.child_part_id for ln in lines if ln.child_part_id}
+            prefs = lookup(db, numbers, pids)
+            lc = part_eol.flags(db, pids)  # P46：即將停產、已停產的外購件也列入
             bad = []
             for ln in lines:
                 key = ("item", ln.child_document.doc_number) if ln.child_document else ("part", ln.child_part_id)
                 p, note, alt = prefs.get(key, ("normal", "", ""))
+                f = lc.get(ln.child_part_id) if not ln.child_document else None
                 if p == "restricted":
-                    bad.append({"number": ln.raw_number, "name": ln.raw_name, "note": note, "alt_number": alt})
+                    bad.append({"number": ln.raw_number, "name": ln.raw_name, "note": note, "alt_number": alt, "reason": "restricted"})
+                elif f and f["lifecycle"] in part_eol.BAD:
+                    bad.append({"number": ln.raw_number, "name": ln.raw_name, "note": f["message"], "alt_number": f["suggest"],
+                                "reason": f["lifecycle"]})
             if bad:
                 items.append({"document_id": d.id, "full_number": d.full_number, "title": d.title, "lines": bad})
     return {"mode": mode, "enabled": mode != "off", "items": items, "blocked": mode == "block" and bool(items)}
@@ -927,7 +949,9 @@ def submit_guard(db: Session, docs: list[Document]) -> None:
         ln = x["lines"][0]
         more = f" 等 {sum(len(i['lines']) for i in p['items'])} 項" if len(p["items"]) > 1 or len(x["lines"]) > 1 else ""
         alt = f"，建議改用 {ln['alt_number']}" if ln["alt_number"] else ""
-        fail(422, f"BOM 含限用料號：{x['full_number']} 的 {ln['number']} {ln['name']}{alt}{more}，請先修改 BOM")
+        if ln.get("reason", "restricted") == "restricted":
+            fail(422, f"BOM 含限用料號：{x['full_number']} 的 {ln['number']} {ln['name']}{alt}{more}，請先修改 BOM")
+        fail(422, f"BOM 含停產料號：{x['full_number']} 的 {ln['number']} {ln['name']} {ln['note']}{alt}{more}，請先修改 BOM")
 
 
 # ---------------------------------------------------------------- 匯出

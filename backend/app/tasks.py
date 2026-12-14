@@ -30,6 +30,7 @@ def deliverable_reminders_task() -> dict:
         machines,
         numbering,
         paper_copies,
+        part_eol,
         periodic_review,
         submittals,
         timesheets,
@@ -48,6 +49,7 @@ def deliverable_reminders_task() -> dict:
         stats.update(timesheets.send_reminders(db))
         stats.update(ecn_effectivity.send_reminders(db))
         stats.update(machines.send_reminders(db))
+        stats.update(part_eol.send_reminders(db))
         db.commit()
         return stats
 

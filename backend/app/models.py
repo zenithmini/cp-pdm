@@ -345,6 +345,14 @@ class PurchasedPart(Base):
     preference: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal", index=True)
     preference_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     alt_number: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    # P46 生命週期：active 量產中、nrnd 不建議新設計、eol 即將停產、obsolete 已停產（同步 status=discontinued）
+    lifecycle: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
+    eol_notice_date: Mapped[date | None] = mapped_column(Date)
+    last_buy_date: Mapped[date | None] = mapped_column(Date, index=True)
+    obsolete_date: Mapped[date | None] = mapped_column(Date)
+    lifecycle_source: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    lifecycle_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    lifecycle_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -354,6 +362,9 @@ class PurchasedPart(Base):
     created_by: Mapped[User] = relationship()
     doc_links: Mapped[list["PartDocument"]] = relationship(
         back_populates="part", cascade="all, delete-orphan", order_by="PartDocument.id"
+    )
+    alternates: Mapped[list["PartAlternate"]] = relationship(
+        foreign_keys="PartAlternate.part_id", order_by="PartAlternate.id", viewonly=True
     )
 
 
@@ -2316,3 +2327,66 @@ class MachineRetrofit(Base):
     machine: Mapped[Machine] = relationship(back_populates="retrofits")
     ecn_item: Mapped[ChangeNoticeItem] = relationship()
     done_by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P46 外購件停產與替代料
+
+
+class PartAlternate(Base):
+    """替代料：part（舊料）可以改用 alt_part。compatibility：drop_in 直接替換、form_fit 需改圖、verify 需驗證。"""
+
+    __tablename__ = "part_alternates"
+    __table_args__ = (UniqueConstraint("part_id", "alt_part_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("purchased_parts.id", ondelete="CASCADE"), index=True)
+    alt_part_id: Mapped[int] = mapped_column(ForeignKey("purchased_parts.id", ondelete="CASCADE"), index=True)
+    compatibility: Mapped[str] = mapped_column(String(16), default="verify")
+    note: Mapped[str] = mapped_column(Text, default="")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    part: Mapped[PurchasedPart] = relationship(foreign_keys=[part_id])
+    alt_part: Mapped[PurchasedPart] = relationship(foreign_keys=[alt_part_id])
+    verified_by: Mapped[User | None] = relationship(foreign_keys=[verified_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+
+
+eol_case_ecns = Table(
+    "eol_case_ecns",
+    Base.metadata,
+    Column("case_id", ForeignKey("eol_cases.id", ondelete="CASCADE"), primary_key=True),
+    Column("ecn_id", ForeignKey("change_notices.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class EolCase(Base):
+    """停產處理案：open 待處理、in_progress 處理中、closed 已結案。"""
+
+    __tablename__ = "eol_cases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), default="", index=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("purchased_parts.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    decision: Mapped[str] = mapped_column(String(16), default="")  # replace / last_buy / redesign / keep
+    alt_part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"))
+    last_buy_qty: Mapped[float | None] = mapped_column(Float)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    reminded_stage: Mapped[str] = mapped_column(String(16), default="")  # 90 / 30 / overdue（實際天數依設定）
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    part: Mapped[PurchasedPart] = relationship(foreign_keys=[part_id])
+    alt_part: Mapped[PurchasedPart | None] = relationship(foreign_keys=[alt_part_id])
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    ecns: Mapped[list["ChangeNotice"]] = relationship(secondary=eol_case_ecns, order_by="ChangeNotice.id")

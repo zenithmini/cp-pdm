@@ -223,6 +223,7 @@ def run_reminders(db: DB, user: Admin):
         machines,
         numbering,
         paper_copies,
+        part_eol,
         periodic_review,
         submittals,
         timesheets,
@@ -240,6 +241,7 @@ def run_reminders(db: DB, user: Admin):
     stats.update(timesheets.send_reminders(db))
     stats.update(ecn_effectivity.send_reminders(db))
     stats.update(machines.send_reminders(db))
+    stats.update(part_eol.send_reminders(db))
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats
