@@ -193,6 +193,15 @@ def part_payload(part: PurchasedPart) -> dict:
         "unit_price": part.unit_price,
         "currency": part.currency,
         "lead_time_days": part.lead_time_days,
+        # P46 生命週期與替代料
+        "lifecycle": part.lifecycle or "active",
+        "eol_notice_date": part.eol_notice_date.isoformat() if part.eol_notice_date else None,
+        "last_buy_date": part.last_buy_date.isoformat() if part.last_buy_date else None,
+        "obsolete_date": part.obsolete_date.isoformat() if part.obsolete_date else None,
+        "alternates": [
+            {"number": a.alt_part.part_number, "compatibility": a.compatibility, "verified": a.verified_at is not None}
+            for a in part.alternates
+        ],
         "updated_at": (part.updated_at or utcnow()).isoformat(),
     }
 

@@ -416,6 +416,11 @@ class PartOut(BaseModel):
     preference_note: str = ""
     alt_number: str = ""
     uses: int | None = None
+    # P46 生命週期
+    lifecycle: str = "active"
+    eol_notice_date: date | None = None
+    last_buy_date: date | None = None
+    obsolete_date: date | None = None
 
     @classmethod
     def build(cls, p, with_documents: bool = False, uses: int | None = None) -> "PartOut":
@@ -442,6 +447,10 @@ class PartOut(BaseModel):
             preference_note=p.preference_note or "",
             alt_number=p.alt_number or "",
             uses=uses,
+            lifecycle=p.lifecycle or "active",
+            eol_notice_date=p.eol_notice_date,
+            last_buy_date=p.last_buy_date,
+            obsolete_date=p.obsolete_date,
             documents=[PartDocOut(role=l.role, document=DocumentOut.build(l.document)) for l in p.doc_links]
             if with_documents
             else [],

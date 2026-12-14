@@ -12,6 +12,7 @@ import { api, DOC_STATES, ECN_STATUS, REVIEW_STATUS, type ECN, type ImpactResult
 import ImpactPanel from "@/components/ImpactPanel";
 import ReissueCard from "@/components/ReissueCard";
 import EcnBomDiff from "@/components/EcnBomDiff";
+import EcnEolCases from "@/components/EcnEolCases";
 import EcnMachines from "@/components/EcnMachines";
 import { canEdit, useCurrentUser } from "@/lib/session";
 import EcnSummary from "@/components/ai/EcnSummary";
@@ -146,6 +147,7 @@ export default function ECNPage() {
           ]}
         />
       </Card>
+      <EcnEolCases ecnId={n.id} />
       <EcnEffectivityPanel key={n.executed_at ?? "draft"} ecnId={n.id} />
       <EcnMachines ecnId={n.id} refreshKey={`${n.executed_at ?? ""}-${done}`} />
       <EcnBomDiff ecnId={n.id} refreshKey={`${n.status}-${n.executed_at ?? ""}-${done}`} />

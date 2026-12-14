@@ -8,7 +8,7 @@ from app.api.documents import _after_commit, _receive
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import DocType, Document, PartClass, PartDocRole, PartDocument, PartStatus, PurchasedPart, Vendor
 from app.schemas import LinkDocumentIn, PartClassIn, PartClassOut, PartIn, PartOut, PartPage, PartUpdate
-from app.services import audit, items, parts, reuse, versioning
+from app.services import audit, items, part_eol, parts, reuse, versioning
 
 router = APIRouter(prefix="/api", tags=["parts"])
 
@@ -96,6 +96,7 @@ def search(
     vendor_id: int | None = None,
     status: PartStatus | None = None,
     preference: Literal["normal", "preferred", "restricted"] | None = None,
+    lifecycle: Literal["active", "nrnd", "eol", "obsolete"] | None = None,
     spec: Annotated[str | None, Query(description='規格條件 JSON，例：{"bore": {"min": 20, "max": 30}, "seal": "ZZ"}')] = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
@@ -107,7 +108,7 @@ def search(
     except ValueError:
         raise HTTPException(422, "spec 必須是 JSON 物件")
     total, items = parts.search_parts(
-        db, q=q, part_class_id=part_class_id, vendor_id=vendor_id, status=status, spec=spec_cond, preference=preference,
+        db, q=q, part_class_id=part_class_id, vendor_id=vendor_id, status=status, spec=spec_cond, preference=preference, lifecycle=lifecycle,
         offset=offset, limit=limit
     )
     usage = reuse.usage_map(db) if items else {}
@@ -121,6 +122,8 @@ def create_part(db: DB, user: Editor, body: PartIn):
     data["part_number"] = parts.validate_part_number(db, body.part_number)
     data["specs"] = parts.validate_specs(pc, body.specs)
     p = PurchasedPart(**data, created_by=user)
+    if p.status == PartStatus.discontinued:
+        p.lifecycle = "obsolete"  # P46
     db.add(p)
     db.flush()
     audit.log(db, user, "create", "part", p.id, part_number=p.part_number)
@@ -161,6 +164,7 @@ def update_part(db: DB, user: Editor, part_id: int, body: PartUpdate):
     for k, v in data.items():
         setattr(p, k, v)
     audit.log(db, user, "update", "part", p.id, fields=sorted(data))
+    part_eol.sync_status(db, user, p, old_status)  # P46：改「使用中／停產」時同步生命週期
     if changed:
         db.flush()
         db.refresh(p)

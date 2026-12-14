@@ -5,10 +5,11 @@ import { App, Button, Card, Divider, Input, Select, Space, Table, Tag, Typograph
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LifecycleTag from "@/components/LifecycleTag";
 import PartFormModal from "@/components/PartFormModal";
 import PreferenceTag from "@/components/PreferenceTag";
 import SpecFilter, { type SpecCondition } from "@/components/SpecFilter";
-import { api, PART_STATUS, PREFERENCE, type Part, type PartClass, type PartStatus, type Preference, type Vendor } from "@/lib/api";
+import { api, LIFECYCLE, PART_STATUS, PREFERENCE, type Lifecycle, type Part, type PartClass, type PartStatus, type Preference, type Vendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const PAGE_SIZE = 20;
@@ -25,6 +26,7 @@ export default function PartsPage() {
   const [status, setStatus] = useState<PartStatus | undefined>("active");
   const [spec, setSpec] = useState<SpecCondition>({});
   const [pref, setPref] = useState<Preference | undefined>();
+  const [lifecycle, setLifecycle] = useState<Lifecycle | undefined>();
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; items: Part[] }>({ total: 0, items: [] });
   const [loading, setLoading] = useState(false);
@@ -46,6 +48,7 @@ export default function PartsPage() {
     if (vendorId) sp.set("vendor_id", String(vendorId));
     if (status) sp.set("status", status);
     if (pref) sp.set("preference", pref);
+    if (lifecycle) sp.set("lifecycle", lifecycle);
     if (specKey !== "{}") sp.set("spec", specKey);
     try {
       setData(await api(`/api/parts?${sp}`));
@@ -54,7 +57,7 @@ export default function PartsPage() {
     } finally {
       setLoading(false);
     }
-  }, [q, classId, vendorId, status, pref, specKey, page, message]);
+  }, [q, classId, vendorId, status, pref, lifecycle, specKey, page, message]);
 
   useEffect(() => {
     const t = setTimeout(load, 250); // 輸入規格範圍時稍等再查
@@ -140,6 +143,19 @@ export default function PartsPage() {
           }}
           options={(["preferred", "restricted", "normal"] as Preference[]).map((k) => ({ value: k, label: PREFERENCE[k].label }))}
         />
+        <Select<Lifecycle>
+          placeholder="生命週期"
+          allowClear
+          style={{ width: 140 }}
+          value={lifecycle}
+          data-testid="parts-lifecycle"
+          onChange={(v) => {
+            setPage(1);
+            setLifecycle(v);
+            if (v === "obsolete") setStatus(undefined);
+          }}
+          options={(Object.keys(LIFECYCLE) as Lifecycle[]).map((k) => ({ value: k, label: LIFECYCLE[k].label }))}
+        />
       </Space>
       {partClass && partClass.spec_fields.length > 0 && (
         <>
@@ -199,7 +215,23 @@ export default function PartsPage() {
             align: "right" as const,
             render: (_, p) => (p.unit_price != null ? `${p.unit_price.toLocaleString()} ${p.currency}` : "—"),
           },
-          { title: "狀態", width: 100, render: (_, p) => <Tag color={PART_STATUS[p.status].color}>{PART_STATUS[p.status].label}</Tag> },
+          {
+            title: "狀態",
+            width: 130,
+            render: (_, p) =>
+              p.lifecycle && p.lifecycle !== "active" ? (
+                <span>
+                  <LifecycleTag lifecycle={p.lifecycle} testid={`part-lc-${p.part_number}`} />
+                  {p.last_buy_date && p.lifecycle === "eol" && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      最後採購 {p.last_buy_date}
+                    </Typography.Text>
+                  )}
+                </span>
+              ) : (
+                <Tag color={PART_STATUS[p.status].color}>{PART_STATUS[p.status].label}</Tag>
+              ),
+          },
         ]}
       />
       <PartFormModal

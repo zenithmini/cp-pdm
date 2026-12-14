@@ -18,6 +18,7 @@ import BomImportModal from "@/components/BomImportModal";
 import BomCompare from "@/components/BomCompare";
 import BomRollup from "@/components/BomRollup";
 import ItemPicker from "@/components/ItemPicker";
+import LifecycleTag from "@/components/LifecycleTag";
 import PreferenceTag from "@/components/PreferenceTag";
 import { canEdit as canEditUser, useCurrentUser } from "@/lib/session";
 import { api, authUrl, BOM_KINDS, BOM_SOURCES, DOC_TYPES, type BomNode, type BomSearchItem, type BomTree } from "@/lib/api";
@@ -240,6 +241,12 @@ export default function BomPanel({
                     {r.name}
                     <span style={{ marginLeft: 6 }}>
                       <PreferenceTag mark={r} testid={`bom-pref-${r.path}`} />
+                      <LifecycleTag
+                        lifecycle={r.lifecycle}
+                        message={r.lifecycle_message}
+                        suggest={r.lifecycle_suggest}
+                        testid={`bom-lc-${r.path}`}
+                      />
                     </span>
                     {r.cycle && (
                       <Tag color="red" style={{ marginLeft: 6 }}>
