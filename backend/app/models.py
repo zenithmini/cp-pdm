@@ -2624,3 +2624,116 @@ class AnnotationCheck(Base):
         backref=backref("annotation_check", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
     )
     waived_by: Mapped[User | None] = relationship()
+
+
+class PrototypeBuild(Base):
+    """P51 一次樣機試作（PT-01、PT-02…）：建立時凍結整機 BOM。"""
+
+    __tablename__ = "prototype_builds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    top_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    machine_id: Mapped[int | None] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="planning", index=True)  # planning / building / testing / closed
+    start_date: Mapped[date | None] = mapped_column(Date)
+    finish_date: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    bom_snapshot: Mapped[list | None] = mapped_column(JSON, default=list)
+    bom_label: Mapped[str] = mapped_column(String(64), default="")
+    bom_frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    top_document: Mapped[Document | None] = relationship()
+    machine: Mapped["Machine | None"] = relationship()
+    created_by: Mapped[User] = relationship()
+    issues: Mapped[list["PrototypeIssue"]] = relationship(
+        back_populates="build", foreign_keys="PrototypeIssue.build_id", order_by="PrototypeIssue.id"
+    )
+
+
+class PrototypeIssue(Base):
+    """P51 試作問題：連到凍結 BOM 位置與圖號，分析、對策、轉 ECR，到下一台樣機驗證。"""
+
+    __tablename__ = "prototype_issues"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
+    build_id: Mapped[int] = mapped_column(ForeignKey("prototype_builds.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(16), default="other", index=True)
+    severity: Mapped[str] = mapped_column(String(1), default="B", index=True)
+    bom_path: Mapped[str] = mapped_column(String(100), default="")
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    document_version_label: Mapped[str] = mapped_column(String(32), default="")
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    root_cause: Mapped[str] = mapped_column(Text, default="")
+    countermeasure: Mapped[str] = mapped_column(Text, default="")
+    countermeasure_type: Mapped[str] = mapped_column(String(16), default="")  # design / process / purchase / none
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    reject_reason: Mapped[str] = mapped_column(Text, default="")
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"), index=True)
+    verify_build_id: Mapped[int | None] = mapped_column(ForeignKey("prototype_builds.id", ondelete="SET NULL"), index=True)
+    verify_result: Mapped[str] = mapped_column(String(4), default="")  # ok / ng
+    verify_note: Mapped[str] = mapped_column(Text, default="")
+    verified_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    build: Mapped[PrototypeBuild] = relationship(back_populates="issues", foreign_keys=[build_id])
+    verify_build: Mapped[PrototypeBuild | None] = relationship(foreign_keys=[verify_build_id])
+    document: Mapped[Document | None] = relationship()
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    verified_by: Mapped[User | None] = relationship(foreign_keys=[verified_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    ecr: Mapped["ChangeRequest | None"] = relationship()
+    photos: Mapped[list["PrototypeIssuePhoto"]] = relationship(
+        back_populates="issue", order_by="PrototypeIssuePhoto.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    comments: Mapped[list["PrototypeIssueComment"]] = relationship(
+        back_populates="issue", order_by="PrototypeIssueComment.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class PrototypeIssuePhoto(Base):
+    __tablename__ = "prototype_issue_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("prototype_issues.id", ondelete="CASCADE"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(64), default="image/jpeg")
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    issue: Mapped[PrototypeIssue] = relationship(back_populates="photos")
+
+
+class PrototypeIssueComment(Base):
+    """討論與歷程：kind = comment 留言 / status 狀態變更 / verify 驗證 / ecr 轉 ECR。"""
+
+    __tablename__ = "prototype_issue_comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("prototype_issues.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="comment")
+    body: Mapped[str] = mapped_column(Text, default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    issue: Mapped[PrototypeIssue] = relationship(back_populates="comments")
+    user: Mapped[User | None] = relationship()

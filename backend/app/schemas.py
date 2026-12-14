@@ -820,6 +820,7 @@ class ECROut(ECRBrief):
     documents: list[DocRef]
     notices: list[ECNBrief]
     reviews: list[ReviewBrief]
+    prototype_issues: list[dict] = []  # P51 來源試作問題
 
 
 class ECNIn(BaseModel):
