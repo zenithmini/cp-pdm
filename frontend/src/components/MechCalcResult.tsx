@@ -3,16 +3,17 @@
 import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import { Alert, Space, Table, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
+import FitZoneChart from "@/components/FitZoneChart";
 import MotionChart from "@/components/MotionChart";
 import type { MechCheck, MechOutput, MechResult } from "@/lib/api";
 
 const OK_COLOR = "#2f9e44";
 const NG_COLOR = "#d6336c";
 
-export const fmtNum = (v: number | null | undefined) => {
+export const fmtNum = (v: number | null | undefined, minDigits = 0) => {
   if (v === null || v === undefined) return "—";
   const a = Math.abs(v);
-  const digits = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 4;
+  const digits = Math.max(minDigits, a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 4);
   return v.toLocaleString("zh-TW", { maximumFractionDigits: digits });
 };
 
@@ -88,7 +89,7 @@ export function OutputTable({ outputs }: { outputs: MechOutput[] }) {
           title: "數值",
           width: 130,
           align: "right",
-          render: (_, o) => (o.value === null ? "" : <Typography.Text strong>{`${fmtNum(o.value)} ${o.unit}`}</Typography.Text>),
+          render: (_, o) => (o.value === null ? "" : <Typography.Text strong>{`${fmtNum(o.value, o.unit === "mm" && /_(max|min)$/.test(o.key) ? 3 : 0)} ${o.unit}`}</Typography.Text>),
         },
         { title: "公式／說明", dataIndex: "formula", render: (v) => <Typography.Text type="secondary">{v}</Typography.Text> },
       ]}
@@ -105,9 +106,15 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
     <Space direction="vertical" style={{ width: "100%" }} size={12}>
       <Alert
         data-testid="mech-verdict"
-        type={result.ok ? "success" : "error"}
+        type={!result.checks.length ? "info" : result.ok ? "success" : "error"}
         showIcon
-        message={result.ok ? `全部 ${result.checks.length} 項合格` : `${ng.length} 項不合格：${ng.map((c) => c.name).join("、")}`}
+        message={
+          !result.checks.length
+            ? "查表結果（沒有判定條件；需要時可填要求範圍）"
+            : result.ok
+              ? `全部 ${result.checks.length} 項合格`
+              : `${ng.length} 項不合格：${ng.map((c) => c.name).join("、")}`
+        }
       />
       {result.notes.map((n) => (
         <Alert key={n} type="info" showIcon message={n} />
@@ -120,7 +127,8 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
           </div>
         </div>
       )}
-      <CheckTable checks={result.checks} />
+      {result.extra?.zones && <FitZoneChart zones={result.extra.zones} />}
+      {result.checks.length > 0 && <CheckTable checks={result.checks} />}
       {result.extra?.profile && <MotionChart profile={result.extra.profile} />}
       <OutputTable outputs={result.outputs} />
     </Space>

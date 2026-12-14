@@ -38,9 +38,10 @@ def eng(make_user):
 def test_tools_and_numeric_examples(client, admin, eng, make_user):
     viewer = make_user("v1", role="viewer")
     tools = ok(client.get("/api/mech-calc/tools", headers=viewer))
-    assert [t["key"] for t in tools["tools"]] == ["roller_cam", "axis_motor", "main_bearing", "clamp", "bolt", "bearing", "shaft", "key",
+    assert [t["key"] for t in tools["tools"]] == ["roller_cam", "axis_motor", "main_bearing", "clamp", "fit", "press_fit", "bearing_fit",
+                                                  "bolt", "bearing", "shaft", "key",
                                                   "spring", "oring", "oil_seal"]
-    assert {t["group"] for t in tools["tools"]} == {"轉台與搖擺頭", "結合與傳動", "密封"}
+    assert {t["group"] for t in tools["tools"]} == {"轉台與搖擺頭", "配合與公差", "結合與傳動", "密封"}
 
     r = calc(client, viewer, "bolt", BOLT)
     o = outs(r)

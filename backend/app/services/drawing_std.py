@@ -248,7 +248,21 @@ def summarize(hits: dict) -> dict:
         "heat": uniq(h["value"] for h in hits["heat"]),
         "thread": uniq(h["value"] for h in hits["thread"]),
         "materials": uniq(h["value"] for h in hits["material"]),
+        "fit_sized": uniq(f"{_fmt(h['size'])}{h['value']}" for h in hits["fit"] if h.get("size")),
     }
+
+
+def fit_deviations(ann: dict) -> list[dict]:
+    """P56：圖面上帶尺寸的配合（Ø20H7）換算 ISO 286 上下偏差（μm）。"""
+    from app.services import fits
+
+    out = []
+    for t in (ann or {}).get("fit_sized") or []:
+        r = fits.try_parse_tol(t)
+        if r:
+            d = r["deviation"]
+            out.append({"text": f"Ø{t}", "size": d["size"], "code": d["code"], "upper": d["upper"], "lower": d["lower"]})
+    return out
 
 
 # ---------------------------------------------------------------- 規則
@@ -481,6 +495,7 @@ def check_out(c: AnnotationCheck) -> dict:
         "status_label": STATUS_LABEL.get(c.status, c.status),
         "findings": c.findings or [],
         "annotations": c.annotations or {},
+        "fit_deviations": fit_deviations(c.annotations or {}),
         "errors": sum(1 for f in c.findings or [] if f["level"] == "error"),
         "warnings": sum(1 for f in c.findings or [] if f["level"] == "warning"),
         "checked_at": c.checked_at.isoformat(),

@@ -23,7 +23,10 @@ const ANN_ROWS: { key: keyof Annotations; label: string }[] = [
   { key: "materials", label: "材質" },
 ];
 
-export function AnnotationSummary({ a }: { a: Annotations }) {
+type FitDev = { text: string; size: number; code: string; upper: number; lower: number };
+const sgn = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+
+export function AnnotationSummary({ a, fitDevs }: { a: Annotations; fitDevs?: FitDev[] }) {
   return (
     <Descriptions size="small" column={{ xs: 1, md: 2 }} bordered data-testid="ann-summary">
       {ANN_ROWS.map(({ key, label }) => {
@@ -42,6 +45,29 @@ export function AnnotationSummary({ a }: { a: Annotations }) {
             ) : (
               <Typography.Text type="secondary">—</Typography.Text>
             )}
+            {key === "fit" && (fitDevs?.length || a.fit_pair?.length) ? (
+              <div style={{ marginTop: 6 }} data-testid="ann-fit-devs">
+                {fitDevs?.map((d) => (
+                  <div key={d.text} style={{ fontSize: 12 }}>
+                    {d.text}：
+                    <Typography.Text strong>
+                      {sgn(d.upper)}／{sgn(d.lower)} μm
+                    </Typography.Text>
+                    <Typography.Text type="secondary">
+                      （{(d.size + d.lower / 1000).toFixed(3)}～{(d.size + d.upper / 1000).toFixed(3)} mm）
+                    </Typography.Text>
+                  </div>
+                ))}
+                {a.fit_pair?.map((fp) => {
+                  const [h, sh] = fp.split("/");
+                  return (
+                    <div key={fp} style={{ fontSize: 12 }}>
+                      <Link href={`/mech-calc?tool=fit&hole=${encodeURIComponent(h)}&shaft=${encodeURIComponent(sh)}`}>開啟配合查表 {fp}</Link>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
             {key === "materials" && a.item_material ? (
               <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
                 料號材質 {a.item_material}
@@ -225,7 +251,7 @@ export default function DocAnnotations({ docId, canCheck, onChanged }: { docId: 
               </Typography.Text>
             </Tooltip>
           </Typography.Title>
-          <AnnotationSummary a={c.annotations} />
+          <AnnotationSummary a={c.annotations} fitDevs={c.fit_deviations} />
         </>
       )}
       <Modal

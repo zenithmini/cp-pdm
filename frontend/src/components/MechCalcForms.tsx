@@ -1,9 +1,9 @@
 "use client";
 
 import { LinkOutlined } from "@ant-design/icons";
-import { App, Button, Col, InputNumber, Row, Select, Space, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Col, Input, InputNumber, Row, Select, Space, Tag, Tooltip, Typography } from "antd";
 import { useEffect, useState } from "react";
-import { api, type Material, type MechField, type MechToolDef, type MechTools, type MechValue } from "@/lib/api";
+import { api, type CommonFit, type FitParse, type Material, type MechField, type MechToolDef, type MechTools, type MechValue } from "@/lib/api";
 
 export type MechValues = Record<string, MechValue>;
 
@@ -29,10 +29,12 @@ function FieldInput({
     return (
       <Select
         showSearch
+        allowClear={!f.required}
+        placeholder={f.required ? undefined : "選填"}
         optionFilterProp="label"
         style={{ width: "100%" }}
-        value={value === null ? undefined : String(value)}
-        onChange={(v) => onChange(v)}
+        value={value === null || value === "" ? undefined : String(value)}
+        onChange={(v) => onChange(v ?? null)}
         options={f.options}
         data-testid={testid}
       />
@@ -89,19 +91,46 @@ export default function MechCalcForm({
 
   const set = async (key: string, v: MechValue) => {
     const next = { ...values, [key]: v };
-    if (key === "material" && v) {
+    const isMat = tool.fields.find((f) => f.key === key)?.type === "material";
+    // material → 強度欄位；shaft_material → shaft_ 開頭的強度欄位
+    const prefix = isMat ? key.slice(0, -"material".length) : "";
+    if (isMat && v) {
       try {
         const st = await api<Record<string, number | null>>(`/api/mech-calc/material/${encodeURIComponent(String(v))}`);
-        const keys = tool.fields.map((f) => f.key).filter((k) => STRENGTH.includes(k));
-        const missing = keys.filter((k) => st[k] === null || st[k] === undefined);
-        for (const k of keys) if (st[k] !== null && st[k] !== undefined) next[k] = st[k];
+        const keys = tool.fields.map((f) => f.key).filter((k) => k.startsWith(prefix) && STRENGTH.includes(k.slice(prefix.length)));
+        const val = (k: string) => st[k.slice(prefix.length)];
+        const missing = keys.filter((k) => val(k) === null || val(k) === undefined);
+        for (const k of keys) if (val(k) !== null && val(k) !== undefined) next[k] = val(k);
         if (missing.length) message.warning(`材料 ${v} 沒有${missing.map((k) => tool.fields.find((f) => f.key === k)?.label).join("、")}，請手動填寫`);
       } catch (e) {
         message.error((e as Error).message);
       }
     }
-    onSourceClear(key === "material" ? [] : [key]);
+    onSourceClear(isMat ? [] : [key]);
     onChange(next);
+  };
+
+  const fitTool = tool.key === "fit" || tool.key === "press_fit";
+  const [common, setCommon] = useState<CommonFit[]>([]);
+  const [spec, setSpec] = useState("");
+  useEffect(() => {
+    if (fitTool)
+      api<{ items: CommonFit[] }>("/api/fits/common?active=true")
+        .then((r) => setCommon(r.items))
+        .catch(() => setCommon([]));
+  }, [fitTool]);
+  const sizeKey = tool.key === "fit" ? "size" : "d";
+  const applySpec = async () => {
+    try {
+      const p = await api<FitParse>(`/api/fits/parse?text=${encodeURIComponent(spec)}`);
+      const next: MechValues = { ...values, [sizeKey]: p.size };
+      if (p.hole && p.shaft) Object.assign(next, { hole: p.hole, shaft: p.shaft });
+      else if (p.code) next[/^[A-Z]/.test(p.code) ? "hole" : "shaft"] = p.code;
+      if (tool.key === "press_fit") next.mode = "grade";
+      onChange(next);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
   };
 
   const suggest = async () => {
@@ -158,6 +187,37 @@ export default function MechCalcForm({
           </Col>
         ))}
       </Row>
+      {fitTool && (
+        <div style={{ marginTop: 12 }} data-testid="mech-fit-common">
+          <Space wrap style={{ marginBottom: 6 }}>
+            <Input
+              style={{ width: 220 }}
+              placeholder="貼上標註，例：Ø50H7/k6"
+              value={spec}
+              onChange={(e) => setSpec(e.target.value)}
+              onPressEnter={applySpec}
+              data-testid="mech-fit-spec"
+            />
+            <Button onClick={applySpec} disabled={!spec.trim()} data-testid="mech-fit-spec-apply">
+              解析帶入
+            </Button>
+          </Space>
+          <div>
+            <Typography.Text type="secondary">公司常用配合：</Typography.Text>
+            {common.map((c) => (
+              <Tooltip key={c.id} title={`${c.kind_label}｜${c.usage}`}>
+                <Tag.CheckableTag
+                  checked={values.hole === c.hole && values.shaft === c.shaft}
+                  onChange={() => onChange({ ...values, hole: c.hole, shaft: c.shaft, ...(tool.key === "press_fit" ? { mode: "grade" } : {}) })}
+                  data-testid={`mech-fit-${c.hole}-${c.shaft}`}
+                >
+                  {c.hole}/{c.shaft}
+                </Tag.CheckableTag>
+              </Tooltip>
+            ))}
+          </div>
+        </div>
+      )}
       {tool.key === "oring" && (
         <Space style={{ marginTop: 12 }} wrap>
           <Button onClick={suggest} data-testid="mech-oring-suggest">

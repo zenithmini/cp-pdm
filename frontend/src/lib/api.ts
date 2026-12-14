@@ -2925,7 +2925,7 @@ export interface BomRollup {
 
 // ---------------------------------------------------------------- P34 設計計算書
 
-export type CalcKind = "strength" | "bearing" | "motor" | "bolt" | "spring" | "seal" | "other";
+export type CalcKind = "strength" | "bearing" | "motor" | "bolt" | "spring" | "seal" | "fit" | "other";
 export const CALC_KINDS: Record<CalcKind, string> = {
   strength: "強度",
   bearing: "軸承壽命",
@@ -2933,6 +2933,7 @@ export const CALC_KINDS: Record<CalcKind, string> = {
   bolt: "螺栓",
   spring: "彈簧",
   seal: "密封",
+  fit: "配合",
   other: "其他",
 };
 export type CalcCriterion = "" | ">=" | "<=";
@@ -4925,6 +4926,7 @@ export interface AnnotationCheckInfo {
     status_label: string;
     findings: AnnotationFinding[];
     annotations: Annotations;
+    fit_deviations?: { text: string; size: number; code: string; upper: number; lower: number }[];
     errors: number;
     warnings: number;
     checked_at: string;
@@ -5532,7 +5534,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
@@ -5590,6 +5592,8 @@ export interface MechResult {
     thread?: Record<string, number>;
     profile?: MechProfile;
     max_work_mass?: number;
+    zones?: FitZone[];
+    press_preset?: Record<string, MechValue>;
   };
 }
 export interface MechProfile {
@@ -5598,6 +5602,42 @@ export interface MechProfile {
   torque: { t0: number; t1: number; value: number; label: string }[];
   rated_t: number;
   max_t: number;
+}
+export type FitKind = "clearance" | "transition" | "interference";
+export interface FitZone {
+  title: string;
+  items: { label: string; kind: "hole" | "shaft"; upper: number; lower: number }[];
+  max_clearance: number;
+  min_clearance: number;
+  kind: FitKind;
+  kind_label: string;
+}
+export interface CommonFit {
+  id: number;
+  hole: string;
+  shaft: string;
+  usage: string;
+  sort: number;
+  is_active: boolean;
+  kind: FitKind | null;
+  kind_label: string;
+}
+export interface FitParse {
+  size: number;
+  code?: string;
+  hole?: string;
+  shaft?: string;
+  nominal?: number;
+  upper_tol?: number;
+  lower_tol?: number;
+}
+export interface BearingFitRow {
+  group: "ball" | "roller" | "crossed";
+  rotate: "inner" | "outer";
+  load: "light" | "normal" | "heavy" | "any";
+  d_max: number | null;
+  shaft: string;
+  housing: string;
 }
 export interface MechLink {
   run_id: number;

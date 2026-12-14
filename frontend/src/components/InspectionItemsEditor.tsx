@@ -1,7 +1,8 @@
 "use client";
 
 import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from "@ant-design/icons";
-import { Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import FitNominalInput, { convertFitRows } from "@/components/FitInput";
 import { useState } from "react";
 import { qcJudgeItem, qcJudgeValue, qcLimits, type QcItem, type QcItemType, type QcMark } from "@/lib/api";
 
@@ -74,6 +75,7 @@ export default function InspectionItemsEditor({
   editable: boolean;
   onChange: (rows: QcDraft[]) => void;
 }) {
+  const { message } = App.useApp();
   const [pasting, setPasting] = useState(false);
   const [pasteText, setPasteText] = useState("");
 
@@ -85,7 +87,7 @@ export default function InspectionItemsEditor({
     set(i, { values });
   };
 
-  const applyPaste = () => {
+  const applyPaste = async () => {
     const parsed = pasteText
       .split(/\r?\n/)
       .map((line) => line.split("\t").map((c) => c.trim()))
@@ -101,7 +103,7 @@ export default function InspectionItemsEditor({
         unit: nominal ? unit || "mm" : unit,
         instrument,
       }));
-    onChange([...rows.filter((r) => r.characteristic || r.balloon), ...parsed]);
+    onChange([...rows.filter((r) => r.characteristic || r.balloon), ...(await convertFitRows(parsed))]);
     setPasting(false);
     setPasteText("");
   };
@@ -188,9 +190,20 @@ export default function InspectionItemsEditor({
           },
           {
             title: "公稱",
-            width: 84,
+            width: 96,
             render: (_, r, i) =>
-              r.item_type === "variable" ? <Input size="small" value={r.nominal} readOnly={ro} onChange={(e) => set(i, { nominal: e.target.value })} data-testid={`qc-nominal-${i}`} /> : "—",
+              r.item_type === "variable" ? (
+                <FitNominalInput
+                  value={r.nominal}
+                  readOnly={ro}
+                  onChange={(v) => set(i, { nominal: v })}
+                  onConvert={(t) => set(i, r.upper_tol.trim() || r.lower_tol.trim() ? { nominal: t.nominal } : t)}
+                  onError={(m) => message.warning(m)}
+                  testid={`qc-nominal-${i}`}
+                />
+              ) : (
+                "—"
+              ),
           },
           {
             title: "上公差",
@@ -260,7 +273,7 @@ export default function InspectionItemsEditor({
       )}
       <Modal title="從 Excel 貼上檢驗項目" open={pasting} onOk={applyPaste} okText="加入" onCancel={() => setPasting(false)} destroyOnHidden>
         <Typography.Paragraph type="secondary">
-          每列一項，欄位依序：泡泡號、檢驗項目、公稱、上公差、下公差、單位、量具（Tab 分隔，從 Excel 複製即可）。公稱空白的列視為計數項目（例如外觀）。
+          每列一項，欄位依序：泡泡號、檢驗項目、公稱、上公差、下公差、單位、量具（Tab 分隔，從 Excel 複製即可）。公稱空白的列視為計數項目（例如外觀）；公稱可以寫配合（例如 20H7），上下公差空白時依 ISO 286 換算。
         </Typography.Paragraph>
         <Input.TextArea rows={8} value={pasteText} onChange={(e) => setPasteText(e.target.value)} data-testid="qc-paste-text" />
       </Modal>
