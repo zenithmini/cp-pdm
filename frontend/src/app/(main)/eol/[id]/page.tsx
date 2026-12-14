@@ -232,6 +232,20 @@ export default function EolCasePage() {
               {imp.counts.machine_quantity} 個）、組裝中 {imp.counts.building} 台
             </span>
           </Descriptions.Item>
+          {(imp.spare_models?.length ?? 0) > 0 && (
+            <Descriptions.Item label="備品需求" span={3}>
+              <span data-testid="eol-spares">
+                已出貨機台用量 {imp.counts.machine_quantity} 個，備品建議 {imp.counts.spare_quantity ?? 0} 個（列為備品的機種：
+                {imp.spare_models!.map((m, i) => (
+                  <span key={m.id}>
+                    {i > 0 && "、"}
+                    <Link href={`/documents/${m.id}?tab=spares`}>{m.number}</Link> {m.rule_text}
+                  </span>
+                ))}
+                ）
+              </span>
+            </Descriptions.Item>
+          )}
         </Descriptions>
       </Card>
 
@@ -260,7 +274,7 @@ export default function EolCasePage() {
               name="last_buy_qty"
               label="一次採購量"
               style={{ width: 150 }}
-              tooltip={`已出貨機台共用 ${imp.counts.machine_quantity} 個，可作為備品數量參考`}
+              tooltip={`已出貨機台共用 ${imp.counts.machine_quantity} 個${imp.counts.spare_quantity ? `，備品建議 ${imp.counts.spare_quantity} 個` : ""}，可作為一次採購量參考`}
             >
               <InputNumber min={0} style={{ width: "100%" }} />
             </Form.Item>

@@ -160,7 +160,9 @@ def update_part(db: DB, user: Editor, part_id: int, body: PartUpdate):
     if "specs" in data or "part_class_id" in data:
         data["specs"] = parts.validate_specs(pc, data.get("specs", p.specs))
     old_status = p.status
-    changed = any(getattr(p, k) != v for k, v in data.items() if k != "weight")  # 重量不送 ERP
+    if "spare_category" in data and data["spare_category"] is None:
+        data.pop("spare_category")
+    changed = any(getattr(p, k) != v for k, v in data.items() if k not in ("weight", "spare_category"))  # 重量、備品類別不送 ERP
     for k, v in data.items():
         setattr(p, k, v)
     audit.log(db, user, "update", "part", p.id, fields=sorted(data))
