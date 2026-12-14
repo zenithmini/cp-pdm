@@ -161,6 +161,9 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
     from app.services import design_reviews
 
     my_dr = design_reviews.search_actions(db, owner_id=user.id, status="open")
+    from app.services import gates
+
+    my_gates = gates.my_counts(db, user)
     t = workflow.today()
     dels = db.scalars(
         select(Delegation)
@@ -188,8 +191,13 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "paper_loans": n_loans,
             "dr_actions": len(my_dr),
             "dr_actions_overdue": sum(1 for a in my_dr if design_reviews.overdue_days(a) > 0),
+            "gates_to_sign": len(my_gates["gates_to_sign"]),
+            "gate_conditions": len(my_gates["gate_conditions"]),
+            "gate_conditions_overdue": sum(1 for c in my_gates["gate_conditions"] if c["overdue"]),
         },
         "paper_recall": my_pc,
+        "gates_to_sign": my_gates["gates_to_sign"][:limit],
+        "gate_conditions": my_gates["gate_conditions"][:limit],
         "paper_loans": my_loans,
         "field_reports": my_fr,
         "periodic_review": my_pr,

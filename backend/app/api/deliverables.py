@@ -220,6 +220,7 @@ def run_reminders(db: DB, user: Admin):
         design_reviews,
         ecn_effectivity,
         fmea,
+        gates,
         machines,
         numbering,
         paper_copies,
@@ -242,6 +243,7 @@ def run_reminders(db: DB, user: Admin):
     stats.update(ecn_effectivity.send_reminders(db))
     stats.update(machines.send_reminders(db))
     stats.update(part_eol.send_reminders(db))
+    stats.update(gates.send_reminders(db))
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats
