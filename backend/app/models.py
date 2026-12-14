@@ -2264,6 +2264,8 @@ class Machine(Base):
     shipped_on: Mapped[date | None] = mapped_column(Date, index=True)
     config_frozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     config_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 組態依哪個時間點的發行版
+    options: Mapped[list] = mapped_column(JSON, default=list)  # P48：選到的選項（option_values.id）
+    options_snapshot: Mapped[list] = mapped_column(JSON, default=list)  # 凍結時的配置快照（群組與選項的 code、名稱）
     note: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -2468,3 +2470,80 @@ class SpareQuoteLine(Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
     quote: Mapped[SpareQuote] = relationship(back_populates="lines")
+
+
+class OptionGroup(Base):
+    """機種（頂層組立）的選配群組（P48）：single 單選、multi 複選；required 必選。"""
+
+    __tablename__ = "option_groups"
+    __table_args__ = (UniqueConstraint("model_document_id", "code", name="uq_option_group_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(100))
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    mode: Mapped[str] = mapped_column(String(8), default="single")
+    required: Mapped[bool] = mapped_column(default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    model_document: Mapped[Document] = relationship()
+    values: Mapped[list["OptionValue"]] = relationship(
+        back_populates="group", order_by="(OptionValue.seq, OptionValue.id)", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class OptionValue(Base):
+    """選配群組的一個選項，對應到 BOM 子件（option_items）。"""
+
+    __tablename__ = "option_values"
+    __table_args__ = (UniqueConstraint("group_id", "code", name="uq_option_value_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("option_groups.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(100))
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    is_default: Mapped[bool] = mapped_column(default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    group: Mapped[OptionGroup] = relationship(back_populates="values")
+    items: Mapped[list["OptionItem"]] = relationship(
+        back_populates="value", order_by="OptionItem.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    rules: Mapped[list["OptionRule"]] = relationship(
+        back_populates="value", foreign_keys="OptionRule.value_id", order_by="OptionRule.id", cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class OptionItem(Base):
+    """選項對應的 BOM 子件：document（圖號主體）或 part（外購件）擇一；quantity_override 覆寫數量。"""
+
+    __tablename__ = "option_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    value_id: Mapped[int] = mapped_column(ForeignKey("option_values.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="CASCADE"), index=True)
+    quantity_override: Mapped[float | None] = mapped_column(Float)
+
+    value: Mapped[OptionValue] = relationship(back_populates="items")
+    document: Mapped[Document | None] = relationship()
+    part: Mapped["PurchasedPart | None"] = relationship()
+
+
+class OptionRule(Base):
+    """選項之間的規則：requires 選了 value 就要選 target；excludes 不能同時選。"""
+
+    __tablename__ = "option_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    value_id: Mapped[int] = mapped_column(ForeignKey("option_values.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    target_value_id: Mapped[int] = mapped_column(ForeignKey("option_values.id", ondelete="CASCADE"), index=True)
+    note: Mapped[str] = mapped_column(String(500), default="")
+
+    value: Mapped[OptionValue] = relationship(back_populates="rules", foreign_keys=[value_id])
+    target: Mapped[OptionValue] = relationship(foreign_keys=[target_value_id])

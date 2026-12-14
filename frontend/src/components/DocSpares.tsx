@@ -164,10 +164,7 @@ export default function DocSpares({ docId, editable }: { docId: number; editable
                         size="small"
                         icon={<EditOutlined />}
                         data-testid={`spare-edit-${d.number}`}
-                        onClick={() => {
-                          form.setFieldsValue(d);
-                          setEditing(d);
-                        }}
+                        onClick={() => setEditing(d)}
                       />
                       <Popconfirm title={`刪除備品 ${d.number}？`} onConfirm={() => remove(d)}>
                         <Button type="text" size="small" danger icon={<DeleteOutlined />} />
@@ -270,9 +267,10 @@ export default function DocSpares({ docId, editable }: { docId: number; editable
         open={!!editing}
         onCancel={() => setEditing(null)}
         onOk={saveEdit}
+        destroyOnClose
         okButtonProps={{ loading: busy, "data-testid": "spare-edit-ok" } as never}
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" preserve={false} initialValues={editing ?? undefined}>
           <Form.Item name="category" label="類別" rules={[{ required: true }]}>
             <Select options={catOptions} />
           </Form.Item>

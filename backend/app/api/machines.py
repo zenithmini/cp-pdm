@@ -29,6 +29,13 @@ class MachineIn(BaseModel):
     built_on: date | None = None
     shipped_on: date | None = None
     note: str | None = None
+    options: list[int] | str | None = None  # P48：選項 id 清單或「MOTOR=M15;GUARD=A」
+    reason: str | None = None  # 修改已凍結機台的配置時的原因
+
+
+class OptionsIn(BaseModel):
+    options: list[int] | str
+    reason: str = ""
 
 
 class FreezeIn(BaseModel):
@@ -54,6 +61,7 @@ class ErpMachineIn(BaseModel):
     built_on: date | None = None
     shipped_on: date | None = None
     note: str | None = None
+    options: list[int] | str | None = None
 
 
 def _detail(db, mid: int, user):
@@ -78,14 +86,16 @@ def put_settings(db: DB, user: Admin, body: SettingsIn):
 
 @router.get("/api/machines")
 def search(db: DB, _: CurrentUser, q: str = "", status: str | None = None, model_document_id: int | None = None,
-           customer: str | None = None, project_id: int | None = None, attention: bool = False):
-    return {"items": mc.search(db, q, status, model_document_id, customer, project_id, attention), "options": mc.options(db)}
+           customer: str | None = None, project_id: int | None = None, attention: bool = False, option_value_id: int | None = None):
+    return {"items": mc.search(db, q, status, model_document_id, customer, project_id, attention, option_value_id),
+            "options": mc.options(db)}
 
 
 @router.get("/api/machines/export.xlsx")
 def export_list(db: DB, _: CurrentUser, q: str = "", status: str | None = None, model_document_id: int | None = None,
-                customer: str | None = None, project_id: int | None = None, attention: bool = False):
-    rows = mc.search(db, q, status, model_document_id, customer, project_id, attention)
+                customer: str | None = None, project_id: int | None = None, attention: bool = False,
+                option_value_id: int | None = None):
+    rows = mc.search(db, q, status, model_document_id, customer, project_id, attention, option_value_id)
     return Response(mc.export_list(rows), media_type=XLSX, headers={"Content-Disposition": disposition("出貨機台.xlsx")})
 
 
@@ -103,7 +113,7 @@ async def import_excel(db: DB, user: Editor, file: UploadFile = File(...), commi
     rows = mc.preview_import(db, mc.parse_excel(data))
     db.rollback()
     result = {
-        "rows": [{k: r.get(k) for k in ("row", "serial", "model", "action", "status", "errors", "freeze")} for r in rows],
+        "rows": [{k: r.get(k) for k in ("row", "serial", "model", "action", "status", "errors", "freeze", "options")} for r in rows],
         "counts": {a: sum(r["action"] == a for r in rows) for a in ("create", "update", "error")},
     }
     if commit:
@@ -135,6 +145,13 @@ def detail(db: DB, user: CurrentUser, mid: int):
 @router.put("/api/machines/{mid}")
 def update(db: DB, user: Editor, mid: int, body: MachineIn):
     mc.update(db, mc.load(db, mid), user, body.model_dump(exclude_unset=True))
+    db.commit()
+    return _detail(db, mid, user)
+
+
+@router.put("/api/machines/{mid}/options")
+def set_options(db: DB, user: Editor, mid: int, body: OptionsIn):
+    mc.set_options(db, mc.load(db, mid), user, body.options, body.reason)
     db.commit()
     return _detail(db, mid, user)
 

@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import MachineFormModal from "@/components/MachineFormModal";
 import MachineSpares from "@/components/MachineSpares";
+import OptionPicker from "@/components/OptionPicker";
 import RetrofitActions from "@/components/RetrofitActions";
 import {
   api,
@@ -16,6 +17,7 @@ import {
   type MachineDetail,
   type MachineEcnRow,
   type MachineLine,
+  type ModelOptions,
 } from "@/lib/api";
 
 const dt = (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD HH:mm") : "—");
@@ -29,6 +31,9 @@ export default function MachinePage() {
   const [refreeze, setRefreeze] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [optEdit, setOptEdit] = useState<number[] | null>(null);
+  const [optReason, setOptReason] = useState("");
+  const [hasOptions, setHasOptions] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -49,6 +54,29 @@ export default function MachinePage() {
       message.success("已凍結組態");
       setRefreeze(false);
       setReason("");
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const modelId = m?.model.id;
+  useEffect(() => {
+    if (!modelId) return;
+    api<ModelOptions>(`/api/documents/${modelId}/options`)
+      .then((d) => setHasOptions(d.groups.length > 0))
+      .catch(() => setHasOptions(false));
+  }, [modelId]);
+
+  async function saveOptions() {
+    if (!optEdit) return;
+    setBusy(true);
+    try {
+      setM(await api<MachineDetail>(`/api/machines/${id}/options`, { method: "PUT", json: { options: optEdit, reason: optReason.trim() } }));
+      message.success(m?.config_frozen_at ? "已修改配置並重新凍結組態" : "已修改配置");
+      setOptEdit(null);
+      setOptReason("");
     } catch (e) {
       message.error((e as Error).message);
     } finally {
@@ -132,7 +160,25 @@ export default function MachinePage() {
           </Descriptions.Item>
           <Descriptions.Item label="建立">{m.created_by ?? "—"}</Descriptions.Item>
           <Descriptions.Item label="備註">{m.note || "—"}</Descriptions.Item>
+          {(m.options_snapshot.length > 0 || hasOptions) && (
+            <Descriptions.Item label="選配" span={3}>
+              <Space size={4} wrap data-testid="machine-options">
+                {m.options_snapshot.map((x) => (
+                  <Tag key={x.value_id} color="geekblue">
+                    {x.group_name}：{x.name}
+                  </Tag>
+                ))}
+                {!m.options_snapshot.length && <Typography.Text type="secondary">沒有選配</Typography.Text>}
+                {m.can_edit && (!m.config_frozen_at || m.can_refreeze) && (
+                  <Button size="small" type="link" onClick={() => setOptEdit(m.options)} data-testid="machine-options-edit">
+                    修改配置
+                  </Button>
+                )}
+              </Space>
+            </Descriptions.Item>
+          )}
         </Descriptions>
+
         {(m.mismatch > 0 || pending > 0) && (
           <Alert
             style={{ marginTop: 12 }}
@@ -273,6 +319,25 @@ export default function MachinePage() {
           setM(x);
         }}
       />
+      <Modal
+        title={`修改 ${m.serial} 的配置`}
+        open={optEdit !== null}
+        width={640}
+        onCancel={() => setOptEdit(null)}
+        onOk={saveOptions}
+        okButtonProps={{ disabled: !!m.config_frozen_at && !optReason.trim(), loading: busy, "data-testid": "options-ok" } as never}
+        destroyOnClose
+      >
+        <OptionPicker modelId={m.model.id} value={optEdit ?? []} onChange={setOptEdit} />
+        {m.config_frozen_at && (
+          <>
+            <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
+              組態已凍結：儲存後依出貨日當時的發行版重新凍結，已記錄的改裝版次會被覆蓋。請寫原因，會留在稽核紀錄。
+            </Typography.Paragraph>
+            <Input.TextArea rows={2} value={optReason} onChange={(e) => setOptReason(e.target.value)} data-testid="options-reason" />
+          </>
+        )}
+      </Modal>
       <Modal
         title={`重新凍結 ${m.serial} 的組態`}
         open={refreeze}

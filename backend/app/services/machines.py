@@ -29,7 +29,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit, bom, versioning
+from app.services import audit, bom, model_options, versioning
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -57,6 +57,7 @@ IMPORT_HEADERS = {
     "status": ["狀態", "status"],
     "project": ["專案", "專案代號", "project"],
     "note": ["備註", "note"],
+    "options": ["選配", "配置", "options"],
 }
 MAX_IMPORT_ROWS = 1000
 
@@ -260,7 +261,27 @@ def _clean(db: Session, data: dict, current: Machine | None = None) -> dict:
         fail(422, "出貨日不能是未來日期")
     if current and current.config_frozen_at and "model_document" in out and out["model_document"].id != current.model_document_id:
         fail(409, "組態已凍結，不能更換機種；請先由管理員重新凍結")
+    _clean_options(db, data, current, out)
     return out
+
+
+def _clean_options(db: Session, data: dict, current: Machine | None, out: dict) -> None:
+    """P48：選配。新機台或換機種時沒給配置就套預設值；給了就檢查規則。"""
+    model = out.get("model_document") or (current.model_document if current else None)
+    if model is None:
+        return
+    model_changed = current is None or ("model_document" in out and out["model_document"].id != current.model_document_id)
+    if "options" not in data and not model_changed:
+        return
+    gs = model_options.groups(db, model.id)
+    ids = model_options.parse(gs, data.get("options")) if gs else []
+    if gs:
+        errors = model_options.validate(gs, ids)
+        if errors:
+            fail(422, "選配不符合規則：" + "；".join(errors))
+    if current is None or model_changed or sorted(ids) != sorted(current.options or []) or current.options is None:
+        out["options"] = ids
+        out["options_snapshot"] = model_options.snapshot(gs, ids)
 
 
 def create(db: Session, user: User, data: dict, source: str = "web") -> Machine:
@@ -280,14 +301,31 @@ def update(db: Session, m: Machine, user: User, data: dict, source: str = "web")
     _check_editor(user)
     before = {"status": m.status, "shipped_on": _iso(m.shipped_on)}
     v = _clean(db, data, m)
+    reason = str(data.get("reason") or "").strip()
+    options_changed = "options" in v and sorted(v["options"]) != sorted(m.options or [])
+    if options_changed and m.config_frozen_at:
+        if user.role != Role.admin:
+            fail(403, "組態已凍結的機台只有管理員可以修改配置")
+        if not reason:
+            fail(422, "修改已凍結機台的配置請寫原因")
+    old_options = model_options.snapshot_text(m.options_snapshot)
     for k, val in v.items():
         setattr(m, k, val)
     db.flush()
     audit.log(db, user, "machine_update", "machine", m.id, serial=m.serial, before=before,
               after={"status": m.status, "shipped_on": _iso(m.shipped_on)}, source=source)
+    if options_changed:
+        audit.log(db, user, "machine_options", "machine", m.id, serial=m.serial, before=old_options,
+                  after=model_options.snapshot_text(m.options_snapshot), reason=reason or None, source=source)
+        if m.config_frozen_at:
+            freeze(db, m, user, reason=f"修改配置：{reason}")
     if m.status == "shipped" and not m.config_frozen_at:
         freeze(db, m, user, auto=True)
     return m
+
+
+def set_options(db: Session, m: Machine, user: User, raw, reason: str = "") -> Machine:
+    return update(db, m, user, {"options": raw, "reason": reason})
 
 
 def delete(db: Session, m: Machine, user: User) -> None:
@@ -328,13 +366,19 @@ def freeze(db: Session, m: Machine, user: User, reason: str = "", auto: bool = F
         when = f"出貨日 {m.shipped_on.isoformat()} 當時" if m.shipped_on else "目前"
         fail(409, f"機種 {doc.full_number} {when}還沒有發行版，不能凍結組態")
     tree = bom.expand(db, doc, top, as_of=as_of)
+    gs = model_options.groups(db, doc.id)
+    ids = list(m.options) if m.options is not None else model_options.defaults(gs)
+    nodes = model_options.apply(tree["lines"], gs, ids)
+    if m.options is None:
+        m.options = ids
+    m.options_snapshot = model_options.snapshot(gs, ids)
     previous = len(m.config_lines)
     m.config_lines.clear()
     db.flush()
     lines = [MachineConfigLine(seq=0, level=0, path="", kind="document", document_id=doc.id,
                                number=number_with_revision(doc, top.revision), name=doc.title, revision=top.revision,
                                original_revision=top.revision, quantity=1, total_quantity=1, unit="SET")]
-    for i, n in enumerate(bom.iter_nodes(tree["lines"]), start=1):
+    for i, n in enumerate(bom.iter_nodes(nodes), start=1):
         d, p = n.get("document"), n.get("part")
         rev = n.get("revision") if d else None
         number = n["number"]
@@ -352,7 +396,7 @@ def freeze(db: Session, m: Machine, user: User, reason: str = "", auto: bool = F
     m.config_as_of = as_of
     db.flush()
     audit.log(db, user, "machine_freeze", "machine", m.id, serial=m.serial, model=number_with_revision(doc, top.revision),
-              lines=len(lines), refreeze=refrozen, previous_lines=previous if refrozen else None,
+              lines=len(lines), options=model_options.snapshot_text(m.options_snapshot) or None, refreeze=refrozen, previous_lines=previous if refrozen else None,
               reason=(reason or "").strip() or None, auto=auto or None)
     for ecn in _ecns_touching(db, [ln.document_id for ln in lines if ln.document_id]):
         sync_retrofits(db, ecn)
@@ -660,6 +704,9 @@ def machine_out(m: Machine, ecn_items: dict | None = None, retrofits: list | Non
         "note": m.note, "created_by": (m.created_by.display_name or m.created_by.username) if m.created_by else None,
         "created_at": _iso(m.created_at), "updated_at": _iso(m.updated_at),
         "line_count": len(lines), "lag_lines": lag_lines, "pending_retrofits": pending, "mismatch": mismatch,
+        "options": m.options or [], "options_snapshot": m.options_snapshot or [],
+        "options_text": model_options.snapshot_text(m.options_snapshot),
+        "options_label": "、".join(x["name"] for x in m.options_snapshot or []),
     }
 
 
@@ -681,7 +728,8 @@ def detail(db: Session, m: Machine, user: User) -> dict:
 
 
 def search(db: Session, q: str = "", status: str | None = None, model_document_id: int | None = None,
-           customer: str | None = None, project_id: int | None = None, attention: bool = False) -> list[dict]:
+           customer: str | None = None, project_id: int | None = None, attention: bool = False,
+           option_value_id: int | None = None) -> list[dict]:
     stmt = select(Machine).options(*_options()).order_by(Machine.serial)
     if q:
         like = f"%{q.strip()}%"
@@ -695,6 +743,8 @@ def search(db: Session, q: str = "", status: str | None = None, model_document_i
     if project_id:
         stmt = stmt.where(Machine.project_id == project_id)
     rows = db.scalars(stmt).all()
+    if option_value_id:
+        rows = [m for m in rows if option_value_id in (m.options or [])]
     ecn_items = _executed_items(db, {ln.document_id for m in rows for ln in m.config_lines})
     out = [machine_out(m, ecn_items) for m in rows]
     out.sort(key=lambda x: _serial_sort(x["serial"]))
@@ -811,7 +861,7 @@ def parse_excel(data: bytes) -> list[dict]:
 
 def _import_data(raw: dict) -> dict:
     d = {}
-    for k in ("serial", "model", "customer", "order_no", "site", "status", "note", "project"):
+    for k in ("serial", "model", "customer", "order_no", "site", "status", "note", "project", "options"):
         if k in raw:
             v = raw[k]
             if isinstance(v, float) and v.is_integer():
@@ -822,6 +872,8 @@ def _import_data(raw: dict) -> dict:
             d[k] = raw[k]
     if d.get("project") == "":
         d.pop("project")
+    if d.get("options") == "":
+        d.pop("options")
     return d
 
 
@@ -844,6 +896,10 @@ def preview_import(db: Session, raw: list[dict]) -> list[dict]:
             status = v.get("status", current.status if current else "building")
             row["status"] = STATUS.get(status)
             row["model"] = doc.full_number if doc else row["model"]
+            if "options" in v:
+                row["options"] = model_options.snapshot_text(v["options_snapshot"])
+                if current and current.config_frozen_at and current.options is not None and sorted(v["options"]) != sorted(current.options):
+                    row["errors"].append("組態已凍結的機台不能從 Excel 修改配置，請由管理員在機台頁修改")
             if status == "shipped" and not (current and current.config_frozen_at):
                 when = v.get("shipped_on") or (current.shipped_on if current else None) or today()
                 end = datetime.combine(when + timedelta(days=1), time.min, tzinfo=_tz())
@@ -889,6 +945,9 @@ def erp_out(m: Machine) -> dict:
         "customer": m.customer, "order_no": m.order_no, "site": m.site, "status": m.status,
         "built_on": _iso(m.built_on), "shipped_on": _iso(m.shipped_on),
         "config_frozen_at": _iso(m.config_frozen_at),
+        "options": [{"group": x["group_code"], "group_name": x["group_name"], "code": x["code"], "name": x["name"]}
+                    for x in m.options_snapshot or []],
+        "options_text": model_options.snapshot_text(m.options_snapshot),
         "config": [{"level": ln.level, "path": ln.path, "kind": ln.kind, "number": ln.number, "name": ln.name,
                     "revision": ln.revision, "quantity": ln.quantity, "total_quantity": ln.total_quantity, "unit": ln.unit}
                    for ln in m.config_lines],
@@ -988,7 +1047,8 @@ def export_machine(db: Session, m: Machine, user: User) -> bytes:
         ["序號", d["serial"]], ["機種", f"{d['model']['doc_number']} {d['model']['title']}"],
         ["組態版次", d["config_revision"] or ""], ["客戶", d["customer"]], ["訂單", d["order_no"]], ["地點", d["site"]],
         ["狀態", d["status_label"]], ["組裝日", d["built_on"] or ""], ["出貨日", d["shipped_on"] or ""],
-        ["組態凍結", (d["config_frozen_at"] or "")[:19].replace("T", " ")], ["備註", d["note"]],
+        ["組態凍結", (d["config_frozen_at"] or "")[:19].replace("T", " ")],
+        ["選配", "；".join(f"{x['group_name']}：{x['name']}" for x in d["options_snapshot"])], ["備註", d["note"]],
     ], [14, 50], first=True)
     _sheet(wb, "實際組態", ["階層", "項次", "圖號／料號", "名稱", "版次", "原始版次", "目前版次", "落後", "數量", "總數", "單位", "改裝 ECN"], [
         [ln["level"], ln["path"], ln["number"], ln["name"], ln["revision"] or "", ln["original_revision"] or "",
@@ -1014,11 +1074,11 @@ def export_list(rows: list[dict]) -> bytes:
 
     wb = Workbook()
     _sheet(wb, "出貨機台", ["序號", "機種圖號", "機種", "組態版次", "客戶", "訂單", "地點", "狀態", "組裝日", "出貨日",
-                         "落後版次的零件", "待改裝", "不符", "備註"], [
+                         "落後版次的零件", "待改裝", "不符", "選配", "備註"], [
         [x["serial"], x["model"]["doc_number"], x["model"]["title"], x["config_revision"] or "", x["customer"], x["order_no"],
          x["site"], x["status_label"], x["built_on"] or "", x["shipped_on"] or "", x["lag_lines"], x["pending_retrofits"],
-         x["mismatch"], x["note"]] for x in rows
-    ], [14, 14, 24, 8, 18, 14, 18, 10, 12, 12, 12, 8, 8, 30], first=True)
+         x["mismatch"], x["options_text"], x["note"]] for x in rows
+    ], [14, 14, 24, 8, 18, 14, 18, 10, 12, 12, 12, 8, 8, 24, 30], first=True)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

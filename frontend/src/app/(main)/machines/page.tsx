@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import MachineFormModal from "@/components/MachineFormModal";
 import MachineImportModal from "@/components/MachineImportModal";
-import { api, MACHINE_STATUS_COLOR, type Machine, type MachineList } from "@/lib/api";
+import { api, MACHINE_STATUS_COLOR, type Machine, type MachineList, type ModelOptions } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 function MachinesInner() {
@@ -22,6 +22,8 @@ function MachinesInner() {
   const [model, setModel] = useState<number | undefined>(sp.get("model") ? Number(sp.get("model")) : undefined);
   const [customer, setCustomer] = useState<string | undefined>(sp.get("customer") ?? undefined);
   const [attention, setAttention] = useState(sp.get("attention") === "1");
+  const [option, setOption] = useState<number | undefined>(sp.get("option") ? Number(sp.get("option")) : undefined);
+  const [modelOpts, setModelOpts] = useState<ModelOptions | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -32,8 +34,17 @@ function MachinesInner() {
     if (model) p.set("model_document_id", String(model));
     if (customer) p.set("customer", customer);
     if (attention) p.set("attention", "true");
+    if (model && option) p.set("option_value_id", String(option));
     return p;
-  }, [q, status, model, customer, attention]);
+  }, [q, status, model, customer, attention, option]);
+
+  useEffect(() => {
+    setModelOpts(null);
+    if (!model) return;
+    api<ModelOptions>(`/api/documents/${model}/options`)
+      .then(setModelOpts)
+      .catch(() => setModelOpts(null));
+  }, [model]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,10 +110,27 @@ function MachinesInner() {
           optionFilterProp="label"
           placeholder="機種"
           value={model}
-          onChange={setModel}
+          onChange={(v) => {
+            setModel(v);
+            setOption(undefined);
+          }}
           style={{ width: 240 }}
           options={(data?.options.models ?? []).map((m) => ({ value: m.id, label: `${m.full_number} ${m.title}` }))}
         />
+        {!!modelOpts?.groups.length && (
+          <Select
+            allowClear
+            placeholder="選配"
+            value={option}
+            onChange={setOption}
+            style={{ width: 200 }}
+            data-testid="machine-option-filter"
+            options={modelOpts.groups.map((g) => ({
+              label: g.name,
+              options: g.values.map((v) => ({ value: v.id, label: `${g.name}：${v.name}` })),
+            }))}
+          />
+        )}
         <Select
           allowClear
           showSearch
@@ -140,6 +168,11 @@ function MachinesInner() {
             ),
           },
           { title: "客戶", dataIndex: "customer", width: 140 },
+          {
+            title: "選配",
+            width: 180,
+            render: (_, m) => m.options_label || <Typography.Text type="secondary">—</Typography.Text>,
+          },
           {
             title: "狀態",
             dataIndex: "status",
