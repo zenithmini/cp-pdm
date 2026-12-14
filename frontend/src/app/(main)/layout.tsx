@@ -165,6 +165,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "prototypes",
     "estimates",
     "dfm",
+    "mech-calc",
     "work-centers",
     "item-families",
     "machines",
@@ -318,6 +319,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "dfm",
           icon: <BuildOutlined />,
           label: <Link href="/dfm">DFM／DFA</Link>,
+        },
+        {
+          key: "mech-calc",
+          icon: <CalculatorOutlined />,
+          label: <Link href="/mech-calc">機構計算</Link>,
         },
         {
           key: "inspections",

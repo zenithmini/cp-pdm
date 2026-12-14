@@ -25,6 +25,10 @@ class MaterialIn(BaseModel):
     price_per_kg: float | None = None
     note: str = ""
     is_active: bool | None = None
+    yield_strength: float | None = None
+    tensile_strength: float | None = None
+    elastic_modulus: float | None = None
+    shear_modulus: float | None = None
 
 
 class OptionIn(BaseModel):
@@ -68,7 +72,7 @@ def create_material(db: DB, user: Editor, body: MaterialIn):
 
 @router.put("/materials/{mid}")
 def update_material(db: DB, user: Editor, mid: int, body: MaterialIn):
-    m = materials.save_material(db, user, body.model_dump(), _material(db, mid))
+    m = materials.save_material(db, user, body.model_dump(exclude_unset=True), _material(db, mid))
     db.commit()
     return materials.material_out(m)
 

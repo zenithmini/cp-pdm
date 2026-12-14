@@ -1731,6 +1731,11 @@ class Material(Base):
     price_per_kg: Mapped[float | None] = mapped_column(Float)
     note: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(default=True)
+    # P54 機構計算用的強度資料（典型值）：降伏、抗拉 MPa；楊氏、剛性係數 GPa
+    yield_strength: Mapped[float | None] = mapped_column(Float)
+    tensile_strength: Mapped[float | None] = mapped_column(Float)
+    elastic_modulus: Mapped[float | None] = mapped_column(Float)
+    shear_modulus: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -2968,3 +2973,37 @@ class DfaRow(Base):
     idea: Mapped[str] = mapped_column(Text, default="")
 
     analysis: Mapped[DfaAnalysis] = relationship(back_populates="rows")
+
+
+# ---------------------------------------------------------------- P54 機構計算工具箱
+
+
+class CalcRun(Base):
+    """機構計算紀錄：工具（bolt、bearing、shaft、key、spring、oring、oil_seal）的輸入、結果與判定。
+    source 是帶入時的料號參數與材料數值快照，和目前資料不同時標示「需重新計算」。"""
+
+    __tablename__ = "calc_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    tool: Mapped[str] = mapped_column(String(16), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    inputs: Mapped[dict] = mapped_column(JSON, default=dict)
+    outputs: Mapped[list] = mapped_column(JSON, default=list)
+    checks: Mapped[list] = mapped_column(JSON, default=list)
+    ok: Mapped[bool] = mapped_column(default=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"), index=True)
+    source: Mapped[dict] = mapped_column(JSON, default=dict)
+    calc_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document | None] = relationship(foreign_keys=[document_id])
+    part: Mapped["PurchasedPart | None"] = relationship()
+    calc_document: Mapped[Document | None] = relationship(foreign_keys=[calc_document_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])

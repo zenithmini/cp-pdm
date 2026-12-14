@@ -70,7 +70,7 @@ class ResultIn(BaseModel):
 
 
 class SheetIn(BaseModel):
-    kind: Literal["strength", "bearing", "motor", "bolt", "spring", "other"] = "other"
+    kind: Literal["strength", "bearing", "motor", "bolt", "spring", "seal", "other"] = "other"
     summary: str = ""
     results: list[ResultIn] = []
 

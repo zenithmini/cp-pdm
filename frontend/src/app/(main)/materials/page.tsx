@@ -33,7 +33,18 @@ function MaterialModal({
     const v = await form.validateFields();
     setSaving(true);
     try {
-      const json = { ...v, price_per_kg: v.price_per_kg ?? null, name: v.name ?? "", standard: v.standard ?? "", note: v.note ?? "", category: v.category ?? "" };
+      const json = {
+        ...v,
+        price_per_kg: v.price_per_kg ?? null,
+        name: v.name ?? "",
+        standard: v.standard ?? "",
+        note: v.note ?? "",
+        category: v.category ?? "",
+        yield_strength: v.yield_strength ?? null,
+        tensile_strength: v.tensile_strength ?? null,
+        elastic_modulus: v.elastic_modulus ?? null,
+        shear_modulus: v.shear_modulus ?? null,
+      };
       await api(item ? `/api/materials/${item.id}` : "/api/materials", { method: item ? "PUT" : "POST", json });
       message.success("已儲存材料");
       onSaved();
@@ -44,7 +55,7 @@ function MaterialModal({
     }
   };
   return (
-    <Modal title={item ? `編輯材料 ${item.code}` : "新增材料"} open={open} onOk={save} onCancel={onClose} okText="儲存" confirmLoading={saving} destroyOnClose>
+    <Modal title={item ? `編輯材料 ${item.code}` : "新增材料"} open={open} onOk={save} onCancel={onClose} okText="儲存" confirmLoading={saving} destroyOnClose width={640}>
       <Form form={form} layout="vertical" data-testid="material-form">
         <Row gutter={12}>
           <Col span={12}>
@@ -79,6 +90,25 @@ function MaterialModal({
               <InputNumber min={0} step={1} style={{ width: "100%" }} data-testid="material-price" />
             </Form.Item>
           </Col>
+        </Row>
+        <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>
+          強度資料（機構計算帶入用；預設為典型值，以材料證明或規範為準）
+        </Typography.Text>
+        <Row gutter={12}>
+          {(
+            [
+              ["yield_strength", "降伏強度 MPa"],
+              ["tensile_strength", "抗拉強度 MPa"],
+              ["elastic_modulus", "楊氏係數 GPa"],
+              ["shear_modulus", "剛性係數 GPa"],
+            ] as const
+          ).map(([k, label]) => (
+            <Col span={6} key={k}>
+              <Form.Item name={k} label={label}>
+                <InputNumber min={0.01} style={{ width: "100%" }} data-testid={`material-${k}`} />
+              </Form.Item>
+            </Col>
+          ))}
         </Row>
         <Form.Item name="standard" label="標準">
           <Input maxLength={100} placeholder="例如 JIS G4051" />
@@ -215,6 +245,9 @@ export default function MaterialsPage() {
         { title: "密度 g/cm³", dataIndex: "density", width: 100, align: "right" },
         { title: "標準", dataIndex: "standard", width: 120 },
         { title: "每公斤單價", dataIndex: "price_per_kg", width: 120, align: "right", render: price },
+        { title: "降伏 MPa", dataIndex: "yield_strength", width: 90, align: "right", render: (v) => v ?? "—" },
+        { title: "抗拉 MPa", dataIndex: "tensile_strength", width: 90, align: "right", render: (v) => v ?? "—" },
+        { title: "E GPa", dataIndex: "elastic_modulus", width: 80, align: "right", render: (v) => v ?? "—" },
         { title: "料號數", dataIndex: "used", width: 80, align: "right" },
         { title: "", width: 140, render: (_, m) => actions(() => setEditMat(m), `/api/materials/${m.id}`) },
       ]}

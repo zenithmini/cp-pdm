@@ -13,6 +13,7 @@ from app.models import Item, Material, ProcessOption, User
 from app.services import audit
 from app.services.versioning import VersioningError
 
+STRENGTH_FIELDS = {"yield_strength": "降伏強度", "tensile_strength": "抗拉強度", "elastic_modulus": "楊氏係數", "shear_modulus": "剛性係數"}
 CATEGORIES = ["碳鋼", "合金鋼", "不鏽鋼", "鋁合金", "銅合金", "鑄鐵", "塑膠", "其他"]
 KINDS = {"heat": "熱處理", "surface": "表面處理"}
 ITEM_FIELD = {"heat": "heat_treatment", "surface": "surface_treatment"}
@@ -51,6 +52,10 @@ def material_out(m: Material, used: int = 0) -> dict:
         "density": m.density,
         "standard": m.standard,
         "price_per_kg": m.price_per_kg,
+        "yield_strength": m.yield_strength,
+        "tensile_strength": m.tensile_strength,
+        "elastic_modulus": m.elastic_modulus,
+        "shear_modulus": m.shear_modulus,
         "note": m.note,
         "is_active": m.is_active,
         "used": used,
@@ -99,6 +104,10 @@ def save_material(db: Session, user: User, data: dict, m: Material | None = None
     m.standard = (data.get("standard") or "").strip()[:100]
     m.price_per_kg = _number(data.get("price_per_kg"), "每公斤單價")
     m.note = (data.get("note") or "").strip()
+    # P54 強度資料：有送才改（舊的呼叫沒帶這些欄位時保留原值）
+    for key, label in STRENGTH_FIELDS.items():
+        if key in data:
+            setattr(m, key, _number(data[key], label, positive=True))
     if data.get("is_active") is not None:
         m.is_active = bool(data["is_active"])
     db.flush()
@@ -222,10 +231,12 @@ def export_excel(db: Session) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "材料"
-    ws.append(["代號", "名稱", "分類", "密度(g/cm³)", "標準", "每公斤單價", "料號數", "狀態", "備註"])
+    ws.append(["代號", "名稱", "分類", "密度(g/cm³)", "標準", "每公斤單價", "料號數", "狀態", "備註",
+               "降伏強度(MPa)", "抗拉強度(MPa)", "楊氏係數(GPa)", "剛性係數(GPa)"])
     for m in list_materials(db):
         ws.append([m["code"], m["name"], m["category"], m["density"], m["standard"], m["price_per_kg"], m["used"],
-                   "使用中" if m["is_active"] else "停用", m["note"]])
+                   "使用中" if m["is_active"] else "停用", m["note"], m["yield_strength"], m["tensile_strength"], m["elastic_modulus"],
+                   m["shear_modulus"]])
     ws2 = wb.create_sheet("熱處理與表面處理")
     ws2.append(["種類", "名稱", "每公斤單價", "料號數", "狀態", "備註"])
     for o in list_options(db):

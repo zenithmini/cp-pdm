@@ -1,0 +1,960 @@
+"""機構計算工具箱（P54）。
+
+七個工具：螺栓（VDI 2230 簡化）、軸承壽命（ISO 281）、軸強度與撓度、平行鍵（JIS B 1301）、壓縮彈簧、
+O 型環溝（JIS B 2401）、油封（JIS B 2402）。每個工具是純函式：輸入 → 中間值（附公式）與判定項目。
+計算紀錄存在 calc_runs；判定項目可寫入 P34 計算書的關鍵結果。
+單位：N、mm、N·m、MPa、rpm、h；材料楊氏、剛性係數用 GPa。
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from datetime import date
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
+from app.services import audit
+from app.services import mech_tables as T
+from app.services.versioning import VersioningError
+
+KEY = "mech_calc"
+DEFAULTS = {
+    "bolt": {"yield_sf": 1.0, "slip_sf": 1.2},
+    "bearing": {},
+    "shaft": {"static_sf": 2.0, "fatigue_sf": 1.5, "deflection_ratio": 3000.0},
+    "key": {"p_steel": 100.0, "p_cast": 50.0, "shear_sf": 2.0},
+    "spring": {"tau_ratio": 0.45, "deflection_use": 0.8, "slenderness": 4.0},
+    "oring": {"dyn_min": 8.0, "dyn_max": 25.0, "static_min": 8.0, "static_max": 30.0, "face_min": 15.0, "face_max": 30.0,
+              "fill_max": 85.0, "stretch_max": 8.0, "bu_dynamic": 10.0, "bu_static": 12.0},
+    "oil_seal": {"v_NBR": 12.0, "v_ACM": 18.0, "v_VMQ": 25.0, "v_FKM": 30.0, "ra_min": 0.2, "ra_max": 0.63, "plain_pressure": 0.03},
+}
+SETTING_LABELS = {
+    "bolt": {"yield_sf": "降伏安全係數下限", "slip_sf": "防滑安全係數下限"},
+    "bearing": {},
+    "shaft": {"static_sf": "靜強度安全係數下限", "fatigue_sf": "疲勞安全係數下限", "deflection_ratio": "跨距 ÷ 撓度下限"},
+    "key": {"p_steel": "容許面壓（鋼轂）MPa", "p_cast": "容許面壓（鑄鐵轂）MPa", "shear_sf": "剪應力安全係數"},
+    "spring": {"tau_ratio": "容許剪應力 ÷ 抗拉強度", "deflection_use": "最大撓度 ÷ 可用撓度上限", "slenderness": "自由長 ÷ 平均徑上限"},
+    "oring": {"dyn_min": "運動用壓縮率下限 %", "dyn_max": "運動用壓縮率上限 %", "static_min": "圓筒固定壓縮率下限 %",
+              "static_max": "圓筒固定壓縮率上限 %", "face_min": "平面固定壓縮率下限 %", "face_max": "平面固定壓縮率上限 %",
+              "fill_max": "充填率上限 %", "stretch_max": "伸長率上限 %", "bu_dynamic": "運動用需背環壓力 MPa", "bu_static": "固定用需背環壓力 MPa"},
+    "oil_seal": {"v_NBR": "NBR 容許周速 m/s", "v_ACM": "ACM 容許周速 m/s", "v_VMQ": "VMQ 容許周速 m/s", "v_FKM": "FKM 容許周速 m/s",
+                 "ra_min": "軸粗糙度下限 Ra μm", "ra_max": "軸粗糙度上限 Ra μm", "plain_pressure": "一般型容許壓力 MPa"},
+}
+CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
+             "oil_seal": "seal"}
+
+
+def fail(status: int, msg: str):
+    raise VersioningError(status, msg)
+
+
+def _editor(user: User) -> None:
+    if user.role not in (Role.admin, Role.engineer):
+        fail(403, "只有工程師與管理員可以儲存計算紀錄")
+
+
+# ---------------------------------------------------------------- 工具與欄位定義
+
+
+def _f(key, label, unit="", default=None, required=True, kind="number", options=None, help=""):
+    return {"key": key, "label": label, "unit": unit, "default": default, "required": required, "type": kind,
+            "options": options or [], "help": help}
+
+
+def _opts(d: dict) -> list[dict]:
+    return [{"value": k, "label": v} for k, v in d.items()]
+
+
+MATERIAL_FIELD = _f("material", "材料", kind="material", required=False, help="選材料主檔帶入強度；也可以直接填")
+
+TOOLS = {
+    "bolt": {
+        "label": "螺栓鎖緊與強度", "group": "結合與傳動", "standard": "VDI 2230 簡化",
+        "fields": [
+            _f("size", "螺紋", kind="select", default="M10", options=[{"value": k, "label": k} for k in T.THREADS]),
+            _f("grade", "強度等級", kind="select", default="8.8", options=[{"value": k, "label": k} for k in T.GRADES]),
+            _f("count", "支數", "支", 4),
+            _f("mu_g", "螺紋摩擦係數 μG", "", 0.12), _f("mu_k", "承面摩擦係數 μK", "", 0.12),
+            _f("nu", "鎖緊利用率 ν", "", 0.9, help="鎖緊時等效應力達降伏強度的比例"),
+            _f("fa", "軸向外力（合計）", "N", 0), _f("fq", "剪力（合計）", "N", 0),
+            _f("mu_t", "接合面摩擦係數 μT", "", 0.15), _f("phi", "負荷係數 Φ", "", 0.2, help="外力傳到螺栓的比例，一般 0.1～0.3"),
+        ],
+    },
+    "bearing": {
+        "label": "軸承壽命", "group": "結合與傳動", "standard": "ISO 281",
+        "fields": [
+            _f("type", "型式", kind="select", default="ball", options=_opts({"ball": "滾珠軸承", "roller": "滾子軸承"})),
+            _f("c", "動額定負荷 C", "kN", 13.5),
+            _f("fr", "徑向負荷 Fr", "N", 1000), _f("fa", "軸向負荷 Fa", "N", 0),
+            _f("x", "徑向係數 X", "", 1.0), _f("y", "軸向係數 Y", "", 0.0),
+            _f("p", "等價負荷 P（直接填）", "N", None, required=False, help="有填時不用 X、Y 計算"),
+            _f("rpm", "轉速", "rpm", 1500),
+            _f("reliability", "可靠度", kind="select", default="90", options=[{"value": k, "label": f"{k}%"} for k in T.RELIABILITY]),
+            _f("hours", "需求壽命", "h", 20000),
+        ],
+    },
+    "shaft": {
+        "label": "軸強度與撓度", "group": "結合與傳動", "standard": "實心圓軸、von Mises、Goodman",
+        "fields": [
+            _f("d", "軸徑 d", "mm", 30), _f("span", "支點跨距 L", "mm", 200),
+            _f("load", "中央集中負荷 F", "N", 2000, required=False, help="簡支樑；有填時自動算彎矩與撓度"),
+            _f("moment", "彎矩 M（直接填）", "N·m", None, required=False),
+            _f("torque", "扭矩 T", "N·m", None, required=False),
+            _f("power", "傳動功率", "kW", None, required=False, help="沒填扭矩時用功率與轉速換算"),
+            _f("rpm", "轉速", "rpm", None, required=False),
+            _f("kt", "應力集中係數 Kt", "", 2.0, help="鍵槽約 2.0；光軸 1.0"),
+            MATERIAL_FIELD,
+            _f("yield_strength", "降伏強度", "MPa", 345), _f("tensile_strength", "抗拉強度", "MPa", 570),
+            _f("elastic_modulus", "楊氏係數", "GPa", 205),
+        ],
+    },
+    "key": {
+        "label": "平行鍵", "group": "結合與傳動", "standard": "JIS B 1301",
+        "fields": [
+            _f("d", "軸徑 d", "mm", 30), _f("length", "鍵長 l", "mm", 40), _f("torque", "扭矩 T", "N·m", 100),
+            _f("end", "鍵端形狀", kind="select", default="flat", options=_opts({"flat": "平頭（全長有效）", "round": "圓頭（有效長 l − b）"})),
+            _f("hub", "轂材質", kind="select", default="steel", options=_opts({"steel": "鋼", "cast": "鑄鐵"})),
+            _f("key_yield", "鍵材降伏強度", "MPa", 345, help="S45C 約 345 MPa"),
+        ],
+    },
+    "spring": {
+        "label": "壓縮彈簧", "group": "結合與傳動", "standard": "兩端磨平密著，Wahl 修正",
+        "fields": [
+            _f("wire", "線徑 d", "mm", 2.0), _f("mean_d", "平均徑 D", "mm", 16.0), _f("turns", "有效圈數 n", "圈", 8),
+            _f("free_length", "自由長 L0", "mm", 50.0), _f("f1", "負荷 F1（安裝）", "N", 20, required=False),
+            _f("f2", "負荷 F2（最大）", "N", 50),
+            MATERIAL_FIELD,
+            _f("tensile_strength", "抗拉強度", "MPa", 1720), _f("shear_modulus", "剛性係數 G", "GPa", 78.5),
+        ],
+    },
+    "oring": {
+        "label": "O 型環溝", "group": "密封", "standard": "JIS B 2401（溝尺寸為常用值，請對照規範或型錄）",
+        "fields": [
+            _f("size", "O 型環", kind="select", default="P20",
+               options=[{"value": "custom", "label": "自訂尺寸"}] + [{"value": k, "label": f"{k}（{d1}×{d2}）"} for k, (d1, d2) in T.ORINGS.items()]),
+            _f("d1", "內徑 d1", "mm", 19.8, required=False), _f("d2", "線徑 d2", "mm", 2.4, required=False),
+            _f("usage", "用途", kind="select", default="piston",
+               options=_opts({"piston": "往復運動（活塞）", "rod": "往復運動（桿）", "static_piston": "圓筒固定（活塞側）",
+                              "static_rod": "圓筒固定（桿側）", "face": "平面固定"})),
+            _f("hardness", "硬度", kind="select", default="70", options=_opts({"70": "Hs70", "90": "Hs90"})),
+            _f("mate_dia", "配合面直徑", "mm", 24, required=False, help="活塞型填缸徑，桿型填軸徑；平面固定不用填"),
+            _f("groove_dia", "溝底徑", "mm", 20, required=False, help="平面固定不用填"),
+            _f("depth", "溝深（平面固定）", "mm", None, required=False),
+            _f("width", "溝寬 b", "mm", 3.2),
+            _f("pressure", "使用壓力", "MPa", 5), _f("backups", "背環數量", kind="select", default="0",
+                                                  options=_opts({"0": "不加", "1": "1 個", "2": "2 個"})),
+            _f("gap", "直徑間隙", "mm", None, required=False, help="缸徑 − 活塞外徑（或桿孔徑 − 桿徑）"),
+        ],
+    },
+    "oil_seal": {
+        "label": "油封", "group": "密封", "standard": "JIS B 2402（常用尺寸與限值為參考值）",
+        "fields": [
+            _f("d", "軸徑 d", "mm", 40), _f("bore", "殼孔徑 D", "mm", 62, required=False), _f("width", "寬 b", "mm", 8, required=False),
+            _f("rpm", "轉速", "rpm", 3000),
+            _f("type", "型式", kind="select", default="TC", options=_opts(T.SEAL_TYPES)),
+            _f("lip", "唇材質", kind="select", default="NBR", options=[{"value": k, "label": k} for k in T.SEAL_MATERIALS]),
+            _f("temp", "使用溫度", "°C", 80), _f("pressure", "內壓", "MPa", 0),
+            _f("ra", "軸表面粗糙度 Ra", "μm", None, required=False), _f("hrc", "軸硬度", "HRC", None, required=False),
+            _f("runout", "軸偏擺（TIR）", "mm", None, required=False), _f("offset", "殼孔偏心", "mm", None, required=False),
+        ],
+    },
+}
+
+
+def tools_out(db: Session) -> dict:
+    cfg = get_config(db)
+    return {
+        "tools": [{"key": k, **v} for k, v in TOOLS.items()],
+        "settings": cfg, "setting_labels": SETTING_LABELS,
+        "keys": [{"lo": lo, "hi": hi, "b": b, "h": h, "t1": t1} for lo, hi, b, h, t1 in T.KEYS],
+        "seal_sizes": T.SEAL_SIZES,
+    }
+
+
+# ---------------------------------------------------------------- 設定
+
+
+def get_config(db: Session) -> dict:
+    row = db.get(SystemSetting, KEY)
+    saved = dict(row.value) if row else {}
+    return {tool: {k: float((saved.get(tool) or {}).get(k, v)) for k, v in vals.items()} for tool, vals in DEFAULTS.items()}
+
+
+def save_config(db: Session, user: User, value: dict) -> dict:
+    if user.role != Role.admin:
+        fail(403, "只有管理員可以修改機構計算設定")
+    cur = get_config(db)
+    for tool, vals in (value or {}).items():
+        if tool not in DEFAULTS:
+            fail(422, f"不認得的工具 {tool}")
+        for k, v in (vals or {}).items():
+            if k not in DEFAULTS[tool]:
+                fail(422, f"不認得的設定 {k}")
+            try:
+                x = float(v)
+            except (TypeError, ValueError):
+                fail(422, f"{SETTING_LABELS[tool][k]}要填數字")
+            if not math.isfinite(x) or x <= 0:
+                fail(422, f"{SETTING_LABELS[tool][k]}要大於 0")
+            cur[tool][k] = x
+    o = cur["oring"]
+    for a, b in (("dyn_min", "dyn_max"), ("static_min", "static_max"), ("face_min", "face_max")):
+        if o[a] >= o[b]:
+            fail(422, f"{SETTING_LABELS['oring'][a]}要小於上限")
+    row = db.get(SystemSetting, KEY)
+    if row is None:
+        row = SystemSetting(key=KEY, value={})
+        db.add(row)
+    row.value = cur
+    row.updated_by_id = user.id
+    db.flush()
+    audit.log(db, user, "mech_calc_settings", "system_setting", None)
+    return get_config(db)
+
+
+# ---------------------------------------------------------------- 計算
+
+
+class _Ctx:
+    """收集中間值與判定項目。"""
+
+    def __init__(self):
+        self.outputs: list[dict] = []
+        self.checks: list[dict] = []
+        self.notes: list[str] = []
+        self.extra: dict = {}
+
+    def out(self, key, label, value, unit="", formula="", digits=3):
+        v = None if value is None else round(float(value), digits)
+        self.outputs.append({"key": key, "label": label, "value": v, "unit": unit, "formula": formula})
+        return value
+
+    def check(self, name, value, criterion, limit, unit="", note=""):
+        v = round(float(value), 4)
+        lim = round(float(limit), 4)
+        ok = v >= lim if criterion == ">=" else v <= lim
+        self.checks.append({"name": name, "value": v, "unit": unit, "criterion": criterion, "limit": lim, "ok": ok, "note": note})
+        return ok
+
+
+def _num(inputs: dict, key: str, label: str, *, required=True, positive=True, allow_zero=False) -> float | None:
+    v = inputs.get(key)
+    if v is None or v == "":
+        if required:
+            fail(422, f"請填{label}")
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        fail(422, f"{label}要填數字")
+    if not math.isfinite(x):
+        fail(422, f"{label}要填數字")
+    if positive and (x < 0 or (x == 0 and not allow_zero)):
+        fail(422, f"{label}要大於 0" if not allow_zero else f"{label}不能是負數")
+    return x
+
+
+def _choice(inputs: dict, key: str, label: str, options) -> str:
+    v = str(inputs.get(key) if inputs.get(key) is not None else "")
+    if v not in options:
+        fail(422, f"{label}不正確")
+    return v
+
+
+def _bolt(x: dict, cfg: dict, c: _Ctx) -> dict:
+    size = _choice(x, "size", "螺紋", T.THREADS)
+    grade = _choice(x, "grade", "強度等級", T.GRADES)
+    n = _num(x, "count", "支數")
+    if not float(n).is_integer():
+        fail(422, "支數要是整數")
+    mu_g, mu_k = _num(x, "mu_g", "螺紋摩擦係數"), _num(x, "mu_k", "承面摩擦係數")
+    nu = _num(x, "nu", "鎖緊利用率")
+    if nu > 1:
+        fail(422, "鎖緊利用率要在 0～1 之間")
+    fa = _num(x, "fa", "軸向外力", allow_zero=True)
+    fq = _num(x, "fq", "剪力", allow_zero=True)
+    mu_t = _num(x, "mu_t", "接合面摩擦係數")
+    phi = _num(x, "phi", "負荷係數")
+    if phi >= 1:
+        fail(422, "負荷係數要小於 1")
+    p, d2, d3, a_s, s, dh = T.THREADS[size]
+    rp = T.grade_yield(grade, size)
+    d0 = math.sqrt(4 * a_s / math.pi)
+    k = 1.5 * d2 / d0 * (p / (math.pi * d2) + 1.155 * mu_g)
+    fm = c.out("fm", "鎖緊力 F_M", nu * rp * a_s / math.sqrt(1 + 3 * k * k), "N",
+               "ν·Rp0.2·As ÷ √(1 + 3[1.5·d2/d0·(P/(π·d2) + 1.155·μG)]²)", 0)
+    dkm = (s + dh) / 2
+    c.out("rp", "降伏強度 Rp0.2", rp, "MPa", f"強度等級 {grade}")
+    c.out("ma", "鎖緊扭矩 M_A", fm * (0.16 * p + 0.58 * mu_g * d2 + mu_k * dkm / 2) / 1000, "N·m",
+          f"F_M·(0.16·P + 0.58·μG·d2 + μK·Dkm/2)，Dkm = ({s} + {dh})/2", 2)
+    fa1 = fa / n
+    fs = c.out("fs_max", "工作時最大螺栓力", fm + phi * fa1, "N", "F_M + Φ·FA/n", 0)
+    tau = fm * d2 / 2 * (p / (math.pi * d2) + 1.155 * mu_g) / (math.pi * d0**3 / 16)
+    sigma = c.out("sigma_red", "工作時等效應力", math.sqrt((fs / a_s) ** 2 + 3 * (0.5 * tau) ** 2), "MPa",
+                  "√((F_S/As)² + 3(0.5·τ)²)，鎖緊扭轉應力保留 50%", 1)
+    c.check("降伏安全係數", rp / sigma, ">=", cfg["yield_sf"])
+    fkr = c.out("fkr", "殘留夾緊力（每支）", fm - (1 - phi) * fa1, "N", "F_M − (1 − Φ)·FA/n", 0)
+    if fa > 0:
+        c.check("殘留夾緊力（每支）", fkr, ">=", 0, "N", "小於 0 表示接合面分離")
+    if fq > 0:
+        c.check("防滑安全係數", max(fkr, 0) * mu_t * n / fq, ">=", cfg["slip_sf"], "", "殘留夾緊力 × μT × 支數 ÷ 剪力")
+    c.extra["thread"] = {"pitch": p, "d2": d2, "As": a_s, "dkm": dkm}
+    return {"size": size, "grade": grade, "count": n, "mu_g": mu_g, "mu_k": mu_k, "nu": nu, "fa": fa, "fq": fq, "mu_t": mu_t, "phi": phi}
+
+
+def _bearing(x: dict, cfg: dict, c: _Ctx) -> dict:
+    typ = _choice(x, "type", "型式", ("ball", "roller"))
+    cap = _num(x, "c", "動額定負荷")
+    rpm = _num(x, "rpm", "轉速")
+    rel = _choice(x, "reliability", "可靠度", T.RELIABILITY)
+    hours = _num(x, "hours", "需求壽命")
+    pd = _num(x, "p", "等價負荷", required=False)
+    fr = _num(x, "fr", "徑向負荷", required=pd is None, allow_zero=True) or 0.0
+    fa = _num(x, "fa", "軸向負荷", required=False, allow_zero=True) or 0.0
+    xx = _num(x, "x", "徑向係數", required=pd is None, allow_zero=True) or 0.0
+    yy = _num(x, "y", "軸向係數", required=False, allow_zero=True) or 0.0
+    if pd is not None:
+        p = c.out("p", "等價負荷 P", pd, "N", "直接填寫", 1)
+    else:
+        p = c.out("p", "等價負荷 P", xx * fr + yy * fa, "N", "X·Fr + Y·Fa", 1)
+    if p <= 0:
+        fail(422, "等價負荷要大於 0")
+    exp = 3 if typ == "ball" else 10 / 3
+    c.out("cp", "C ÷ P", cap * 1000 / p, "", "", 2)
+    l10 = c.out("l10", "基本額定壽命 L10", (cap * 1000 / p) ** exp, "百萬轉", f"(C/P)^{'3' if typ == 'ball' else '10/3'}", 2)
+    l10h = c.out("l10h", "L10h", l10 * 1e6 / (60 * rpm), "h", "10⁶·L10 ÷ (60·n)", 0)
+    a1 = T.RELIABILITY[rel]
+    lnm = c.out("lnm", f"修正壽命 L{100 - int(rel)}h" if rel != "90" else "修正壽命 L10h", a1 * l10h, "h", f"a1 = {a1}", 0)
+    c.check("額定壽命", lnm, ">=", hours, "h")
+    return {"type": typ, "c": cap, "fr": fr, "fa": fa, "x": xx, "y": yy, "p": pd, "rpm": rpm, "reliability": rel, "hours": hours}
+
+
+def _strength(x: dict, keys) -> dict:
+    out = {}
+    labels = {"yield_strength": "降伏強度", "tensile_strength": "抗拉強度", "elastic_modulus": "楊氏係數", "shear_modulus": "剛性係數"}
+    for k in keys:
+        out[k] = _num(x, k, labels[k])
+    return out
+
+
+def _shaft(x: dict, cfg: dict, c: _Ctx) -> dict:
+    d = _num(x, "d", "軸徑")
+    span = _num(x, "span", "支點跨距")
+    load = _num(x, "load", "中央集中負荷", required=False, allow_zero=True)
+    moment = _num(x, "moment", "彎矩", required=False, allow_zero=True)
+    torque = _num(x, "torque", "扭矩", required=False, allow_zero=True)
+    power = _num(x, "power", "功率", required=False, allow_zero=True)
+    rpm = _num(x, "rpm", "轉速", required=False)
+    kt = _num(x, "kt", "應力集中係數")
+    st = _strength(x, ("yield_strength", "tensile_strength", "elastic_modulus"))
+    if load is None and moment is None:
+        fail(422, "請填中央集中負荷或彎矩")
+    if torque is None and power is not None:
+        if not rpm:
+            fail(422, "用功率換算扭矩時請填轉速")
+        torque = c.out("torque", "扭矩 T", 9549 * power / rpm, "N·m", "9549·P ÷ n", 2)
+    torque = torque or 0.0
+    if moment is None:
+        moment = c.out("moment", "彎矩 M", load * span / 4 / 1000, "N·m", "F·L ÷ 4", 2)
+    m, t = moment * 1000, torque * 1000
+    sb = c.out("sigma_b", "彎曲應力 σb", 32 * m / (math.pi * d**3), "MPa", "32·M ÷ (π·d³)", 1)
+    tau = c.out("tau", "扭轉剪應力 τ", 16 * t / (math.pi * d**3), "MPa", "16·T ÷ (π·d³)", 1)
+    sv = c.out("sigma_v", "等效應力 σv", math.sqrt(sb**2 + 3 * tau**2), "MPa", "√(σb² + 3τ²)（von Mises）", 1)
+    if sv <= 0:
+        fail(422, "彎矩與扭矩都是 0，沒有可以計算的應力")
+    c.check("靜強度安全係數", st["yield_strength"] / sv, ">=", cfg["static_sf"], "", "降伏強度 ÷ σv")
+    sw = c.out("sigma_w", "彎曲疲勞限 σw", 0.5 * st["tensile_strength"], "MPa", "0.5·σB（簡化）", 1)
+    inv = kt * sb / sw + math.sqrt(3) * tau / st["tensile_strength"]
+    if inv > 0:
+        c.check("疲勞安全係數", 1 / inv, ">=", cfg["fatigue_sf"], "", "Goodman：1/S = Kt·σb/σw + √3·τ/σB")
+    if load:
+        i = math.pi * d**4 / 64
+        delta = c.out("delta", "中央撓度 δ", load * span**3 / (48 * st["elastic_modulus"] * 1000 * i), "mm", "F·L³ ÷ (48·E·I)", 4)
+        if delta > 0:
+            c.check("跨距 ÷ 撓度", span / delta, ">=", cfg["deflection_ratio"], "", f"撓度上限 L/{cfg['deflection_ratio']:g}")
+    dmin = (32 * cfg["static_sf"] * math.sqrt(m**2 + 0.75 * t**2) / (math.pi * st["yield_strength"])) ** (1 / 3)
+    c.out("d_min", "靜強度所需最小直徑", dmin, "mm", f"依安全係數 {cfg['static_sf']:g} 反算", 2)
+    return {"d": d, "span": span, "load": load, "moment": x.get("moment") if x.get("moment") not in ("", None) else None,
+            "torque": x.get("torque") if x.get("torque") not in ("", None) else None, "power": power, "rpm": rpm, "kt": kt,
+            "material": x.get("material") or "", **st}
+
+
+def _key(x: dict, cfg: dict, c: _Ctx) -> dict:
+    d = _num(x, "d", "軸徑")
+    length = _num(x, "length", "鍵長")
+    torque = _num(x, "torque", "扭矩")
+    end = _choice(x, "end", "鍵端形狀", ("flat", "round"))
+    hub = _choice(x, "hub", "轂材質", ("steel", "cast"))
+    ky = _num(x, "key_yield", "鍵材降伏強度")
+    k = T.key_for(d)
+    if not k:
+        fail(422, "軸徑要在 6～130 mm 之間（JIS B 1301 平行鍵）")
+    b, h, t1 = k
+    c.out("bh", "鍵尺寸 b × h", None, "", f"{b} × {h}，軸槽深 t1 = {t1}")
+    c.extra["key"] = {"b": b, "h": h, "t1": t1}
+    leff = length - b if end == "round" else length
+    if leff <= 0:
+        fail(422, "圓頭鍵的長度要大於鍵寬")
+    c.out("l_eff", "有效長度", leff, "mm", "l − b" if end == "round" else "l", 1)
+    f = c.out("force", "圓周力 F", 2 * torque * 1000 / d, "N", "2·T ÷ d", 0)
+    tau = c.out("tau", "鍵剪應力 τ", f / (b * leff), "MPa", "F ÷ (b·l)", 1)
+    p = c.out("p", "轂側面壓 p", f / ((h - t1) * leff), "MPa", "F ÷ ((h − t1)·l)", 1)
+    p_allow = cfg["p_steel"] if hub == "steel" else cfg["p_cast"]
+    c.check("側面壓", p, "<=", p_allow, "MPa")
+    c.check("鍵剪應力", tau, "<=", 0.5 * ky / cfg["shear_sf"], "MPa", f"0.5·σy ÷ {cfg['shear_sf']:g}")
+    lmin = f / ((h - t1) * p_allow) + (b if end == "round" else 0)
+    c.out("l_min", "建議最短鍵長", lmin, "mm", "依容許面壓反算", 1)
+    if length > 1.5 * d:
+        c.notes.append("鍵長超過 1.5 倍軸徑時負荷分布不均，建議改用兩支鍵或花鍵")
+    return {"d": d, "length": length, "torque": torque, "end": end, "hub": hub, "key_yield": ky}
+
+
+def _spring(x: dict, cfg: dict, c: _Ctx) -> dict:
+    d = _num(x, "wire", "線徑")
+    dm = _num(x, "mean_d", "平均徑")
+    n = _num(x, "turns", "有效圈數")
+    l0 = _num(x, "free_length", "自由長")
+    f1 = _num(x, "f1", "負荷 F1", required=False, allow_zero=True)
+    f2 = _num(x, "f2", "負荷 F2")
+    st = _strength(x, ("tensile_strength", "shear_modulus"))
+    if d >= dm:
+        fail(422, "線徑要小於平均徑")
+    hs = c.out("hs", "密著長 Hs", (n + 2) * d, "mm", "(n + 2)·d（兩端磨平密著）", 2)
+    if l0 <= hs:
+        fail(422, "自由長要大於密著長")
+    g = st["shear_modulus"] * 1000
+    k = c.out("k", "彈簧常數 k", g * d**4 / (8 * dm**3 * n), "N/mm", "G·d⁴ ÷ (8·D³·n)", 3)
+    ci = c.out("c", "彈簧指數 c", dm / d, "", "D ÷ d", 2)
+    kw = c.out("kw", "Wahl 修正係數 K", (4 * ci - 1) / (4 * ci - 4) + 0.615 / ci, "", "(4c − 1)/(4c − 4) + 0.615/c", 3)
+
+    def tau(f):
+        return kw * 8 * f * dm / (math.pi * d**3)
+
+    if f1 is not None:
+        c.out("l1", "安裝長 L1", l0 - f1 / k, "mm", "L0 − F1/k", 2)
+        c.out("tau1", "安裝時剪應力 τ1", tau(f1), "MPa", "K·8·F·D ÷ (π·d³)", 1)
+    l2 = c.out("l2", "最大負荷長 L2", l0 - f2 / k, "mm", "L0 − F2/k", 2)
+    t2 = c.out("tau2", "最大剪應力 τ2", tau(f2), "MPa", "K·8·F2·D ÷ (π·d³)", 1)
+    c.out("tau_s", "密著時剪應力", tau(k * (l0 - hs)), "MPa", "壓到密著長時", 1)
+    c.check("最大剪應力", t2, "<=", cfg["tau_ratio"] * st["tensile_strength"], "MPa", f"{cfg['tau_ratio']:g} × 抗拉強度")
+    c.check("彈簧指數下限", ci, ">=", 4)
+    c.check("彈簧指數上限", ci, "<=", 12)
+    if l2 <= hs:
+        c.notes.append("最大負荷時已壓到密著")
+    c.check("撓度使用率", (l0 - l2) / (l0 - hs), "<=", cfg["deflection_use"], "", "最大撓度 ÷ (L0 − Hs)")
+    c.check("自由長 ÷ 平均徑", l0 / dm, "<=", cfg["slenderness"], "", "超過時有挫曲風險，需加導桿或導套")
+    return {"wire": d, "mean_d": dm, "turns": n, "free_length": l0, "f1": f1, "f2": f2, "material": x.get("material") or "", **st}
+
+
+ORING_USAGE = ("piston", "rod", "static_piston", "static_rod", "face")
+
+
+def oring_suggest(size: str, usage: str, backups: int) -> dict:
+    """依 O 型環稱呼帶入常用溝尺寸：活塞型溝底徑＝稱呼尺寸，缸徑＝稱呼 + (D − d)；桿型相反。"""
+    if size not in T.ORINGS:
+        fail(422, "請先選 O 型環規格")
+    d1, d2 = T.ORINGS[size]
+    diff, widths = T.GROOVES[d2]
+    n = T.oring_nominal(size)
+    w = widths[min(max(backups, 0), 2)]
+    if usage == "face":
+        return {"d1": d1, "d2": d2, "depth": round(d2 * 0.75, 2), "width": round(max(w, d2 * 1.4), 1), "mate_dia": None, "groove_dia": None}
+    if usage in ("piston", "static_piston"):
+        return {"d1": d1, "d2": d2, "groove_dia": n, "mate_dia": n + diff, "width": w, "depth": None}
+    return {"d1": d1, "d2": d2, "mate_dia": n, "groove_dia": n + diff, "width": w, "depth": None}
+
+
+def _oring(x: dict, cfg: dict, c: _Ctx) -> dict:
+    size = str(x.get("size") or "custom")
+    usage = _choice(x, "usage", "用途", ORING_USAGE)
+    hard = _choice(x, "hardness", "硬度", ("70", "90"))
+    backups = int(_choice(x, "backups", "背環數量", ("0", "1", "2")))
+    if size != "custom":
+        if size not in T.ORINGS:
+            fail(422, "O 型環規格不正確")
+        d1, d2 = T.ORINGS[size]
+        if size.startswith("G") and usage in ("piston", "rod"):
+            fail(422, "G 系列只用於固定，往復運動請選 P 系列")
+    else:
+        d1, d2 = _num(x, "d1", "O 型環內徑"), _num(x, "d2", "O 型環線徑")
+    width = _num(x, "width", "溝寬")
+    pressure = _num(x, "pressure", "使用壓力", allow_zero=True)
+    gap = _num(x, "gap", "直徑間隙", required=False, allow_zero=True)
+    dynamic = usage in ("piston", "rod")
+    mate = groove = depth = None
+    stretch = 0.0
+    if usage == "face":
+        depth = h = _num(x, "depth", "溝深")
+    else:
+        mate, groove = _num(x, "mate_dia", "配合面直徑"), _num(x, "groove_dia", "溝底徑")
+        if usage in ("piston", "static_piston"):
+            if groove >= mate:
+                fail(422, "活塞型的溝底徑要小於缸徑")
+            stretch = groove / d1 - 1
+        else:
+            if groove <= mate:
+                fail(422, "桿型的溝底徑要大於軸徑")
+            stretch = mate / d1 - 1
+        h = c.out("depth", "溝深 H", abs(mate - groove) / 2, "mm", "|配合面直徑 − 溝底徑| ÷ 2", 3)
+        c.out("stretch", "安裝伸長率", stretch * 100, "%", "溝底徑 ÷ d1 − 1" if usage in ("piston", "static_piston") else "軸徑 ÷ d1 − 1", 2)
+    d2e = d2 / math.sqrt(1 + stretch) if stretch > 0 else d2
+    c.out("d2e", "安裝後線徑", d2e, "mm", "d2 ÷ √(1 + 伸長率)（體積不變）", 3)
+    sq = c.out("squeeze", "壓縮率", (d2e - h) / d2e * 100, "%", "(線徑 − H) ÷ 線徑", 2)
+    fill = c.out("fill", "溝充填率", math.pi * d2e**2 / 4 / (h * width) * 100, "%", "O 型環斷面積 ÷ (H·b)", 2)
+    lo, hi = ((cfg["dyn_min"], cfg["dyn_max"]) if dynamic else (cfg["face_min"], cfg["face_max"]) if usage == "face"
+              else (cfg["static_min"], cfg["static_max"]))
+    c.check("壓縮率下限", sq, ">=", lo, "%")
+    c.check("壓縮率上限", sq, "<=", hi, "%")
+    c.check("溝充填率", fill, "<=", cfg["fill_max"], "%")
+    if usage != "face":
+        c.check("安裝伸長率", stretch * 100, "<=", cfg["stretch_max"], "%")
+    need_bu = pressure > (cfg["bu_dynamic"] if dynamic else cfg["bu_static"])
+    if need_bu:
+        c.check("背環數量", backups, ">=", 1, "個", f"壓力超過 {cfg['bu_dynamic'] if dynamic else cfg['bu_static']:g} MPa 需加背環")
+    if d2 in T.GROOVES and backups:
+        c.check("溝寬（含背環）", width, ">=", T.GROOVES[d2][1][backups], "mm", "加背環時溝寬要加寬")
+    if gap is not None and usage != "face":
+        allow = T.extrusion_gap(pressure, hard) * (2 if backups else 1)
+        c.out("gap_allow", "容許擠出間隙", allow, "mm", f"Hs{hard}、{pressure:g} MPa" + ("，加背環放寬 2 倍" if backups else ""), 3)
+        c.check("直徑間隙", gap, "<=", allow, "mm", "超過時 O 型環會被擠入間隙咬傷")
+    if usage != "face" and size != "custom":
+        c.extra["suggest"] = oring_suggest(size, usage, backups)
+    return {"size": size, "d1": d1, "d2": d2, "usage": usage, "hardness": hard, "mate_dia": mate, "groove_dia": groove, "depth": depth,
+            "width": width, "pressure": pressure, "backups": str(backups), "gap": gap}
+
+
+def _oil_seal(x: dict, cfg: dict, c: _Ctx) -> dict:
+    d = _num(x, "d", "軸徑")
+    bore = _num(x, "bore", "殼孔徑", required=False)
+    width = _num(x, "width", "寬", required=False)
+    rpm = _num(x, "rpm", "轉速")
+    typ = _choice(x, "type", "型式", T.SEAL_TYPES)
+    lip = _choice(x, "lip", "唇材質", T.SEAL_MATERIALS)
+    temp = _num(x, "temp", "使用溫度", positive=False)
+    pressure = _num(x, "pressure", "內壓", allow_zero=True)
+    ra = _num(x, "ra", "軸表面粗糙度", required=False)
+    hrc = _num(x, "hrc", "軸硬度", required=False)
+    runout = _num(x, "runout", "軸偏擺", required=False, allow_zero=True)
+    offset = _num(x, "offset", "殼孔偏心", required=False, allow_zero=True)
+    if bore is not None and bore <= d:
+        fail(422, "殼孔徑要大於軸徑")
+    v = c.out("v", "周速 v", math.pi * d * rpm / 60000, "m/s", "π·d·n ÷ 60000", 2)
+    c.out("pv", "PV 值", pressure * v, "MPa·m/s", "內壓 × 周速", 3)
+    c.check("周速", v, "<=", cfg[f"v_{lip}"], "m/s", f"{lip} 容許周速")
+    p_allow = T.lookup(T.PRESSURE_TYPE, v) if typ == "TCV" else cfg["plain_pressure"]
+    c.check("內壓", pressure, "<=", p_allow, "MPa", "耐壓型依周速" if typ == "TCV" else "一般型油封；壓力較高請改耐壓型")
+    _, tmin, tmax = T.SEAL_MATERIALS[lip]
+    c.check("使用溫度下限", temp, ">=", tmin, "°C", f"{lip} 耐溫範圍")
+    c.check("使用溫度上限", temp, "<=", tmax, "°C", f"{lip} 耐溫範圍")
+    if ra is not None:
+        c.check("軸粗糙度下限", ra, ">=", cfg["ra_min"], "μm", "太光滑唇口無法保持油膜")
+        c.check("軸粗糙度上限", ra, "<=", cfg["ra_max"], "μm")
+    if hrc is not None:
+        c.check("軸硬度", hrc, ">=", 30 if v <= 4 else 40, "HRC", "周速超過 4 m/s 需 HRC 40 以上")
+    if runout is not None:
+        c.check("軸偏擺", runout, "<=", T.lookup(T.RUNOUT, rpm), "mm", f"{rpm:g} rpm 容許值（參考）")
+    if offset is not None:
+        c.check("殼孔偏心", offset, "<=", T.lookup(T.HOUSING_OFFSET, d), "mm", "參考值")
+    c.out("chamfer", "建議軸端導角", T.lookup(T.CHAMFER, d), "mm", "徑向長度，角度 15～30°", 1)
+    c.out("fits", "建議公差", None, "", "殼孔 H8、軸 h11")
+    sizes = T.seal_sizes(d)
+    c.extra["sizes"] = sizes
+    if bore is not None and width is not None and sizes and not any(s["D"] == bore and s["b"] == width for s in sizes):
+        c.notes.append(f"{d:g}×{bore:g}×{width:g} 不在常用尺寸表內，請確認廠商有供貨")
+    if not sizes:
+        c.notes.append("常用尺寸表沒有這個軸徑")
+    return {"d": d, "bore": bore, "width": width, "rpm": rpm, "type": typ, "lip": lip, "temp": temp, "pressure": pressure, "ra": ra,
+            "hrc": hrc, "runout": runout, "offset": offset}
+
+
+FUNCS = {"bolt": _bolt, "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal}
+
+
+def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
+    if tool not in FUNCS:
+        fail(404, "沒有這個計算工具")
+    cfg = cfg or get_config(db)
+    c = _Ctx()
+    clean = FUNCS[tool](dict(inputs or {}), cfg[tool], c)
+    return {"tool": tool, "inputs": clean, "outputs": c.outputs, "checks": c.checks, "ok": all(x["ok"] for x in c.checks),
+            "notes": c.notes, "extra": c.extra}
+
+
+# ---------------------------------------------------------------- 帶入（料號參數、材料、外購件規格）
+
+
+def _item(db: Session, doc: Document) -> Item | None:
+    return db.scalar(select(Item).where(Item.number == doc.doc_number).options(selectinload(Item.material_ref), selectinload(Item.family)))
+
+
+def _parse_kn(v) -> float | None:
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(kN|N)?", str(v), re.I)
+    if not m:
+        return None
+    x = float(m.group(1))
+    unit = (m.group(2) or "").lower()
+    return x / 1000 if unit == "n" or (not unit and x >= 500) else x
+
+
+def _part_text(p: PurchasedPart) -> str:
+    return " ".join([p.name or "", p.model_no or "", *[f"{k} {v}" for k, v in (p.specs or {}).items()]])
+
+
+def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedPart | None) -> dict:
+    """回傳 {values: 欄位值, fields: 欄位 → 來源說明}。只帶入這個工具用得到的欄位。"""
+    keys = {f["key"] for f in TOOLS[tool]["fields"]}
+    vals: dict = {}
+    src: dict = {}
+
+    def put(k, v, label):
+        if k in keys and v is not None:
+            vals[k], src[k] = v, label
+
+    if doc is not None:
+        it = _item(db, doc)
+        if it is not None:
+            params = it.params or {}
+            fam = it.family.code if it.family else ""
+            for k in ("D", "d"):
+                if params.get(k) not in (None, ""):
+                    put("d", float(params[k]), f"料號 {it.number} 參數 {k}")
+                    break
+            if fam == "SHAFT" and params.get("L") not in (None, ""):
+                put("span", float(params["L"]), f"料號 {it.number} 參數 L（軸長，請改成支點跨距）")
+            m = it.material_ref
+            if m is not None:
+                put("material", m.code, f"料號 {it.number} 材質")
+                for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus"):
+                    put(k, getattr(m, k), f"材料 {m.code}")
+    if part is not None:
+        text = _part_text(part)
+        if tool == "bearing":
+            for k, v in (part.specs or {}).items():
+                if re.fullmatch(r"\s*(Cr|C|動額定負荷.*|基本動額定負荷.*)\s*", str(k), re.I):
+                    kn = _parse_kn(v)
+                    if kn:
+                        put("c", kn, f"外購件 {part.part_number} 規格 {k}")
+                        break
+            if "roller" in text.lower() or "滾子" in text:
+                put("type", "roller", f"外購件 {part.part_number}")
+        if tool == "oring":
+            m = re.search(r"\b([PG]\d{1,3}A?)\b", text.upper())
+            if m and m.group(1) in T.ORINGS:
+                put("size", m.group(1), f"外購件 {part.part_number}")
+        if tool == "oil_seal":
+            m = re.search(r"\b(TCV|TC|SC)?\s*(\d+)\s*[x×X*]\s*(\d+)\s*[x×X*]\s*(\d+)", text)
+            if m:
+                lab = f"外購件 {part.part_number}"
+                if m.group(1):
+                    put("type", m.group(1), lab)
+                put("d", float(m.group(2)), lab)
+                put("bore", float(m.group(3)), lab)
+                put("width", float(m.group(4)), lab)
+        if tool == "bolt":
+            m = re.search(r"\bM(\d{1,2})\b", text.upper())
+            if m and f"M{m.group(1)}" in T.THREADS:
+                put("size", f"M{m.group(1)}", f"外購件 {part.part_number}")
+            g = re.search(r"\b(4\.8|8\.8|10\.9|12\.9)\b", text)
+            if g:
+                put("grade", g.group(1), f"外購件 {part.part_number}")
+    return {"values": vals, "fields": src}
+
+
+def material_values(db: Session, code: str) -> dict:
+    m = db.scalar(select(Material).where(Material.code == code))
+    if m is None:
+        fail(404, "找不到材料")
+    return {k: getattr(m, k) for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus")}
+
+
+def _current_source(db: Session, run: CalcRun) -> dict:
+    keys = list((run.source or {}).get("fields", {}))
+    if not keys:
+        return {}
+    vals = source_values(db, run.tool, run.document, run.part)["values"]
+    # 使用者選材料（不是從料號帶入）時，材料強度跟著材料主檔
+    mat = (run.inputs or {}).get("material")
+    if mat and "material" not in vals:
+        m = db.scalar(select(Material).where(Material.code == mat))
+        if m is not None:
+            for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus"):
+                vals.setdefault(k, getattr(m, k))
+    return {k: vals.get(k) for k in keys}
+
+
+def stale_fields(db: Session, run: CalcRun) -> list[dict]:
+    """帶入欄位現在的值與紀錄不同的清單（料號參數或材料改了）。"""
+    out = []
+    for k, now in _current_source(db, run).items():
+        old = (run.inputs or {}).get(k)
+        try:
+            same = now is not None and old is not None and abs(float(now) - float(old)) < 1e-9
+        except (TypeError, ValueError):
+            same = now == old
+        if not same:
+            out.append({"key": k, "label": _label(run.tool, k), "old": old, "new": now})
+    return out
+
+
+def _label(tool: str, key: str) -> str:
+    return next((f["label"] for f in TOOLS[tool]["fields"] if f["key"] == key), key)
+
+
+# ---------------------------------------------------------------- 計算紀錄
+
+
+def _next_number(db: Session) -> str:
+    prefix = f"MC-{date.today().year}-"
+    last = db.scalar(select(func.max(CalcRun.number)).where(CalcRun.number.like(prefix + "%")))
+    n = int(last.rsplit("-", 1)[1]) + 1 if last else 1
+    return f"{prefix}{n:04d}"
+
+
+def _targets(db: Session, data: dict) -> tuple[Document | None, PurchasedPart | None]:
+    doc = part = None
+    if data.get("document_id"):
+        doc = db.get(Document, data["document_id"])
+        if doc is None:
+            fail(404, "找不到計算對象文件")
+        if doc.doc_type == DocType.calculation:
+            fail(422, "計算對象要選零件或組立文件，不是計算書")
+    if data.get("part_id"):
+        part = db.get(PurchasedPart, data["part_id"])
+        if part is None:
+            fail(404, "找不到外購件")
+    return doc, part
+
+
+def _apply(run: CalcRun, res: dict) -> None:
+    run.inputs, run.outputs, run.checks, run.ok = res["inputs"], res["outputs"], res["checks"], res["ok"]
+    run.source = {**(run.source or {}), "notes": res["notes"], "extra": res["extra"]}
+
+
+def save_run(db: Session, user: User, data: dict, run: CalcRun | None = None) -> CalcRun:
+    _editor(user)
+    tool = data.get("tool") or (run.tool if run else None)
+    if tool not in TOOLS:
+        fail(422, "不認得的計算工具")
+    doc, part = _targets(db, data)
+    res = compute(db, tool, data.get("inputs") or {})
+    new = run is None
+    if new:
+        run = CalcRun(number=_next_number(db), tool=tool, created_by_id=user.id)
+        db.add(run)
+    run.title = (data.get("title") or "").strip()[:200] or TOOLS[tool]["label"]
+    run.note = (data.get("note") or "").strip()
+    run.document_id, run.part_id = (doc.id if doc else None), (part.id if part else None)
+    run.document, run.part = doc, part
+    run.updated_by_id = user.id
+    # 帶入欄位：前端送來哪些欄位是從料號或外購件帶入的；材料欄位跟著材料主檔
+    fields = [k for k in (data.get("source_fields") or []) if any(f["key"] == k for f in TOOLS[tool]["fields"])]
+    if (data.get("inputs") or {}).get("material"):
+        fields += [k for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus")
+                   if any(f["key"] == k for f in TOOLS[tool]["fields"]) and k not in fields]
+    run.source = {"fields": {k: True for k in fields}}
+    _apply(run, res)
+    db.flush()
+    audit.log(db, user, "mech_calc_create" if new else "mech_calc_update", "calc_run", run.id, number=run.number, tool=tool, ok=run.ok)
+    return run
+
+
+def recheck(db: Session, user: User, run: CalcRun) -> dict:
+    """用目前的料號參數與材料數值重新計算；回傳前後判定差異。"""
+    _editor(user)
+    before = {c["name"]: c for c in run.checks or []}
+    inputs = dict(run.inputs or {})
+    inputs.update({k: v for k, v in _current_source(db, run).items() if v is not None})
+    res = compute(db, run.tool, inputs)
+    src = dict(run.source or {})
+    _apply(run, res)
+    run.source = {**run.source, "fields": src.get("fields", {})}
+    run.updated_by_id = user.id
+    run.updated_at = utcnow()
+    audit.log(db, user, "mech_calc_update", "calc_run", run.id, number=run.number, recheck=True, ok=run.ok)
+    return {c["name"]: {"before": before.get(c["name"], {}).get("value"), "after": c["value"]} for c in run.checks}
+
+
+def copy_run(db: Session, user: User, run: CalcRun) -> CalcRun:
+    return save_run(db, user, {"tool": run.tool, "title": f"{run.title}（複製）", "inputs": run.inputs, "note": run.note,
+                               "document_id": run.document_id, "part_id": run.part_id,
+                               "source_fields": list((run.source or {}).get("fields", {}))})
+
+
+def delete_run(db: Session, user: User, run: CalcRun) -> None:
+    _editor(user)
+    if user.role != Role.admin and run.created_by_id != user.id:
+        fail(403, "只有建立人或管理員可以刪除計算紀錄")
+    audit.log(db, user, "mech_calc_delete", "calc_run", run.id, number=run.number)
+    db.delete(run)
+
+
+def load(db: Session, rid: int) -> CalcRun:
+    run = db.scalar(select(CalcRun).where(CalcRun.id == rid).options(
+        selectinload(CalcRun.document), selectinload(CalcRun.part), selectinload(CalcRun.calc_document),
+        selectinload(CalcRun.created_by), selectinload(CalcRun.updated_by)))
+    if run is None:
+        fail(404, "找不到計算紀錄")
+    return run
+
+
+def _doc(d: Document | None) -> dict | None:
+    return {"id": d.id, "full_number": d.full_number, "title": d.title, "state": d.state.value} if d else None
+
+
+def run_out(db: Session, run: CalcRun, detail: bool = True) -> dict:
+    stale = stale_fields(db, run)
+    o = {
+        "id": run.id, "number": run.number, "tool": run.tool, "tool_label": TOOLS[run.tool]["label"], "title": run.title,
+        "ok": run.ok, "ng": [c["name"] for c in run.checks or [] if not c["ok"]], "document": _doc(run.document),
+        "part": {"id": run.part.id, "part_number": run.part.part_number, "name": run.part.name} if run.part else None,
+        "calc_document": _doc(run.calc_document), "stale": bool(stale), "note": run.note,
+        "created_by": run.created_by.display_name if run.created_by else None,
+        "updated_at": run.updated_at.isoformat() if run.updated_at else None,
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+    }
+    if detail:
+        o.update({"inputs": run.inputs, "outputs": run.outputs, "checks": run.checks, "stale_fields": stale,
+                  "source_fields": list((run.source or {}).get("fields", {})), "notes": (run.source or {}).get("notes", []),
+                  "extra": (run.source or {}).get("extra", {})})
+    return o
+
+
+def search(db: Session, *, tool: str = "", document_id: int | None = None, ng: bool = False, stale: bool = False, q: str = "") -> list[dict]:
+    stmt = select(CalcRun).order_by(CalcRun.id.desc()).options(
+        selectinload(CalcRun.document), selectinload(CalcRun.part), selectinload(CalcRun.calc_document), selectinload(CalcRun.created_by))
+    if tool:
+        stmt = stmt.where(CalcRun.tool == tool)
+    if document_id:
+        stmt = stmt.where(CalcRun.document_id == document_id)
+    if ng:
+        stmt = stmt.where(CalcRun.ok.is_(False))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(CalcRun.number.ilike(like) | CalcRun.title.ilike(like))
+    rows = [run_out(db, r, detail=False) for r in db.scalars(stmt).all()]
+    return [r for r in rows if r["stale"]] if stale else rows
+
+
+# ---------------------------------------------------------------- 寫入 P34 計算書
+
+
+def to_calc(db: Session, user: User, run: CalcRun, calc_document_id: int | None = None, new: dict | None = None) -> Document:
+    """判定項目寫入計算書的關鍵結果（名稱前綴紀錄編號，重寫時取代同編號的項目）；有計算對象時建立關聯。
+    new={doc_number, title}：以這筆計算的 Excel 建立新的計算書文件。"""
+    from app.models import CalcLink
+    from app.services import calcs, versioning
+
+    _editor(user)
+    if calc_document_id:
+        calc = db.get(Document, calc_document_id)
+        if calc is None:
+            fail(404, "找不到計算書")
+        if calc.doc_type != DocType.calculation:
+            fail(422, "請選「計算書」類型的文件")
+    else:
+        title = ((new or {}).get("title") or "").strip() or f"{run.title}計算書"
+        upload = _upload(export_run(run), f"{run.number}.xlsx")
+        calc = versioning.create_document(db, user, title=title[:255], doc_type=DocType.calculation, upload=upload,
+                                          doc_number=(new or {}).get("doc_number") or None,
+                                          description=f"由機構計算 {run.number} 建立")
+    if calc.state != DocState.in_work:
+        fail(409, "計算書已發行或審核中，請先開新版次再寫入")
+    sheet = calcs.get_sheet(db, calc)
+    prefix = f"{run.number} "
+    old = [r for r in (sheet.results if sheet else []) if not str(r.get("name", "")).startswith(prefix)]
+    rows = old + [{"name": f"{prefix}{c['name']}"[:100], "value": c["value"], "unit": c["unit"], "criterion": c["criterion"],
+                   "limit": c["limit"]} for c in run.checks or []]
+    summary = (sheet.summary if sheet and sheet.summary else "") or f"{TOOLS[run.tool]['label']}（{TOOLS[run.tool]['standard']}）"
+    kind = sheet.kind if sheet and sheet.kind != "other" else CALC_KIND[run.tool]
+    calcs.save_sheet(db, calc, user, {"kind": kind, "summary": summary, "results": rows})
+    if run.document is not None and not db.scalar(select(CalcLink.id).where(CalcLink.calc_document_id == calc.id,
+                                                                            CalcLink.target_document_id == run.document_id)):
+        calcs.add_link(db, calc, run.document, user, note=f"機構計算 {run.number}")
+    run.calc_document_id, run.calc_document = calc.id, calc
+    audit.log(db, user, "mech_calc_to_calc", "calc_run", run.id, number=run.number, calc=calc.full_number)
+    return calc
+
+
+def _upload(content: bytes, filename: str):
+    from app.config import get_settings
+    from app.services.versioning import Upload
+    from app.storage import spool_upload
+
+    path, sha, size = spool_upload(io.BytesIO(content), get_settings().max_upload_mb * 1024 * 1024)
+    return Upload(path=path, sha256=sha, size=size, filename=filename,
+                  content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def for_document(db: Session, doc: Document) -> list[dict]:
+    return search(db, document_id=doc.id)
+
+
+# ---------------------------------------------------------------- 匯出
+
+
+def _fmt(v):
+    return "" if v is None else v
+
+
+def export_run(run: CalcRun) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    t = TOOLS[run.tool]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "計算"
+    bold = Font(bold=True)
+    ws.append([f"{run.number} {run.title}"])
+    ws["A1"].font = Font(bold=True, size=13)
+    ws.append([f"{t['label']}｜{t['standard']}"])
+    ws.append([])
+    ws.append(["輸入", "數值", "單位"])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    for f in t["fields"]:
+        v = (run.inputs or {}).get(f["key"])
+        if v in (None, ""):
+            continue
+        label = next((o["label"] for o in f["options"] if str(o["value"]) == str(v)), v) if f["options"] else v
+        ws.append([f["label"], label, f["unit"]])
+    ws.append([])
+    ws.append(["中間值", "數值", "單位", "公式"])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    for o in run.outputs or []:
+        ws.append([o["label"], _fmt(o["value"]), o["unit"], o["formula"]])
+    ws.append([])
+    ws.append(["判定", "數值", "單位", "判定", "限值", "結果", "說明"])
+    for c in ws[ws.max_row]:
+        c.font = bold
+    for c in run.checks or []:
+        ws.append([c["name"], c["value"], c["unit"], c["criterion"], c["limit"], "合格" if c["ok"] else "不合格", c.get("note", "")])
+    for n in (run.source or {}).get("notes", []):
+        ws.append(["注意", n])
+    for col, w in zip("ABCDEFG", (24, 14, 10, 40, 10, 8, 30)):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_list(rows: list[dict]) -> bytes:
+    from openpyxl import Workbook
+
+    from app.services.ecn_effectivity import _sheet
+
+    wb = Workbook()
+    _sheet(wb, "機構計算紀錄", ["編號", "工具", "標題", "計算對象", "外購件", "結果", "不合格項目", "需重新計算", "計算書", "建立人", "更新"],
+           [[r["number"], r["tool_label"], r["title"], r["document"]["full_number"] if r["document"] else "",
+             r["part"]["part_number"] if r["part"] else "", "合格" if r["ok"] else "不合格", "、".join(r["ng"]),
+             "是" if r["stale"] else "", r["calc_document"]["full_number"] if r["calc_document"] else "", r["created_by"] or "",
+             (r["updated_at"] or "")[:10]] for r in rows],
+           [14, 14, 24, 18, 16, 8, 30, 10, 16, 10, 12], first=True)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
