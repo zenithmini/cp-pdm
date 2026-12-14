@@ -4,6 +4,7 @@ import {
   SafetyCertificateOutlined,
   ApiOutlined,
   AppstoreOutlined,
+  ShoppingCartOutlined,
   CalculatorOutlined,
   ExperimentOutlined,
   BarcodeOutlined,
@@ -154,6 +155,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "reuse",
     "machines",
     "eol",
+    "spare-quotes",
     "self-checks",
     "delegations",
     "groups",
@@ -358,6 +360,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "eol",
           icon: <WarningOutlined />,
           label: <Link href="/eol">停產管理</Link>,
+        },
+        {
+          key: "spare-quotes",
+          icon: <ShoppingCartOutlined />,
+          label: <Link href="/spare-quotes">備品報價</Link>,
         },
         {
           key: "vendors",

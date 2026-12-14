@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import MachineFormModal from "@/components/MachineFormModal";
+import MachineSpares from "@/components/MachineSpares";
 import RetrofitActions from "@/components/RetrofitActions";
 import {
   api,
@@ -209,6 +210,8 @@ export default function MachinePage() {
           <Empty description="出貨時自動凍結；組裝中的機台也可以手動凍結" />
         )}
       </Card>
+
+      <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={m.can_edit} key={m.config_frozen_at ?? ""} />
 
       <Card title={`ECN 與改裝（${m.ecns.length}）`} data-testid="machine-ecns">
         <Table<MachineEcnRow>

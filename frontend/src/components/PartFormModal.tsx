@@ -3,7 +3,7 @@
 import { App, AutoComplete, Col, Form, Input, InputNumber, Modal, Row, Select } from "antd";
 import { useEffect, useState } from "react";
 import ReuseSuggest from "@/components/ReuseSuggest";
-import { api, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
+import { api, PART_STATUS, SPARE_CATEGORY, type Part, type PartClass, type SpareCategory, type Vendor } from "@/lib/api";
 
 interface Props {
   part?: Part; // 沒有傳入就是新增
@@ -153,6 +153,17 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
           <Col span={6}>
             <Form.Item name="status" label="狀態" extra="改成停產會通知 ERP 停用">
               <Select options={Object.entries(PART_STATUS).map(([value, s]) => ({ value, label: s.label }))} />
+            </Form.Item>
+          </Col>
+          <Col span={6}>
+            <Form.Item name="spare_category" label="預設備品類別" initialValue="" extra="機種從 BOM 帶入備品時會預先勾選">
+              <Select
+                data-testid="part-spare-category"
+                options={[
+                  { value: "", label: "不是備品" },
+                  ...(Object.keys(SPARE_CATEGORY) as SpareCategory[]).map((k) => ({ value: k, label: SPARE_CATEGORY[k].label })),
+                ]}
+              />
             </Form.Item>
           </Col>
         </Row>

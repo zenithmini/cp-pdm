@@ -213,6 +213,19 @@ export default function PartLifecycleCard({ partId, editable, onChanged }: { par
             {d.impact.counts.assemblies} 個組立、{d.impact.counts.tops} 個機種、已出貨機台 {d.impact.counts.machines} 台（共{" "}
             {d.impact.counts.machine_quantity} 個）
           </Descriptions.Item>
+          {(d.impact.spare_models?.length ?? 0) > 0 && (
+            <Descriptions.Item label="列為備品">
+              <span data-testid="lc-spares">
+              {d.impact.spare_models!.map((m, i) => (
+                <span key={m.id}>
+                  {i > 0 && "、"}
+                  <Link href={`/documents/${m.id}?tab=spares`}>{m.number}</Link> {m.title}（{m.category_label}，{m.rule_text}）
+                </span>
+              ))}
+              ；已出貨機台備品建議 {d.impact.counts.spare_quantity ?? 0} 個
+              </span>
+            </Descriptions.Item>
+          )}
         </Descriptions>
 
         <div>

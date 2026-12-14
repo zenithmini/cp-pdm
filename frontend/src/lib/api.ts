@@ -464,6 +464,12 @@ export const ACTIONS: Record<string, string> = {
   eol_case_close: "停產處理案結案",
   eol_case_reopen: "重開停產處理案",
   eol_case_ecn: "停產處理案連結 ECN",
+  spare_def_create: "新增機種備品",
+  spare_def_update: "修改機種備品",
+  spare_def_delete: "刪除機種備品",
+  spare_quote_create: "建立備品報價單",
+  spare_quote_update: "修改備品報價單",
+  spare_quote_status: "變更備品報價單狀態",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -639,6 +645,7 @@ export interface Part extends PartBrief {
   eol_notice_date?: string | null;
   last_buy_date?: string | null;
   obsolete_date?: string | null;
+  spare_category?: SpareCategory | "";
 }
 
 export const PART_STATUS: Record<PartStatus, { label: string; color: string }> = {
@@ -4300,6 +4307,8 @@ export interface EolCounts {
   machines: number;
   machine_quantity: number;
   building: number;
+  spare_models?: number;
+  spare_quantity?: number;
 }
 export interface EolImpact {
   assemblies: { id: number; number: string; base_number: string; title: string; state: DocState; revision: string; quantity: number; unit: string }[];
@@ -4307,6 +4316,7 @@ export interface EolImpact {
   projects: { id: number; code: string; name: string }[];
   machines: (MachineBrief & { quantity: number; revisions: string[]; model: { id: number; doc_number: string; title: string } | null })[];
   building: { id: number; serial: string; customer: string }[];
+  spare_models?: SpareModel[];
   counts: EolCounts;
 }
 export interface PartLifecycleInfo {
@@ -4370,4 +4380,146 @@ export interface EolOverview {
 export interface EolSettings {
   remind: boolean;
   remind_days: number[];
+}
+
+// ---------------------------------------------------------------- 機台備品清單（P47）
+
+export type SpareCategory = "wear" | "critical" | "consumable";
+export type SpareQtyMode = "fixed" | "ratio";
+export const SPARE_CATEGORY: Record<SpareCategory, { label: string; color: string }> = {
+  wear: { label: "易損件", color: "orange" },
+  critical: { label: "關鍵備品", color: "red" },
+  consumable: { label: "消耗品", color: "blue" },
+};
+export const SPARE_QTY_MODE: Record<SpareQtyMode, string> = { fixed: "每台固定", ratio: "裝用量 × 比例" };
+export type SpareQuoteStatus = "draft" | "sent" | "ordered" | "cancelled";
+export const SPARE_QUOTE_STATUS: Record<SpareQuoteStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  sent: { label: "已報價", color: "blue" },
+  ordered: { label: "已下單", color: "green" },
+  cancelled: { label: "取消", color: "red" },
+};
+export interface SpareDef {
+  id: number;
+  model_document_id: number;
+  kind: "document" | "part";
+  target_id: number;
+  number: string;
+  name: string;
+  link: string;
+  lifecycle?: Lifecycle;
+  category: SpareCategory;
+  category_label: string;
+  qty_mode: SpareQtyMode;
+  qty_value: number;
+  rule_text: string;
+  interval_months: number | null;
+  note: string;
+  created_by: UserBrief | null;
+}
+export interface SpareCandidate {
+  kind: "document" | "part";
+  id: number;
+  number: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  has_bom: boolean;
+  defined: boolean;
+  suggested: boolean;
+  default_category: SpareCategory;
+}
+export interface SpareModel {
+  id: number;
+  number: string;
+  title: string;
+  category?: SpareCategory;
+  category_label: string;
+  rule_text: string;
+}
+export interface SpareLine {
+  def_id?: number;
+  kind: "document" | "part";
+  id: number;
+  number: string;
+  base_number?: string;
+  name: string;
+  revision: string;
+  latest_revision?: string | null;
+  lag: boolean;
+  pending_ecns?: string[];
+  category: SpareCategory;
+  category_label: string;
+  rule_text?: string;
+  interval_months?: number | null;
+  installed?: number;
+  quantity: number;
+  unit: string;
+  unit_price: number | null;
+  lead_time_days: number | null;
+  amount: number | null;
+  lifecycle: Lifecycle | "";
+  suggest: string;
+  warnings: string[];
+  note?: string;
+  link: string;
+  machines?: string[];
+}
+export interface MachineSpares {
+  machine: MachineBrief & { model: { id: number; doc_number: string; title: string } };
+  lines: SpareLine[];
+  unused: (SpareDef & { reason: string })[];
+  defined: number;
+  total: number;
+  missing_price: number;
+  warnings: number;
+}
+export interface SparePreview {
+  machines: { id: number; serial: string; customer: string }[];
+  customer: string;
+  lines: SpareLine[];
+  total: number;
+}
+export interface SpareQuoteLine {
+  id: number;
+  seq: number;
+  kind: "document" | "part" | "manual";
+  document_id: number | null;
+  part_id: number | null;
+  number: string;
+  name: string;
+  revision: string;
+  category: SpareCategory | "";
+  category_label: string;
+  quantity: number;
+  unit: string;
+  unit_price: number | null;
+  lead_time_days: number | null;
+  lifecycle: string;
+  machines: string;
+  note: string;
+  amount: number | null;
+  link: string | null;
+}
+export interface SpareQuote {
+  id: number;
+  number: string;
+  customer: string;
+  status: SpareQuoteStatus;
+  status_label: string;
+  currency: string;
+  valid_until: string | null;
+  note: string;
+  machines: { id: number; serial: string }[];
+  machine_serials: string[];
+  line_count: number;
+  total: number;
+  missing_price: number;
+  sent_at: string | null;
+  ordered_at: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: UserBrief | null;
+  lines?: SpareQuoteLine[];
+  warnings?: { number: string; name: string; message: string }[];
 }
