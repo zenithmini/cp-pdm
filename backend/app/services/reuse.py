@@ -24,6 +24,7 @@ from app.models import (
     DocumentVersion,
     GeometrySignature,
     Item,
+    ItemFamily,
     ItemStatus,
     Material,
     PartClass,
@@ -408,11 +409,14 @@ def _rank(score: float, pref: str, uses: int) -> float:
 
 
 def recommend(db: Session, kind: str = "any", name: str = "", spec: str = "", material: str = "", part_class_id: int | None = None,
-              specs: dict | None = None, exclude_kind: str = "", exclude_id: int | None = None, limit: int = 10) -> dict:
+              specs: dict | None = None, exclude_kind: str = "", exclude_id: int | None = None, limit: int = 10,
+              family_id: int | None = None, params: dict | None = None) -> dict:
     cfg = get_config(db)
     mats = material_codes(db)
     text = f"{name} {spec}".strip()
-    if len(text) < 2:
+    fam = db.get(ItemFamily, family_id) if family_id and kind in ("any", "item") else None
+    qparams = {k: v for k, v in (params or {}).items() if v not in (None, "")} if fam else {}
+    if len(text) < 2 and not qparams:
         return {"items": [], "material": "", "min_score": cfg["min_score"]}
     mat = (material or "").strip() or detect_material(text, mats)
     q = {"name": name, "spec": spec, "material": mat, "text": text, "tokens": name_tokens(text, mats), "dims": spec_numbers(text, mats),
@@ -421,10 +425,23 @@ def recommend(db: Session, kind: str = "any", name: str = "", spec: str = "", ma
     pc = db.get(PartClass, part_class_id) if part_class_id else None
     found = []
     if kind in ("any", "item"):
+        fam_items = {i.id: i for i in db.scalars(select(Item).where(Item.family_id == fam.id)).all()} if qparams else {}
         for c in item_cands(db, mats):
             if exclude_kind == "item" and c["id"] == exclude_id:
                 continue
-            s, reasons = item_similarity(q, c)
+            s, reasons = item_similarity(q, c) if len(text) >= 2 else (0.0, [])
+            other = fam_items.get(c["id"])
+            if other is not None:  # P49：同零件族時用參數比對
+                from app.services.part_search import param_similarity
+
+                ps, preasons = param_similarity(fam, qparams, other.params or {})
+                if ps is not None:
+                    if mat and c["material"]:
+                        if c["material"].upper() == mat.upper():
+                            preasons.append("同材質")
+                        else:
+                            ps *= 0.85
+                    s, reasons = max(s, ps), [f"同為{fam.name}"] + preasons
             found.append((s, reasons, c))
     if kind in ("any", "part"):
         for c in part_cands(db, mats):

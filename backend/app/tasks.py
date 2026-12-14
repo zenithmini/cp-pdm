@@ -193,3 +193,20 @@ def schedule_titleblock(version_id: int) -> None:
         run_check(version_id)
     else:
         titleblock_task.delay(version_id)
+
+
+@celery_app.task(name="pdm.geometry_backfill")
+def geometry_backfill_task() -> int:
+    from app.db import SessionLocal
+    from app.services.part_search import compute_missing_stl
+
+    with SessionLocal() as db:
+        return compute_missing_stl(db)
+
+
+def schedule_geometry_backfill() -> None:
+    """P49：補算所有還沒有外形特徵的 STL。"""
+    if settings.task_mode == "inline":
+        geometry_backfill_task()
+    else:
+        geometry_backfill_task.delay()

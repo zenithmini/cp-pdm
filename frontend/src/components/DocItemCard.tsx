@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import ItemFormModal from "@/components/ItemFormModal";
+import ItemParamsModal from "@/components/ItemParamsModal";
 import { api, ITEM_STATUS, type DocItem, type Item } from "@/lib/api";
 
 /** 文件頁的料號卡片（只有版次綁在編號上的圖面或 3D 才顯示）。refresh 改變時重新讀取（例如發行後）。 */
@@ -13,6 +14,7 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
   const { message } = App.useApp();
   const [data, setData] = useState<DocItem | null>(null);
   const [open, setOpen] = useState(false);
+  const [paramsOpen, setParamsOpen] = useState(false);
 
   const load = useCallback(() => {
     api<DocItem>(`/api/documents/${docId}/item`)
@@ -52,6 +54,9 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
             <Button size="small" onClick={() => setOpen(true)}>
               編輯料號
             </Button>
+            <Button size="small" onClick={() => setParamsOpen(true)} data-testid="item-params-edit">
+              零件族與參數
+            </Button>
             <Popconfirm
               title={item.status === "inactive" ? "重新啟用這個料號？" : "停用這個料號？"}
               description={item.status === "inactive" ? "圖面有發行版時會再送一次給 ERP。" : "會通知 ERP 停用；之後發行也不會自動重新啟用。"}
@@ -84,6 +89,19 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
             )}
             {item.unit_cost != null && <Descriptions.Item label="自製件單價（估）">{item.unit_cost.toLocaleString()} 元</Descriptions.Item>}
             <Descriptions.Item label="發行版次">{item.released_revision || "—"}</Descriptions.Item>
+            <Descriptions.Item label="零件族與參數" span={3}>
+              <span data-testid="item-params">
+                {item.family ? (
+                  <Space size={4} wrap>
+                    <Link href={`/part-search?family=${item.family.id}`}>{item.family.name}</Link>
+                    <span>{item.params_label || "（未填參數）"}</span>
+                    {item.params_missing.length > 0 && <Tag color="orange">缺 {item.params_missing.join("、")}</Tag>}
+                  </Space>
+                ) : (
+                  "—"
+                )}
+              </span>
+            </Descriptions.Item>
           </Descriptions>
           {item.status === "draft" && (
             <Alert type="info" showIcon message="草稿：圖面或 3D 第一次發行時自動啟用並送給 ERP。" style={{ marginTop: 8 }} />
@@ -95,6 +113,7 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
       ) : (
         <Alert type="info" showIcon message="還沒有料號。第一次發行時會自動建立，也可以先建立並填好規格、材質。" />
       )}
+      <ItemParamsModal item={paramsOpen ? item : null} onClose={() => setParamsOpen(false)} onSaved={() => load()} />
       <ItemFormModal
         open={open}
         item={item}

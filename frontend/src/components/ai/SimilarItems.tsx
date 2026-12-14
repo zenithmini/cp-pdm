@@ -32,6 +32,11 @@ export default function SimilarItems({ kind, id }: { kind: "document" | "part"; 
   return (
     <Space direction="vertical" style={{ width: "100%" }}>
       {hint && <Alert type="info" showIcon message={hint} />}
+      {kind === "document" && (
+        <Link href={`/part-search?tab=geometry&doc=${id}`} data-testid="similar-library-search">
+          在整個庫中搜尋 3D 外形相似件（可加尺寸、材質、零件族篩選）→
+        </Link>
+      )}
       {items.length === 0 ? (
         <Empty description="沒有找到相似的項目" />
       ) : (

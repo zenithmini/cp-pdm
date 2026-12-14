@@ -227,7 +227,19 @@ export default function BomPanel({
                 width: 200,
                 render: (_, r) =>
                   r.document ? (
-                    <Link href={`/documents/${r.document.id}`}>{r.number}</Link>
+                    <Space size={6}>
+                      <Link href={`/documents/${r.document.id}`}>{r.number}</Link>
+                      {r.document.doc_type === "model_3d" && (
+                        <Link
+                          href={`/part-search?tab=geometry&doc=${r.document.id}`}
+                          style={{ fontSize: 12 }}
+                          title="在整個庫中找 3D 外形相似的零件"
+                          data-testid={`bom-similar-${r.path}`}
+                        >
+                          找相似
+                        </Link>
+                      )}
+                    </Space>
                   ) : r.part ? (
                     <Link href={`/parts/${r.part.id}`}>{r.number}</Link>
                   ) : (

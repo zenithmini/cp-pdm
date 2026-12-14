@@ -11,7 +11,16 @@ const ACTIONS: Record<ItemImportRow["action"], { label: string; color: string }>
   unchanged: { label: "相同", color: "default" },
   error: { label: "錯誤", color: "red" },
 };
-const FIELD_LABEL: Record<string, string> = { name: "品名", spec: "規格", material: "材質", unit: "單位", category: "類別", weight: "重量", note: "備註" };
+const FIELD_LABEL: Record<string, string> = {
+  name: "品名",
+  spec: "規格",
+  material: "材質",
+  unit: "單位",
+  category: "類別",
+  weight: "重量",
+  note: "備註",
+  params: "零件族／參數",
+};
 
 export default function ItemImportModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const { message } = App.useApp();
@@ -58,7 +67,7 @@ export default function ItemImportModal({ open, onClose, onDone }: { open: boole
       <Space direction="vertical" style={{ width: "100%" }}>
         <Typography.Text type="secondary">
           第一列（或前 30 列內）要有表頭：料號，以及品名、規格、材質、單位、類別、重量、備註中的任何欄位。依料號更新既有料號；還沒有料號、但已有這個圖號的圖面或
-          3D 的會新增（草稿或使用中，依圖面是否發行）。空白的品名與單位不會覆蓋。
+          3D 的會新增（草稿或使用中，依圖面是否發行）。空白的品名與單位不會覆蓋。「零件族」填代碼或名稱、「參數」寫成 D=20;L=150。
         </Typography.Text>
         <Upload
           accept=".xlsx"
@@ -100,6 +109,11 @@ export default function ItemImportModal({ open, onClose, onDone }: { open: boole
                 { title: "材質", dataIndex: "material", width: 90 },
                 { title: "單位", dataIndex: "unit", width: 60 },
                 { title: "重量", dataIndex: "weight", width: 70 },
+                {
+                  title: "零件族／參數",
+                  width: 170,
+                  render: (_: unknown, r: ItemImportRow) => (r.family ? `${r.family}：${r.params || "—"}` : ""),
+                },
                 {
                   title: "變更／錯誤",
                   width: 240,

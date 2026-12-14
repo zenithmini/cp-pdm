@@ -29,6 +29,8 @@ class RecommendIn(BaseModel):
     exclude_kind: Literal["", "item", "part"] = ""
     exclude_id: int | None = None
     limit: int = Field(10, ge=1, le=30)
+    family_id: int | None = None
+    params: dict = Field(default_factory=dict)
 
 
 class PreferenceIn(BaseModel):

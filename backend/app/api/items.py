@@ -86,10 +86,11 @@ def list_items(
     status: Literal["draft", "active", "inactive"] | None = None,
     erp_status: Annotated[str | None, Query(alias="erp")] = None,
     preference: Literal["normal", "preferred", "restricted"] | None = None,
+    family: Annotated[int | None, Query(description="零件族 id；0 = 未分類")] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    total, rows = items.search(db, q, status, erp_status, offset, limit, preference)
+    total, rows = items.search(db, q, status, erp_status, offset, limit, preference, family)
     return {"total": total, "items": rows, "categories": items.categories(db)}
 
 
@@ -128,7 +129,8 @@ async def import_items(db: DB, user: Editor, file: UploadFile = File(...), commi
     result = {
         "rows": [
             {"row": r.row, "action": r.action, "errors": r.errors, "changes": r.changes,
-             **{k: r.data.get(k) for k in ("number", *items.FIELDS)}}
+             **{k: r.data.get(k) for k in ("number", *items.FIELDS)},
+             "family": r.data.get("family_label"), "params": r.data.get("params")}
             for r in rows
         ],
         "counts": {a: sum(r.action == a for r in rows) for a in ("create", "update", "unchanged", "error")},
