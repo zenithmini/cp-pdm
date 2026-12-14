@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type AnnotationPrecheck, type BomTree, type CalcPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
@@ -41,6 +41,7 @@ export default function SubmitReviewModal({
   const [sc, setSc] = useState<ScPrecheck | null>(null);
   const [fm, setFm] = useState<FmeaPrecheck | null>(null);
   const [ru, setRu] = useState<ReusePrecheck | null>(null);
+  const [an, setAn] = useState<AnnotationPrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -79,6 +80,10 @@ export default function SubmitReviewModal({
     api<ReusePrecheck>(`/api/reuse/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setRu(r.enabled && r.items.length ? r : null))
       .catch(() => setRu(null));
+    // 圖面標註檢查（P50）：標註不符合公司製圖規範、尚未放行
+    api<AnnotationPrecheck>(`/api/drawing-standards/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setAn(r.enabled && r.items.length ? r : null))
+      .catch(() => setAn(null));
     // 標題欄檢查（P23）：送出時後端會重跑過時的檢查，這裡先顯示目前結果
     Promise.all(
       docs
@@ -128,7 +133,8 @@ export default function SubmitReviewModal({
   const scBlocked = !!sc?.enforce && sc.missing > 0;
   const fmBlocked = !!fm?.blocked;
   const ruBlocked = !!ru?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || ruBlocked;
+  const anBlocked = !!an?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || ruBlocked || anBlocked;
 
   return (
     <Modal
@@ -136,7 +142,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={anBlocked ? "送出（圖面標註不符合規範）" : fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -239,6 +245,28 @@ export default function SubmitReviewModal({
                   </Link>{" "}
                   {a.title}（{a.owner?.display_name ?? "未指派"}
                   {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {an && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={an.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-annotations"
+          message={`圖面標註不符合公司製圖規範${an.blocked ? "，修正或放行後才能送審" : "，建議修正"}`}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {an.items.map((x) => (
+                <li key={x.document_id}>
+                  <Link href={`/documents/${x.document_id}?tab=annotations`} target="_blank">
+                    {x.full_number}
+                  </Link>
+                  ：{x.messages.slice(0, 3).join("；")}
+                  {x.messages.length > 3 ? ` 等 ${x.messages.length} 項` : ""}
                 </li>
               ))}
             </ul>

@@ -2,6 +2,7 @@
 
 import {
   BlockOutlined,
+  FileProtectOutlined,
   RadarChartOutlined,
   SafetyCertificateOutlined,
   ApiOutlined,
@@ -156,6 +157,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "timesheets",
     "reuse",
     "part-search",
+    "drawing-standards",
     "item-families",
     "machines",
     "eol",
@@ -278,6 +280,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "self-checks",
           icon: <CarryOutOutlined />,
           label: <Link href="/self-checks">自檢</Link>,
+        },
+        {
+          key: "drawing-standards",
+          icon: <FileProtectOutlined />,
+          label: <Link href="/drawing-standards">圖面標註規範</Link>,
         },
         {
           key: "changes",
