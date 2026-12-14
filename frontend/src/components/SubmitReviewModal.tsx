@@ -4,7 +4,7 @@ import { Alert, App, Form, Input, List, Modal, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, DOC_TYPES, type AnnotationPrecheck, type BomTree, type CalcPrecheck, type DfmPrecheck, type DrPrecheck, type FmeaPrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
+import { api, DOC_TYPES, type AnnotationPrecheck, type BomTree, type CalcPrecheck, type DfmPrecheck, type DrPrecheck, type FmeaPrecheck, type GatePrecheck, type Review, type ReusePrecheck, type ScPrecheck, type SubmitChecklist, type TitleblockInfo } from "@/lib/api";
 import { ScStateTag } from "./DocSelfCheck";
 import PrecheckPanel from "./ai/PrecheckPanel";
 import SubmitChecklistPanel, { missingCount } from "./SubmitChecklistPanel";
@@ -43,6 +43,7 @@ export default function SubmitReviewModal({
   const [dfm, setDfm] = useState<DfmPrecheck | null>(null);
   const [ru, setRu] = useState<ReusePrecheck | null>(null);
   const [an, setAn] = useState<AnnotationPrecheck | null>(null);
+  const [gate, setGate] = useState<GatePrecheck | null>(null);
 
   // BOM 有未對應的行時提醒（不阻擋送審）；docs 每次 render 都是新陣列，用 id 串當依賴
   const docKey = docs.map((d) => d.id).join(",");
@@ -85,6 +86,10 @@ export default function SubmitReviewModal({
     api<ReusePrecheck>(`/api/reuse/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setRu(r.enabled && r.items.length ? r : null))
       .catch(() => setRu(null));
+    // 設計階段閘門（P57）：文件屬於的交付階段之前，還有閘門沒通過
+    api<GatePrecheck>(`/api/gates/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
+      .then((r) => setGate(r.enabled && r.items.length ? r : null))
+      .catch(() => setGate(null));
     // 圖面標註檢查（P50）：標註不符合公司製圖規範、尚未放行
     api<AnnotationPrecheck>(`/api/drawing-standards/precheck?${docs.map((d) => `document_ids=${d.id}`).join("&")}`)
       .then((r) => setAn(r.enabled && r.items.length ? r : null))
@@ -140,7 +145,8 @@ export default function SubmitReviewModal({
   const dfmBlocked = !!dfm?.blocked;
   const ruBlocked = !!ru?.blocked;
   const anBlocked = !!an?.blocked;
-  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || dfmBlocked || ruBlocked || anBlocked;
+  const gateBlocked = !!gate?.blocked;
+  const blocked = (!!checklist?.enforce && missing > 0) || calcBlocked || drBlocked || scBlocked || fmBlocked || dfmBlocked || ruBlocked || anBlocked || gateBlocked;
 
   return (
     <Modal
@@ -148,7 +154,7 @@ export default function SubmitReviewModal({
       width={720}
       open={open}
       onOk={submit}
-      okText={anBlocked ? "送出（圖面標註不符合規範）" : dfmBlocked ? "送出（DFM 檢查未完成）" : fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
+      okText={gateBlocked ? "送出（設計閘門未通過）" : anBlocked ? "送出（圖面標註不符合規範）" : dfmBlocked ? "送出（DFM 檢查未完成）" : fmBlocked ? "送出（DFMEA 有 H 項目沒有對策）" : scBlocked ? `送出（${sc!.missing} 份未完成自檢）` : calcBlocked ? "送出（計算書待確認）" : drBlocked ? "送出（審查待辦未結案）" : blocked ? `送出（還有 ${missing} 項未勾）` : "送出"}
       okButtonProps={{ disabled: blocked }}
       confirmLoading={saving}
       onCancel={onClose}
@@ -251,6 +257,28 @@ export default function SubmitReviewModal({
                   </Link>{" "}
                   {a.title}（{a.owner?.display_name ?? "未指派"}
                   {a.due_date ? `，期限 ${a.due_date}` : ""}）
+                </li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {gate && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type={gate.blocked ? "error" : "warning"}
+          showIcon
+          data-testid="submit-gates"
+          message={gate.blocked ? "設計階段閘門未通過：管理員已設定未通過時不能送審" : "前面階段的設計閘門還沒通過"}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {gate.items.map((g) => (
+                <li key={`${g.project.id}-${g.stage_key}`}>
+                  <strong>{g.for_document.full_number}</strong> 屬於「{g.for_stage}」，但 {g.project.code} 的{" "}
+                  <Link href={g.link} target="_blank">
+                    {g.stage}
+                  </Link>{" "}
+                  閘門{g.status_label}
                 </li>
               ))}
             </ul>

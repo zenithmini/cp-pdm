@@ -3022,3 +3022,67 @@ class CommonFit(Base):
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ---------------------------------------------------------------- P57 設計階段閘門
+
+
+class GateTemplate(Base):
+    """閘門範本（P57）：各階段的自動檢查與人工確認項目。專案選用一個範本。"""
+
+    __tablename__ = "gate_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # [{key, name, dr_stage, milestone, checks: [{type, required, params}], manual: [{text, hint}]}]
+    stages: Mapped[list] = mapped_column(JSON, default=list)
+    is_default: Mapped[bool] = mapped_column(default=False, server_default=false())
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ProjectGateSetting(Base):
+    """專案的閘門設定（P57）：範本、核准人、目標成本。"""
+
+    __tablename__ = "project_gate_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), unique=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("gate_templates.id", ondelete="SET NULL"))
+    approver_ids: Mapped[list] = mapped_column(JSON, default=list)
+    cost_target: Mapped[float | None] = mapped_column(Float)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship()
+    template: Mapped[GateTemplate | None] = relationship()
+
+
+class ProjectGate(Base):
+    """專案一個階段的閘門（P57）：人工項目、簽核結果、附帶條件與簽核當下的檢查快照。"""
+
+    __tablename__ = "project_gates"
+    __table_args__ = (UniqueConstraint("project_id", "stage_key", name="uq_project_gate_stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    stage_key: Mapped[str] = mapped_column(String(32))
+    manual: Mapped[dict] = mapped_column(JSON, default=dict)  # {項目文字: {done, by, at}}
+    # open 未簽 / passed 通過 / conditional 有條件通過 / failed 不通過 / waived 豁免
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    comment: Mapped[str] = mapped_column(Text, default="")
+    conditions: Mapped[list] = mapped_column(JSON, default=list)  # [{text, owner_id, due_date, done, done_at}]
+    snapshot: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship()
+    requested_by: Mapped[User | None] = relationship(foreign_keys=[requested_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
