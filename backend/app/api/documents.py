@@ -97,6 +97,9 @@ def _after_commit(db, v: DocumentVersion) -> None:
     from app.services import titleblock
 
     titleblock.after_upload(db, v)
+    from app.services import drawing_std
+
+    drawing_std.after_upload(db, v)
 
 
 @router.get("", response_model=DocumentPage)

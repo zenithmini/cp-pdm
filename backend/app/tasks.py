@@ -195,6 +195,23 @@ def schedule_titleblock(version_id: int) -> None:
         titleblock_task.delay(version_id)
 
 
+@celery_app.task(name="pdm.annotation")
+def annotation_task(version_id: int) -> str:
+    from app.services.drawing_std import run_check
+
+    return run_check(version_id)
+
+
+def schedule_annotation(version_id: int) -> None:
+    """圖面標註檢查（P50）：上傳、簽入後與管理員「重新檢查全部」。"""
+    if settings.task_mode == "inline":
+        from app.services.drawing_std import run_check
+
+        run_check(version_id)
+    else:
+        annotation_task.delay(version_id)
+
+
 @celery_app.task(name="pdm.geometry_backfill")
 def geometry_backfill_task() -> int:
     from app.db import SessionLocal

@@ -2572,3 +2572,55 @@ class OptionRule(Base):
 
     value: Mapped[OptionValue] = relationship(back_populates="rules", foreign_keys=[value_id])
     target: Mapped[OptionValue] = relationship(foreign_keys=[target_value_id])
+
+
+class DrawingRule(Base):
+    """P50 圖面標註規則：require 必須出現、forbid 不能出現、allowed 抽出值須在允許清單、
+    if_then 出現 A 須也出現 B、tolerance_min ± 公差下限、material_match 圖面材質與料號一致。"""
+
+    __tablename__ = "drawing_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str] = mapped_column(String(20), default="", server_default="")  # allowed：roughness / fit / thread
+    pattern: Mapped[str] = mapped_column(Text, default="", server_default="")
+    pattern_b: Mapped[str] = mapped_column(Text, default="", server_default="")
+    values: Mapped[list | None] = mapped_column(JSON, default=list)
+    threshold: Mapped[float | None] = mapped_column(Float)
+    level: Mapped[str] = mapped_column(String(10), default="warning", server_default="warning")
+    message: Mapped[str] = mapped_column(Text, default="", server_default="")
+    standard_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    clause: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    applies_to: Mapped[dict | None] = mapped_column(JSON, default=dict)  # {"category_ids": [...], "project_ids": [...]}
+    seq: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    standard_document: Mapped[Document | None] = relationship()
+
+
+class AnnotationCheck(Base):
+    """P50 一個 2D 版本的標註檢查結果。"""
+
+    __tablename__ = "annotation_checks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), unique=True)
+    status: Mapped[str] = mapped_column(String(16), index=True)  # ok / warning / error / no_text / unsupported / failed
+    findings: Mapped[list] = mapped_column(JSON, default=list)
+    annotations: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    rules_hash: Mapped[str] = mapped_column(String(64), default="")
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    waived_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    waived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    waive_reason: Mapped[str] = mapped_column(Text, default="")
+
+    document: Mapped[Document] = relationship()
+    version: Mapped[DocumentVersion] = relationship(
+        backref=backref("annotation_check", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
+    )
+    waived_by: Mapped[User | None] = relationship()

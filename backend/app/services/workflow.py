@@ -287,6 +287,9 @@ def submit_release(
     from app.services import titleblock
 
     titleblock.submit_guard(db, docs)
+    from app.services import drawing_std
+
+    drawing_std.submit_guard(db, docs)
     from app.services import lessons
 
     checklist = lessons.submit_guard(db, docs, user, checklist_confirmed)
@@ -535,6 +538,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         from app.services import titleblock
 
         titleblock.submit_guard(db, [item.document for item in req.items])
+        from app.services import drawing_std
+
+        drawing_std.submit_guard(db, [item.document for item in req.items])
         from app.services import calcs
 
         calcs.submit_guard(db, [item.document for item in req.items])
