@@ -75,6 +75,7 @@ import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
 import TitleblockCard from "@/components/TitleblockCard";
 import DocAnnotations from "@/components/DocAnnotations";
+import DocProtoIssues from "@/components/DocProtoIssues";
 import PeriodicReviewCard from "@/components/PeriodicReviewCard";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
@@ -730,6 +731,11 @@ export default function DocumentPage() {
               key: "transmittals",
               label: "發圖紀錄",
               children: tab === "transmittals" ? <DocTransmittals docId={doc.id} /> : null,
+            },
+            {
+              key: "prototypes",
+              label: "試作問題",
+              children: tab === "prototypes" ? <DocProtoIssues docId={doc.id} /> : null,
             },
             {
               key: "machines",

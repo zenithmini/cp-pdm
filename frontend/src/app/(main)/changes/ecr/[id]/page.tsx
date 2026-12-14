@@ -173,9 +173,14 @@ export default function ECRPage() {
           />
         </Card>
       )}
-      {(e.reviews.length > 0 || e.notices.length > 0) && (
+      {(e.reviews.length > 0 || e.notices.length > 0 || !!e.prototype_issues?.length) && (
         <Card title="相關單據">
           <Space direction="vertical">
+            {e.prototype_issues?.map((x) => (
+              <Link key={`pi-${x.id}`} href={`/prototypes/${x.build_id}?issue=${x.id}`} data-testid="ecr-proto-issue">
+                來源試作問題 {x.number}（{x.build_code}）{x.title} <Tag>{x.status_label}</Tag>
+              </Link>
+            ))}
             {e.reviews.map((r) => (
               <Link key={r.id} href={`/reviews/${r.id}`}>
                 審核單 {r.number} <Tag color={REVIEW_STATUS[r.status].color}>{REVIEW_STATUS[r.status].label}</Tag>
