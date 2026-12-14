@@ -523,6 +523,11 @@ export const ACTIONS: Record<string, string> = {
   dfm_review_complete: "完成 DFM 檢查",
   dfm_review_reopen: "重新開啟 DFM 檢查",
   dfm_review_delete: "刪除 DFM 檢查",
+  mech_calc_create: "新增機構計算",
+  mech_calc_update: "修改機構計算",
+  mech_calc_delete: "刪除機構計算",
+  mech_calc_to_calc: "機構計算寫入計算書",
+  mech_calc_settings: "修改機構計算設定",
   dfa_create: "建立 DFA 分析",
   dfa_copy: "複製 DFA 分析",
   dfa_update: "填寫 DFA 分析",
@@ -2851,6 +2856,10 @@ export interface Material {
   note: string;
   is_active: boolean;
   used: number;
+  yield_strength: number | null;
+  tensile_strength: number | null;
+  elastic_modulus: number | null;
+  shear_modulus: number | null;
 }
 export type ProcessKind = "heat" | "surface";
 export const PROCESS_KINDS: Record<ProcessKind, string> = { heat: "熱處理", surface: "表面處理" };
@@ -2916,13 +2925,14 @@ export interface BomRollup {
 
 // ---------------------------------------------------------------- P34 設計計算書
 
-export type CalcKind = "strength" | "bearing" | "motor" | "bolt" | "spring" | "other";
+export type CalcKind = "strength" | "bearing" | "motor" | "bolt" | "spring" | "seal" | "other";
 export const CALC_KINDS: Record<CalcKind, string> = {
   strength: "強度",
   bearing: "軸承壽命",
   motor: "馬達選型",
   bolt: "螺栓",
   spring: "彈簧",
+  seal: "密封",
   other: "其他",
 };
 export type CalcCriterion = "" | ">=" | "<=";
@@ -5518,4 +5528,100 @@ export interface DfmStats {
   rules: { code: string; title: string; process: DfmProcess; severity: string; judged: number; ng: number; na: number; auto_ng: number; rate: number }[];
   processes: { process: DfmProcess; label: string; reviews: number; judged: number; ng: number; rate: number }[];
   dfa: (DfaAnalysis & { trend: { id: number; version_label: string; index: number | null; parts: number | null }[] })[];
+}
+
+// ---------------------------------------------------------------- P54 機構計算工具箱
+
+export type MechTool = "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechValue = string | number | null;
+export interface MechField {
+  key: string;
+  label: string;
+  unit: string;
+  default: MechValue;
+  required: boolean;
+  type: "number" | "select" | "material";
+  options: { value: string; label: string }[];
+  help: string;
+}
+export interface MechToolDef {
+  key: MechTool;
+  label: string;
+  group: string;
+  standard: string;
+  fields: MechField[];
+}
+export type MechSettings = Record<string, Record<string, number>>;
+export interface MechTools {
+  tools: MechToolDef[];
+  settings: MechSettings;
+  setting_labels: Record<string, Record<string, string>>;
+  keys: { lo: number; hi: number; b: number; h: number; t1: number }[];
+  seal_sizes: Record<string, { D: number; b: number }[]>;
+}
+export interface MechOutput {
+  key: string;
+  label: string;
+  value: number | null;
+  unit: string;
+  formula: string;
+}
+export interface MechCheck {
+  name: string;
+  value: number;
+  unit: string;
+  criterion: ">=" | "<=";
+  limit: number;
+  ok: boolean;
+  note?: string;
+}
+export interface MechResult {
+  tool: MechTool;
+  inputs: Record<string, MechValue>;
+  outputs: MechOutput[];
+  checks: MechCheck[];
+  ok: boolean;
+  notes: string[];
+  extra: {
+    suggest?: Record<string, number | null>;
+    sizes?: { D: number; b: number }[];
+    key?: { b: number; h: number; t1: number };
+    thread?: Record<string, number>;
+  };
+}
+export interface MechSource {
+  values: Record<string, MechValue>;
+  fields: Record<string, string>;
+}
+export interface MechDocBrief {
+  id: number;
+  full_number: string;
+  title: string;
+  state: string;
+}
+export interface MechRunRow {
+  id: number;
+  number: string;
+  tool: MechTool;
+  tool_label: string;
+  title: string;
+  ok: boolean;
+  ng: string[];
+  document: MechDocBrief | null;
+  part: { id: number; part_number: string; name: string } | null;
+  calc_document: MechDocBrief | null;
+  stale: boolean;
+  note: string;
+  created_by: string | null;
+  updated_at: string | null;
+  created_at: string | null;
+}
+export interface MechRun extends MechRunRow {
+  inputs: Record<string, MechValue>;
+  outputs: MechOutput[];
+  checks: MechCheck[];
+  stale_fields: { key: string; label: string; old: MechValue; new: MechValue }[];
+  source_fields: string[];
+  notes: string[];
+  extra: MechResult["extra"];
 }

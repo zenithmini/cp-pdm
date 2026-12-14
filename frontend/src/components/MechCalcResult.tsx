@@ -1,0 +1,118 @@
+"use client";
+
+import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
+import { Alert, Space, Table, Typography } from "antd";
+import { SERIES_COLORS } from "@/components/BarChart";
+import type { MechCheck, MechOutput, MechResult } from "@/lib/api";
+
+const OK_COLOR = "#2f9e44";
+const NG_COLOR = "#d6336c";
+
+export const fmtNum = (v: number | null | undefined) => {
+  if (v === null || v === undefined) return "—";
+  const a = Math.abs(v);
+  const digits = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 4;
+  return v.toLocaleString("zh-TW", { maximumFractionDigits: digits });
+};
+
+export function OkTag({ ok, testid }: { ok: boolean; testid?: string }) {
+  return (
+    <Space size={4} data-testid={testid} style={{ color: ok ? OK_COLOR : NG_COLOR, fontWeight: 500 }}>
+      {ok ? <CheckCircleFilled /> : <CloseCircleFilled />}
+      {ok ? "合格" : "不合格"}
+    </Space>
+  );
+}
+
+/** 數值與限值的對照長條：長條是數值，直線是限值，標籤直接寫數字。 */
+function LimitBar({ c }: { c: MechCheck }) {
+  const max = Math.max(Math.abs(c.value), Math.abs(c.limit), 1e-9) * 1.25;
+  const w = Math.max(0, Math.min(1, Math.abs(c.value) / max)) * 100;
+  const lim = Math.min(1, Math.abs(c.limit) / max) * 100;
+  return (
+    <div style={{ position: "relative", height: 14, background: "#f1f3f5", borderRadius: 4, minWidth: 120 }}>
+      <div style={{ position: "absolute", left: 0, top: 3, height: 8, width: `${w}%`, background: SERIES_COLORS[0], borderRadius: "0 4px 4px 0" }} />
+      <div
+        title={`限值 ${c.criterion === ">=" ? "≥" : "≤"} ${fmtNum(c.limit)}`}
+        style={{ position: "absolute", left: `calc(${lim}% - 1px)`, top: 0, height: 14, width: 2, background: "#495057" }}
+      />
+    </div>
+  );
+}
+
+export function CheckTable({ checks }: { checks: MechCheck[] }) {
+  return (
+    <Table<MechCheck>
+      rowKey="name"
+      size="small"
+      pagination={false}
+      dataSource={checks}
+      data-testid="mech-checks"
+      locale={{ emptyText: "沒有判定項目" }}
+      columns={[
+        {
+          title: "判定項目",
+          dataIndex: "name",
+          render: (v, c) => (
+            <Space direction="vertical" size={0}>
+              <span>{v}</span>
+              {c.note && (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {c.note}
+                </Typography.Text>
+              )}
+            </Space>
+          ),
+        },
+        { title: "數值", width: 110, align: "right", render: (_, c) => `${fmtNum(c.value)} ${c.unit}` },
+        { title: "限值", width: 110, align: "right", render: (_, c) => `${c.criterion === ">=" ? "≥" : "≤"} ${fmtNum(c.limit)} ${c.unit}` },
+        { title: "對照", width: 160, render: (_, c) => <LimitBar c={c} /> },
+        { title: "結果", width: 90, render: (_, c) => <OkTag ok={c.ok} /> },
+      ]}
+    />
+  );
+}
+
+export function OutputTable({ outputs }: { outputs: MechOutput[] }) {
+  return (
+    <Table<MechOutput>
+      rowKey="key"
+      size="small"
+      pagination={false}
+      dataSource={outputs}
+      data-testid="mech-outputs"
+      columns={[
+        { title: "中間值", dataIndex: "label", width: 180 },
+        {
+          title: "數值",
+          width: 130,
+          align: "right",
+          render: (_, o) => (o.value === null ? "" : <Typography.Text strong>{`${fmtNum(o.value)} ${o.unit}`}</Typography.Text>),
+        },
+        { title: "公式／說明", dataIndex: "formula", render: (v) => <Typography.Text type="secondary">{v}</Typography.Text> },
+      ]}
+    />
+  );
+}
+
+/** 計算結果：判定總結、判定項目、中間值與公式、注意事項。 */
+export default function MechCalcResult({ result, error }: { result: MechResult | null; error?: string }) {
+  if (error) return <Alert type="warning" showIcon message={error} data-testid="mech-error" />;
+  if (!result) return null;
+  const ng = result.checks.filter((c) => !c.ok);
+  return (
+    <Space direction="vertical" style={{ width: "100%" }} size={12}>
+      <Alert
+        data-testid="mech-verdict"
+        type={result.ok ? "success" : "error"}
+        showIcon
+        message={result.ok ? `全部 ${result.checks.length} 項合格` : `${ng.length} 項不合格：${ng.map((c) => c.name).join("、")}`}
+      />
+      {result.notes.map((n) => (
+        <Alert key={n} type="info" showIcon message={n} />
+      ))}
+      <CheckTable checks={result.checks} />
+      <OutputTable outputs={result.outputs} />
+    </Space>
+  );
+}
