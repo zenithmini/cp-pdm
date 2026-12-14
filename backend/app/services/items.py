@@ -105,12 +105,23 @@ def item_out(db: Session, item: Item, event: ErpOutbox | None = None, with_event
         ],
         "erp": erp_state(event),
         **reuse.preference_out(db, item),
+        **_params_out(item),
     }
 
 
+def _params_out(item: Item) -> dict:
+    from app.services.part_search import item_params_out
+
+    return item_params_out(item)
+
+
 def search(db: Session, q: str = "", status: str | None = None, erp_status: str | None = None, offset: int = 0, limit: int = 50,
-           preference: str | None = None):
+           preference: str | None = None, family_id: int | None = None):
     stmt = select(Item).order_by(Item.number)
+    if family_id == 0:
+        stmt = stmt.where(Item.family_id.is_(None))
+    elif family_id:
+        stmt = stmt.where(Item.family_id == family_id)
     if q.strip():
         like = f"%{q.strip()}%"
         stmt = stmt.where(Item.number.ilike(like) | Item.name.ilike(like) | Item.spec.ilike(like) | Item.material.ilike(like))
@@ -344,8 +355,10 @@ HEADER_ALIASES = {
     "category": ["類別", "料號類別", "分類", "CATEGORY", "CLASS"],
     "weight": ["重量", "重量KG", "WEIGHT"],
     "note": ["備註", "說明", "NOTE", "NOTES", "REMARK"],
+    "family": ["零件族", "FAMILY"],
+    "params": ["參數", "PARAMS", "PARAMETERS"],
 }
-IMPORT_HEADERS = ["料號", "品名", "規格", "材質", "單位", "類別", "重量(kg)", "備註"]
+IMPORT_HEADERS = ["料號", "品名", "規格", "材質", "單位", "類別", "重量(kg)", "備註", "零件族", "參數"]
 
 
 def _match(cell) -> str | None:
@@ -409,6 +422,7 @@ def preview(db: Session, raw: list[dict]) -> list[ImportRow]:
         for k in ("name", "unit"):
             if k in data and not data[k]:
                 del data[k]  # 空白品名、單位不覆蓋
+        fam_obj = _import_params(db, data, ir)
         number, docs = resolve_number(db, data.get("number", ""))
         data["number"] = number
         if not number:
@@ -420,6 +434,8 @@ def preview(db: Session, raw: list[dict]) -> list[ImportRow]:
         if item:
             ir.target_id = item.id
             ir.changes = [k for k in FIELDS if k in data and getattr(item, k) != data[k]]
+            if "family_id" in data and (item.family_id != data["family_id"] or (item.params or {}) != data["params_value"]):
+                ir.changes.append("params")
             ir.action = "update" if ir.changes else "unchanged"
         elif number:
             ir.action = "create"
@@ -427,9 +443,37 @@ def preview(db: Session, raw: list[dict]) -> list[ImportRow]:
                 ir.errors.append("找不到這個圖號的圖面或 3D")
             elif db.scalar(select(PurchasedPart.id).where(PurchasedPart.part_number == number)):
                 ir.errors.append("已經是外購件料號")
+        if fam_obj is not None and ir.action == "create":
+            ir.changes.append("params")
         if ir.errors:
             ir.action = "error"
     return rows
+
+
+def _import_params(db: Session, data: dict, ir: "ImportRow"):
+    """「零件族」欄填代碼或名稱，「參數」欄 D=20;L=150。兩欄都空白時不改。"""
+    from app.models import ItemFamily
+    from app.services import part_search
+
+    fam_text, ptext = data.pop("family", None), data.pop("params", None)
+    if not fam_text and not ptext:
+        return None
+    if not fam_text:
+        ir.errors.append("有參數但沒有填零件族")
+        return None
+    fam = db.scalar(select(ItemFamily).where((func.upper(ItemFamily.code) == fam_text.upper()) | (ItemFamily.name == fam_text)))
+    if not fam:
+        ir.errors.append(f"找不到零件族「{fam_text}」")
+        return None
+    try:
+        data["params_value"] = part_search.clean_params(fam, part_search.parse_params_text(ptext or ""), strict=False)
+    except VersioningError as e:
+        ir.errors.append(e.message)
+        return None
+    data["family_id"] = fam.id
+    data["family_label"] = fam.name
+    data["params"] = part_search.params_text(fam, data["params_value"])
+    return fam
 
 
 def commit_import(db: Session, rows: list[ImportRow], user: User) -> dict:
@@ -437,11 +481,18 @@ def commit_import(db: Session, rows: list[ImportRow], user: User) -> dict:
     for r in rows:
         values = {k: v for k, v in r.data.items() if k in FIELDS}
         if r.action == "create":
-            create(db, user, {"number": r.data["number"], **values})
+            item, _ = create(db, user, {"number": r.data["number"], **values})
             created += 1
         elif r.action == "update":
-            update(db, db.get(Item, r.target_id), user, values)
+            item = db.get(Item, r.target_id)
+            update(db, item, user, values)
             updated += 1
+        else:
+            continue
+        if "family_id" in r.data:
+            from app.services import part_search
+
+            part_search.set_params(db, user, item, r.data["family_id"], r.data["params_value"], strict=False)
     audit.log(db, user, "item_import", "item", None, created=created, updated=updated)
     return {"created": created, "updated": updated, "skipped": sum(r.action in ("error", "unchanged") for r in rows)}
 
@@ -455,7 +506,7 @@ def export_excel(db: Session, active_only: bool = False) -> bytes:
     ws = wb.active
     ws.title = "物料主檔"
     headers = ["類型", "料號", "品名", "規格", "材質", "單位", "類別", "重量(kg)", "發行版次", "狀態",
-               "廠牌", "型號", "供應商代號", "供應商", "單價", "幣別", "交期(天)", "ERP 狀態", "備註"]
+               "廠牌", "型號", "供應商代號", "供應商", "單價", "幣別", "交期(天)", "ERP 狀態", "備註", "零件族", "參數"]
     ws.append(headers)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -467,7 +518,8 @@ def export_excel(db: Session, active_only: bool = False) -> bytes:
     ev = latest_events(db, "item", None)
     for i in items:
         ws.append(["自製", i.number, i.name, i.spec, i.material, i.unit, i.category, i.weight, i.released_revision,
-                   STATUS_LABEL[i.status.value], "", "", "", "", None, "", None, erp_state(ev.get(i.id))["label"], i.note])
+                   STATUS_LABEL[i.status.value], "", "", "", "", None, "", None, erp_state(ev.get(i.id))["label"], i.note,
+                   i.family.code if i.family else "", _params_out(i)["params_text"]])
     pstmt = select(PurchasedPart).order_by(PurchasedPart.part_number)
     if active_only:
         pstmt = pstmt.where(PurchasedPart.status == PartStatus.active)
@@ -478,7 +530,7 @@ def export_excel(db: Session, active_only: bool = False) -> bytes:
                    "使用中" if p.status == PartStatus.active else "停產", p.manufacturer, p.model_no,
                    p.vendor.code if p.vendor else "", p.vendor.name if p.vendor else "", p.unit_price, p.currency,
                    p.lead_time_days, erp_state(pev.get(p.id))["label"], p.notes])
-    widths = [8, 16, 28, 24, 14, 8, 12, 10, 10, 8, 12, 14, 12, 18, 10, 8, 10, 14, 24]
+    widths = [8, 16, 28, 24, 14, 8, 12, 10, 10, 8, 12, 14, 12, 18, 10, 8, 10, 14, 24, 10, 28]
     for idx, w in enumerate(widths):
         ws.column_dimensions[chr(ord("A") + idx)].width = w
     ws.freeze_panes = "C2"

@@ -1155,8 +1155,33 @@ class Item(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+    # P49 相似零件搜尋：零件族與參數（{"D": 20, "L": 150}）
+    family_id: Mapped[int | None] = mapped_column(ForeignKey("item_families.id", ondelete="SET NULL"), index=True)
+    params: Mapped[dict | None] = mapped_column(JSON, default=dict)
+
     created_by: Mapped[User] = relationship()
     material_ref: Mapped["Material | None"] = relationship()
+    family: Mapped["ItemFamily | None"] = relationship()
+
+
+class ItemFamily(Base):
+    """P49 零件族（軸、軸套、法蘭、平板……）。fields 是參數範本：
+    [{"key": "D", "label": "外徑", "unit": "mm", "type": "number", "required": true, "bbox": 1},
+     {"key": "KEY", "label": "鍵槽", "type": "select", "options": ["無", "單鍵槽"]}]
+    bbox：由大到小的 3D 外框尺寸第幾個（0～2），用來從模型帶入。keywords：品名關鍵字（逗號分隔），用來建議零件族。
+    """
+
+    __tablename__ = "item_families"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, default="")
+    keywords: Mapped[str] = mapped_column(String(255), default="")
+    fields: Mapped[list] = mapped_column(JSON, default=list)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ErpOutbox(Base):
