@@ -17,6 +17,7 @@ import RequirementSettingsCard from "@/components/RequirementSettingsCard";
 import TimesheetSettingsCard from "@/components/TimesheetSettingsCard";
 import EcnEffectivitySettingsCard from "@/components/EcnEffectivitySettingsCard";
 import MachineSettingsCard from "@/components/MachineSettingsCard";
+import PartEolSettingsCard from "@/components/PartEolSettingsCard";
 import LessonSettingsCard from "@/components/LessonSettingsCard";
 import PaperSettingsCard from "@/components/PaperSettingsCard";
 import SubmittalSettingsCard from "@/components/SubmittalSettingsCard";
@@ -253,6 +254,7 @@ export default function SystemPage() {
       <TimesheetSettingsCard />
       <EcnEffectivitySettingsCard />
       <MachineSettingsCard />
+      <PartEolSettingsCard />
     </Space>
   );
 }

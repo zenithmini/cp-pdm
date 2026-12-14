@@ -251,7 +251,7 @@ export default function SubmitReviewModal({
           type={ru.blocked ? "error" : "warning"}
           showIcon
           data-testid="submit-reuse"
-          message={`BOM 含限用料號${ru.blocked ? "，改用建議料號後才能送審" : "，建議改用建議料號"}`}
+          message={`BOM 含${ru.items.some((x) => x.lines.some((l) => l.reason && l.reason !== "restricted")) ? "限用或停產" : "限用"}料號${ru.blocked ? "，改用建議料號後才能送審" : "，建議改用建議料號"}`}
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {ru.items.map((x) => (
@@ -260,7 +260,12 @@ export default function SubmitReviewModal({
                     {x.full_number}
                   </Link>
                   ：
-                  {x.lines.map((ln) => `${ln.number} ${ln.name}${ln.alt_number ? `（建議改用 ${ln.alt_number}）` : ""}`).join("、")}
+                  {x.lines
+                    .map(
+                      (ln) =>
+                        `${ln.number} ${ln.name}${ln.reason && ln.reason !== "restricted" ? ` ${ln.note}` : ""}${ln.alt_number ? `（建議改用 ${ln.alt_number}）` : ""}`,
+                    )
+                    .join("、")}
                 </li>
               ))}
             </ul>

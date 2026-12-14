@@ -46,6 +46,7 @@ import {
   ColumnWidthOutlined,
   StarOutlined,
   ToolOutlined,
+  WarningOutlined,
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -152,6 +153,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "timesheets",
     "reuse",
     "machines",
+    "eol",
     "self-checks",
     "delegations",
     "groups",
@@ -351,6 +353,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "parts",
           icon: <AppstoreOutlined />,
           label: <Link href="/parts">外購件庫</Link>,
+        },
+        {
+          key: "eol",
+          icon: <WarningOutlined />,
+          label: <Link href="/eol">停產管理</Link>,
         },
         {
           key: "vendors",

@@ -456,6 +456,14 @@ export const ACTIONS: Record<string, string> = {
   machine_import: "匯入機台",
   machine_settings: "修改機台提醒設定",
   field_report_machine: "指定現場回報的機台",
+  part_lifecycle: "修改外購件生命週期",
+  part_alternate: "修改替代料",
+  part_eol_settings: "修改停產提醒設定",
+  eol_case_create: "開停產處理案",
+  eol_case_update: "修改停產處理案",
+  eol_case_close: "停產處理案結案",
+  eol_case_reopen: "重開停產處理案",
+  eol_case_ecn: "停產處理案連結 ECN",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
   sc_sync: "更新自檢項目",
@@ -627,6 +635,10 @@ export interface Part extends PartBrief {
   preference_note?: string;
   alt_number?: string;
   uses?: number | null;
+  lifecycle?: Lifecycle;
+  eol_notice_date?: string | null;
+  last_buy_date?: string | null;
+  obsolete_date?: string | null;
 }
 
 export const PART_STATUS: Record<PartStatus, { label: string; color: string }> = {
@@ -913,6 +925,11 @@ export interface BomNode {
   preference_note?: string;
   alt_number?: string;
   alt?: ReuseAlt | null;
+  lifecycle?: Lifecycle | null;
+  lifecycle_label?: string;
+  lifecycle_message?: string;
+  lifecycle_suggest?: string;
+  last_buy_date?: string | null;
 }
 export interface BomTree {
   document: BomDocBrief;
@@ -3690,7 +3707,7 @@ export interface ReusePrecheck {
   mode: ReuseCheckMode;
   enabled: boolean;
   blocked: boolean;
-  items: { document_id: number; full_number: string; title: string; lines: { number: string; name: string; note: string; alt_number: string }[] }[];
+  items: { document_id: number; full_number: string; title: string; lines: { number: string; name: string; note: string; alt_number: string; reason?: "restricted" | "eol" | "obsolete" }[] }[];
 }
 
 // 設計規格書與需求追溯（P42）
@@ -4227,3 +4244,130 @@ export const MACHINE_CATEGORY_COLOR: Record<MachineCategory, string> = {
   retrofitted: "green",
 };
 
+
+// 外購件停產與替代料（P46）
+export type Lifecycle = "active" | "nrnd" | "eol" | "obsolete";
+export type Compatibility = "drop_in" | "form_fit" | "verify";
+export type EolCaseStatus = "open" | "in_progress" | "closed";
+export type EolDecision = "replace" | "last_buy" | "redesign" | "keep";
+export const LIFECYCLE: Record<Lifecycle, { label: string; color: string }> = {
+  active: { label: "量產中", color: "green" },
+  nrnd: { label: "不建議新設計", color: "gold" },
+  eol: { label: "即將停產", color: "orange" },
+  obsolete: { label: "已停產", color: "red" },
+};
+export const COMPATIBILITY: Record<Compatibility, string> = { drop_in: "直接替換", form_fit: "需改圖", verify: "需驗證" };
+export const EOL_CASE_STATUS: Record<EolCaseStatus, { label: string; color: string }> = {
+  open: { label: "待處理", color: "orange" },
+  in_progress: { label: "處理中", color: "blue" },
+  closed: { label: "已結案", color: "default" },
+};
+export const EOL_DECISION: Record<EolDecision, string> = {
+  replace: "改用替代料",
+  last_buy: "一次買足",
+  redesign: "重新設計",
+  keep: "庫存足夠不處理",
+};
+export interface EolPartBrief {
+  id: number;
+  part_number: string;
+  name: string;
+  manufacturer: string;
+  model_no: string;
+  lifecycle: Lifecycle;
+  lifecycle_label: string;
+  last_buy_date: string | null;
+  obsolete_date: string | null;
+  status: PartStatus;
+}
+export interface EolAlternate {
+  id: number;
+  part: EolPartBrief;
+  compatibility: Compatibility;
+  compatibility_label: string;
+  note: string;
+  verified: boolean;
+  verified_at: string | null;
+  verified_by: UserBrief | null;
+  created_by: UserBrief | null;
+  created_at: string;
+  warning: string;
+}
+export interface EolCounts {
+  assemblies: number;
+  tops: number;
+  projects: number;
+  machines: number;
+  machine_quantity: number;
+  building: number;
+}
+export interface EolImpact {
+  assemblies: { id: number; number: string; base_number: string; title: string; state: DocState; revision: string; quantity: number; unit: string }[];
+  tops: { id: number; number: string; base_number: string; title: string; state: DocState; revision: string }[];
+  projects: { id: number; code: string; name: string }[];
+  machines: (MachineBrief & { quantity: number; revisions: string[]; model: { id: number; doc_number: string; title: string } | null })[];
+  building: { id: number; serial: string; customer: string }[];
+  counts: EolCounts;
+}
+export interface PartLifecycleInfo {
+  lifecycle: Lifecycle;
+  lifecycle_label: string;
+  eol_notice_date: string | null;
+  last_buy_date: string | null;
+  obsolete_date: string | null;
+  lifecycle_source: string;
+  lifecycle_note: string;
+  lifecycle_updated_at: string | null;
+  days_left: number | null;
+}
+export interface EolCase {
+  id: number;
+  number: string;
+  part: EolPartBrief;
+  status: EolCaseStatus;
+  status_label: string;
+  decision: EolDecision | "";
+  decision_label: string;
+  alt_part: EolPartBrief | null;
+  last_buy_qty: number | null;
+  owner: UserBrief | null;
+  due_date: string | null;
+  days_left: number | null;
+  note: string;
+  closed_at: string | null;
+  closed_by: UserBrief | null;
+  created_by: UserBrief | null;
+  created_at: string;
+  updated_at: string;
+  ecns: { id: number; number: string; title: string; status: string; executed: boolean }[];
+  part_restored: boolean;
+  counts: EolCounts;
+  impact?: EolImpact;
+  lifecycle?: PartLifecycleInfo;
+  alternates?: EolAlternate[];
+  suggest?: string;
+}
+export interface PartEolDetail extends PartLifecycleInfo {
+  part: EolPartBrief;
+  alternates: EolAlternate[];
+  alternate_of: EolAlternate[];
+  suggest: string;
+  impact: EolImpact;
+  cases: EolCase[];
+  open_case_id: number | null;
+  created_case_id?: number | null;
+}
+export interface EolOverview {
+  lifecycle: { key: Lifecycle; label: string; count: number }[];
+  cases: { key: EolCaseStatus; label: string; count: number }[];
+  open_cases: number;
+  due_30: number;
+  overdue: number;
+  countdown: EolCase[];
+  top: (EolPartBrief & EolCounts & { suggest: string })[];
+  today: string;
+}
+export interface EolSettings {
+  remind: boolean;
+  remind_days: number[];
+}

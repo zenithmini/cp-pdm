@@ -8,7 +8,9 @@ import ErpStatusTag from "@/components/ErpStatusTag";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import DocMachines from "@/components/DocMachines";
+import LifecycleTag from "@/components/LifecycleTag";
 import PartDocuments from "@/components/PartDocuments";
+import PartLifecycleCard from "@/components/PartLifecycleCard";
 import WhereUsed from "@/components/WhereUsed";
 import PartFormModal from "@/components/PartFormModal";
 import PreferenceModal from "@/components/PreferenceModal";
@@ -51,6 +53,7 @@ export default function PartPage() {
             <span>{part.name}</span>
             <Tag color={PART_STATUS[part.status].color}>{PART_STATUS[part.status].label}</Tag>
             <PreferenceTag mark={part} testid="part-pref" />
+            <LifecycleTag lifecycle={part.lifecycle} testid="part-lc" />
           </Space>
         }
         extra={
@@ -99,6 +102,8 @@ export default function PartPage() {
           )}
         </Descriptions>
       </Card>
+
+      <PartLifecycleCard partId={part.id} editable={editable} onChanged={() => load()} />
 
       {part.part_class && part.part_class.spec_fields.length > 0 && (
         <Card title="規格">
