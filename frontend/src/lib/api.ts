@@ -484,6 +484,12 @@ export const ACTIONS: Record<string, string> = {
   item_family_delete: "刪除零件族",
   item_params: "修改料號參數",
   item_params_bulk: "批次套用零件族",
+  drawing_rule_create: "新增標註規則",
+  drawing_rule_update: "修改標註規則",
+  drawing_rule_delete: "刪除標註規則",
+  drawing_std_settings: "修改標註檢查設定",
+  annotation_waive: "放行標註檢查",
+  annotation_recheck: "重新檢查圖面標註",
   geometry_backfill: "補算 3D 外形特徵",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
@@ -4802,3 +4808,130 @@ export interface GeometryFilters {
 }
 /** 尺寸顯示：150 × 20 × 20 */
 export const fmtDims = (d: number[] | null | undefined) => (d && d.length ? d.map((x) => Math.round(x * 10) / 10).join(" × ") : "—");
+
+// ---------------------------------------------------------------- P50 圖面標註標準化檢查
+export type DrawingRuleKind = "require" | "forbid" | "allowed" | "if_then" | "tolerance_min" | "material_match";
+export interface StdDocRef {
+  id: number;
+  full_number: string;
+  title: string;
+}
+export interface DrawingRule {
+  id: number;
+  code: string;
+  name: string;
+  kind: DrawingRuleKind;
+  kind_label: string;
+  category: string;
+  category_label: string;
+  pattern: string;
+  pattern_b: string;
+  values: string[];
+  threshold: number | null;
+  level: "error" | "warning";
+  message: string;
+  standard_document_id: number | null;
+  standard: StdDocRef | null;
+  clause: string;
+  applies_to: { category_ids?: number[]; project_ids?: number[] };
+  seq: number;
+  active: boolean;
+}
+export interface AnnotationFinding {
+  rule_id: number | null;
+  code: string;
+  rule: string;
+  kind: DrawingRuleKind;
+  level: "error" | "warning";
+  message: string;
+  value: string;
+  page: number | null;
+  snippet: string;
+  count: number;
+  clause: string;
+  standard: StdDocRef | null;
+}
+export interface Annotations {
+  roughness?: string[];
+  fit?: string[];
+  fit_pair?: string[];
+  general_tol?: string[];
+  tolerances?: string[];
+  hardness?: string[];
+  heat?: string[];
+  thread?: string[];
+  materials?: string[];
+  item_material?: string;
+}
+export type AnnotationStatus = "ok" | "warning" | "error" | "no_text" | "unsupported" | "failed";
+export interface AnnotationCheckInfo {
+  applicable: boolean;
+  mode: "off" | "warn" | "block";
+  version_id: number | null;
+  version_label: string;
+  check: {
+    id: number;
+    status: AnnotationStatus;
+    status_label: string;
+    findings: AnnotationFinding[];
+    annotations: Annotations;
+    errors: number;
+    warnings: number;
+    checked_at: string;
+    waived: boolean;
+    waived_by: string | null;
+    waived_at: string | null;
+    waive_reason: string;
+  } | null;
+}
+export const ANNOTATION_STATUS: Record<AnnotationStatus, { label: string; color: string }> = {
+  ok: { label: "符合", color: "green" },
+  warning: { label: "需留意", color: "orange" },
+  error: { label: "不符合", color: "red" },
+  no_text: { label: "讀不到文字", color: "default" },
+  unsupported: { label: "不支援", color: "default" },
+  failed: { label: "檢查失敗", color: "default" },
+};
+export interface AnnotationPrecheck {
+  enabled: boolean;
+  mode: "off" | "warn" | "block";
+  blocked: boolean;
+  items: { document_id: number; full_number: string; title: string; messages: string[] }[];
+}
+export interface AnnotationTestResult {
+  annotations: Annotations;
+  findings: AnnotationFinding[];
+  status: AnnotationStatus;
+  document: StdDocRef | null;
+}
+export interface AnnotationUsage {
+  value: string;
+  count: number;
+  allowed: boolean | null;
+  documents: StdDocRef[];
+}
+export interface AnnotationGroup {
+  name: string;
+  drawings: number;
+  errors: number;
+  warnings: number;
+  waived: number;
+}
+export interface AnnotationStats {
+  drawings: number;
+  checked: number;
+  roughness: AnnotationUsage[];
+  fit: AnnotationUsage[];
+  rules: { code: string; name: string; level: string; count: number; waived: number }[];
+  by_designer: AnnotationGroup[];
+  by_project: AnnotationGroup[];
+  general_tol: { with: number; without: number; values: { value: string; count: number }[] };
+}
+export interface AnnotationPending extends StdDocRef {
+  version_label: string;
+  state: string;
+  designer: string;
+  project: string;
+  errors: string[];
+  checked_at: string;
+}

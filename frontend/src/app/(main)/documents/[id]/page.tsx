@@ -74,6 +74,7 @@ import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
 import TitleblockCard from "@/components/TitleblockCard";
+import DocAnnotations from "@/components/DocAnnotations";
 import PeriodicReviewCard from "@/components/PeriodicReviewCard";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
@@ -428,6 +429,18 @@ export default function DocumentPage() {
                 </>
               ),
             },
+            ...(doc.doc_type === "drawing_2d"
+              ? [
+                  {
+                    key: "annotations",
+                    label: "標註檢查",
+                    children:
+                      tab === "annotations" ? (
+                        <DocAnnotations key={latest.id} docId={doc.id} canCheck={canEdit(user) && doc.state !== "obsolete"} />
+                      ) : null,
+                  },
+                ]
+              : []),
             doc.doc_type === "calculation"
               ? {
                   key: "calc",
