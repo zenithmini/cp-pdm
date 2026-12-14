@@ -500,6 +500,19 @@ export const ACTIONS: Record<string, string> = {
   prototype_issue_verify: "驗證試作問題",
   prototype_issue_ecr: "試作問題轉 ECR",
   prototype_issue_photo: "試作問題照片",
+  work_center_create: "新增工作中心",
+  work_center_update: "修改工作中心",
+  work_center_delete: "刪除工作中心",
+  item_operation_update: "修改加工途程",
+  exchange_rate_update: "修改匯率",
+  exchange_rate_delete: "刪除匯率",
+  cost_estimate_create: "建立成本估算單",
+  cost_estimate_update: "修改成本估算單",
+  cost_estimate_recalc: "重新計算估算單",
+  cost_estimate_approve: "核定估算單",
+  cost_estimate_void: "作廢估算單",
+  cost_estimate_copy: "複製估算單",
+  cost_estimate_delete: "刪除估算單",
   geometry_backfill: "補算 3D 外形特徵",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
@@ -5071,3 +5084,220 @@ export interface ProtoStats {
   top_parts: { number: string; title: string; document_id: number; count: number; open: number }[];
   owners: { name: string; open: number; overdue: number }[];
 }
+
+
+// ---------- P52：成本估算與報價 BOM ----------
+
+export type WorkCenterKind = "machining" | "assembly" | "other";
+export const WC_KINDS: Record<WorkCenterKind, string> = { machining: "加工", assembly: "組裝", other: "其他" };
+
+export interface WorkCenter {
+  id: number;
+  code: string;
+  name: string;
+  kind: WorkCenterKind;
+  hourly_rate: number | null;
+  setup_rate: number | null;
+  is_active: boolean;
+  sort: number;
+  note: string;
+  used: number;
+}
+
+export interface ExchangeRateRow {
+  currency: string;
+  rate_to_twd: number | null;
+  updated_at: string | null;
+  parts: number;
+}
+
+export interface ItemOperationRow {
+  id?: number;
+  seq?: number;
+  work_center_id: number | null;
+  work_center?: WorkCenter | null;
+  description: string;
+  setup_min: number;
+  cycle_min: number;
+  outsourced: boolean;
+  outsource_price: number | null;
+  outsource_currency: string;
+  unit_cost?: number | null;
+  missing?: string;
+}
+
+export interface ItemOperations {
+  item_id: number;
+  number: string;
+  name: string;
+  units: number;
+  operations: ItemOperationRow[];
+  unit_cost: number;
+  complete: boolean;
+  missing: string[];
+}
+
+/** 成本類別：依固定順序配色（見 COST_CATS）。 */
+export type CostCat = "material" | "treatment" | "machining" | "purchased" | "assembly";
+export type CostPart = CostCat | "adjustment" | "overhead" | "contingency";
+export const COST_CATS: { key: CostPart; label: string; color: string }[] = [
+  { key: "material", label: "材料", color: "#257de0" },
+  { key: "treatment", label: "熱處理／表面處理", color: "#f47230" },
+  { key: "machining", label: "加工（含委外）", color: "#00b894" },
+  { key: "purchased", label: "外購件", color: "#f2a600" },
+  { key: "assembly", label: "組裝", color: "#ee7fac" },
+  { key: "adjustment", label: "手動調整", color: "#008a17" },
+  { key: "overhead", label: "管銷", color: "#6a4ce2" },
+  { key: "contingency", label: "預備", color: "#ec4647" },
+];
+export const ADJ_CATS: Record<string, string> = {
+  material: "材料",
+  treatment: "處理",
+  machining: "加工",
+  purchased: "外購",
+  assembly: "組裝",
+  other: "其他",
+};
+
+export type EstimateStatus = "draft" | "approved" | "void";
+export const ESTIMATE_STATUS: Record<EstimateStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  approved: { label: "已核定", color: "green" },
+  void: { label: "作廢", color: "red" },
+};
+
+export interface CostOp {
+  seq: number;
+  work_center: string;
+  description: string;
+  setup_min: number;
+  cycle_min: number;
+  outsourced: boolean;
+  unit_cost: number | null;
+  category: CostCat;
+}
+
+export interface CostRow {
+  path: string;
+  level: number;
+  kind: "make" | "buy" | "assy" | "unknown";
+  number: string;
+  name: string;
+  revision: string;
+  quantity: number;
+  total_quantity: number;
+  document_id: number | null;
+  part_id: number | null;
+  item_id: number | null;
+  material: string;
+  source: "estimate" | "manual" | "part" | "sum" | null;
+  note: string;
+  partial: boolean;
+  unit: Record<CostCat, number>;
+  own: Record<CostCat, number>;
+  unit_cost: number;
+  total_cost: number;
+  own_total: number;
+  ops: CostOp[];
+}
+
+export interface CostMissing {
+  path: string;
+  number: string;
+  name: string;
+  total_quantity: number;
+  reason: string;
+  level: "error" | "warning";
+  document_id: number | null;
+  part_id: number | null;
+  item_id: number | null;
+}
+
+export interface CostSummary {
+  categories: Record<CostPart, number>;
+  share: Record<CostPart, number>;
+  direct: number;
+  total_cost: number;
+  price: number;
+  profit: number;
+  batch_price: number;
+  batch_cost: number;
+}
+
+export interface OptionSnap {
+  value_id: number;
+  group_code: string;
+  group_name: string;
+  code: string;
+  name: string;
+}
+
+export interface CostAdjustment {
+  id?: number;
+  label: string;
+  category: string;
+  amount: number;
+}
+
+export interface CostEstimate {
+  id: number;
+  number: string;
+  title: string;
+  customer: string;
+  status: EstimateStatus;
+  note: string;
+  project: { id: number; code: string; name: string } | null;
+  top_document: { id: number; full_number: string; title: string } | null;
+  number_label: string;
+  version_id: number | null;
+  version_label: string;
+  option_value_ids: number[];
+  option_snapshot: OptionSnap[];
+  batch_qty: number;
+  overhead_pct: number;
+  contingency_pct: number;
+  margin_pct: number;
+  summary: CostSummary;
+  complete: boolean;
+  missing_count: number;
+  frozen_at: string | null;
+  copied_from: { id: number; number: string } | null;
+  created_by: { id: number; username: string; display_name: string } | null;
+  approved_by: { id: number; username: string; display_name: string } | null;
+  approved_at: string | null;
+  created_at: string | null;
+  adjustments: CostAdjustment[];
+  rows?: CostRow[];
+  missing?: CostMissing[];
+  top_ops?: CostOp[];
+  top_own?: Record<CostCat, number>;
+  stale?: number | null;
+  copies?: { id: number; number: string; status: EstimateStatus }[];
+}
+
+export interface CostCompareRow {
+  number: string;
+  name: string;
+  kind: CostRow["kind"];
+  change: string;
+  revision_a: string;
+  revision_b: string;
+  quantity_a: number;
+  quantity_b: number;
+  unit_a: number | null;
+  unit_b: number | null;
+  cost_a: number;
+  cost_b: number;
+  delta: number;
+}
+
+export interface CostCompare {
+  a: { id: number; number: string; title: string; status: EstimateStatus; summary: CostSummary };
+  b: { id: number; number: string; title: string; status: EstimateStatus; summary: CostSummary };
+  rows: CostCompareRow[];
+  categories: { category: CostPart; label: string; a: number; b: number; delta: number }[];
+  delta: { direct: number; total_cost: number; price: number; profit: number };
+}
+
+export const fmtMoney = (v: number | null | undefined, digits = 0) =>
+  v === null || v === undefined ? "—" : v.toLocaleString("zh-TW", { minimumFractionDigits: digits, maximumFractionDigits: digits });

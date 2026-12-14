@@ -3,6 +3,8 @@
 import {
   BlockOutlined,
   BugOutlined,
+  DollarOutlined,
+  NodeIndexOutlined,
   FileProtectOutlined,
   RadarChartOutlined,
   SafetyCertificateOutlined,
@@ -160,6 +162,8 @@ function Shell({ children }: { children: React.ReactNode }) {
     "part-search",
     "drawing-standards",
     "prototypes",
+    "estimates",
+    "work-centers",
     "item-families",
     "machines",
     "eol",
@@ -304,6 +308,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           label: <Link href="/prototypes">試作問題</Link>,
         },
         {
+          key: "estimates",
+          icon: <DollarOutlined />,
+          label: <Link href="/estimates">成本估算</Link>,
+        },
+        {
           key: "inspections",
           icon: <SafetyOutlined />,
           label: <Link href="/inspections">首件檢驗</Link>,
@@ -378,6 +387,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "materials",
           icon: <ExperimentOutlined />,
           label: <Link href="/materials">材料與處理</Link>,
+        },
+        {
+          key: "work-centers",
+          icon: <NodeIndexOutlined />,
+          label: <Link href="/work-centers">工作中心與匯率</Link>,
         },
         {
           key: "parts",
