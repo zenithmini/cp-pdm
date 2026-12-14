@@ -305,6 +305,9 @@ def submit_release(
     from app.services import fmea
 
     fmea.submit_guard(db, docs)
+    from app.services import dfm
+
+    dfm.submit_guard(db, docs)
     from app.services import reuse
 
     reuse.submit_guard(db, docs)
@@ -553,6 +556,9 @@ def resubmit(db: Session, req: ReviewRequest, user: User, comment: str = "") -> 
         from app.services import fmea
 
         fmea.submit_guard(db, [item.document for item in req.items])
+        from app.services import dfm
+
+        dfm.submit_guard(db, [item.document for item in req.items])
         from app.services import reuse
 
         reuse.submit_guard(db, [item.document for item in req.items])
