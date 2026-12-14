@@ -28,7 +28,7 @@ def test_materials_crud_and_link(client, admin, make_user):
     eng = make_user("eng")
     viewer = make_user("view", role="viewer")
     data = ok(client.get("/api/materials", headers=viewer))
-    assert len(data["items"]) == 12 and "不鏽鋼" in data["categories"]
+    assert len(data["items"]) == 14 and "不鏽鋼" in data["categories"]
     s45c = mat(client, viewer, "S45C")
     assert s45c["density"] == 7.85 and s45c["price_per_kg"] is None and s45c["used"] == 0
 
@@ -64,7 +64,7 @@ def test_materials_crud_and_link(client, admin, make_user):
     assert it["material_ref"] is None
 
     wb = load_workbook(io.BytesIO(client.get("/api/materials/export.xlsx", headers=viewer).content))
-    assert wb.sheetnames == ["材料", "熱處理與表面處理"] and wb["材料"].max_row == 13
+    assert wb.sheetnames == ["材料", "熱處理與表面處理"] and wb["材料"].max_row == 15  # 預設 14 筆（P54 加 SWP-A、SWP-B）+ 標題
 
 
 def test_process_options(client, admin, make_user):
