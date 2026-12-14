@@ -490,6 +490,16 @@ export const ACTIONS: Record<string, string> = {
   drawing_std_settings: "修改標註檢查設定",
   annotation_waive: "放行標註檢查",
   annotation_recheck: "重新檢查圖面標註",
+  prototype_build_create: "建立試作",
+  prototype_build_update: "修改試作",
+  prototype_build_delete: "刪除試作",
+  prototype_build_freeze: "重新凍結試作 BOM",
+  prototype_issue_create: "新增試作問題",
+  prototype_issue_update: "修改試作問題",
+  prototype_issue_status: "變更試作問題狀態",
+  prototype_issue_verify: "驗證試作問題",
+  prototype_issue_ecr: "試作問題轉 ECR",
+  prototype_issue_photo: "試作問題照片",
   geometry_backfill: "補算 3D 外形特徵",
   sc_start: "開始自檢",
   sc_save: "儲存自檢",
@@ -856,6 +866,7 @@ export interface ECR extends ECRBrief {
   documents: DocRef[];
   notices: ECNBrief[];
   reviews: ReviewBrief[];
+  prototype_issues?: { id: number; number: string; title: string; build_id: number; build_code: string; status: string; status_label: string }[];
 }
 export interface ECN extends ECNBrief {
   description: string;
@@ -4934,4 +4945,129 @@ export interface AnnotationPending extends StdDocRef {
   project: string;
   errors: string[];
   checked_at: string;
+}
+
+// ---------------------------------------------------------------- P51 試作樣機問題追蹤
+export type ProtoStatus = "open" | "analyzing" | "countermeasure" | "verifying" | "closed" | "rejected";
+export const PROTO_STATUS: Record<ProtoStatus, { label: string; color: string }> = {
+  open: { label: "待處理", color: "red" },
+  analyzing: { label: "分析中", color: "orange" },
+  countermeasure: { label: "對策中", color: "gold" },
+  verifying: { label: "待驗證", color: "blue" },
+  closed: { label: "已結案", color: "green" },
+  rejected: { label: "不處理", color: "default" },
+};
+export const PROTO_BUILD_STATUS: Record<string, { label: string; color: string }> = {
+  planning: { label: "準備中", color: "default" },
+  building: { label: "組裝中", color: "blue" },
+  testing: { label: "試車中", color: "purple" },
+  closed: { label: "已結束", color: "green" },
+};
+export const PROTO_CATEGORIES: Record<string, string> = {
+  interference: "干涉",
+  assembly: "裝配困難",
+  function: "功能不良",
+  strength: "強度／變形",
+  noise: "噪音振動",
+  safety: "安全",
+  appearance: "外觀",
+  other: "其他",
+};
+export const PROTO_SEVERITY: Record<string, { label: string; color: string }> = {
+  A: { label: "A 停機／安全", color: "red" },
+  B: { label: "B 影響功能", color: "orange" },
+  C: { label: "C 輕微", color: "default" },
+};
+export const PROTO_CM_TYPES: Record<string, string> = { design: "改圖", process: "改加工／組裝方式", purchase: "換外購件", none: "不需對策" };
+export interface ProtoDocBrief {
+  id: number;
+  full_number: string;
+  doc_number: string | null;
+  title: string;
+}
+export interface ProtoUser {
+  id: number;
+  username: string;
+  display_name: string;
+}
+export interface ProtoBomRow {
+  path: string;
+  level: number;
+  kind: string;
+  number: string;
+  name: string;
+  revision: string;
+  quantity: number;
+  total_quantity: number;
+  document_id: number | null;
+  part_id: number | null;
+  issues: number;
+  open_issues: number;
+}
+export interface ProtoBuild {
+  id: number;
+  code: string;
+  name: string;
+  seq: number;
+  status: string;
+  status_label: string;
+  project: { id: number; name: string } | null;
+  top_document: ProtoDocBrief | null;
+  machine: { id: number; serial: string } | null;
+  start_date: string | null;
+  finish_date: string | null;
+  note: string;
+  bom_label: string;
+  bom_frozen_at: string | null;
+  created_by: ProtoUser;
+  counts: { total: number; open: number; closed: number; closed_rate: number | null; open_by_severity: Record<string, number> };
+  to_verify: number;
+  bom?: ProtoBomRow[];
+  bom_changed?: number | null;
+}
+export interface ProtoIssue {
+  id: number;
+  number: string;
+  build: { id: number; code: string };
+  title: string;
+  category: string;
+  category_label: string;
+  severity: string;
+  status: ProtoStatus;
+  status_label: string;
+  bom_path: string;
+  document: ProtoDocBrief | null;
+  document_version_label: string;
+  assignee: ProtoUser | null;
+  due_date: string | null;
+  overdue: boolean;
+  countermeasure_type: string;
+  ecr: { id: number; number: string; status: string } | null;
+  verify_build: { id: number; code: string } | null;
+  verify_result: string;
+  photo_count: number;
+  created_by: ProtoUser;
+  created_at: string;
+  closed_at: string | null;
+  via?: string;
+  description?: string;
+  root_cause?: string;
+  countermeasure?: string;
+  reject_reason?: string;
+  verify_note?: string;
+  verified_by?: ProtoUser | null;
+  verified_at?: string | null;
+  photos?: { id: number; width: number; height: number; size: number }[];
+  comments?: { id: number; kind: string; body: string; user: ProtoUser | null; created_at: string }[];
+}
+export interface ProtoStats {
+  total: number;
+  open: number;
+  closed_rate: number | null;
+  avg_days: number | null;
+  builds: { id: number; code: string; total: number; by_severity: Record<string, number>; by_category: Record<string, number>; open: number }[];
+  by_category: { category: string; label: string; count: number }[];
+  curve: { date: string; found: number; closed: number; open: number }[];
+  top_parts: { number: string; title: string; document_id: number; count: number; open: number }[];
+  owners: { name: string; open: number; overdue: number }[];
 }

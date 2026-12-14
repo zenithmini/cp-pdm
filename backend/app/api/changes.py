@@ -20,7 +20,7 @@ from app.schemas import (
     ReviewOut,
     VersionRef,
 )
-from app.services import audit, changes, visual_compare, workflow
+from app.services import audit, changes, prototypes, visual_compare, workflow
 from app.api.reviews import load_review, review_out
 
 router = APIRouter(prefix="/api/changes", tags=["changes"])
@@ -50,6 +50,7 @@ def _ecr_out(db, e: ChangeRequest) -> ECROut:
         documents=[DocRef.build(d) for d in e.documents],
         notices=[ECNBrief.build(n) for n in e.notices],
         reviews=[ReviewBrief.build(r) for r in reviews],
+        prototype_issues=prototypes.ecr_sources(db, e.id),
     )
 
 

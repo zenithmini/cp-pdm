@@ -2,6 +2,7 @@
 
 import {
   BlockOutlined,
+  BugOutlined,
   FileProtectOutlined,
   RadarChartOutlined,
   SafetyCertificateOutlined,
@@ -158,6 +159,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "reuse",
     "part-search",
     "drawing-standards",
+    "prototypes",
     "item-families",
     "machines",
     "eol",
@@ -295,6 +297,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "design-reviews",
           icon: <CommentOutlined />,
           label: <Link href="/design-reviews">設計審查</Link>,
+        },
+        {
+          key: "prototypes",
+          icon: <BugOutlined />,
+          label: <Link href="/prototypes">試作問題</Link>,
         },
         {
           key: "inspections",
