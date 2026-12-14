@@ -27,6 +27,7 @@ class RunIn(BaseModel):
     document_id: int | None = None
     part_id: int | None = None
     source_fields: list[str] = []
+    source_links: dict = {}
 
 
 class ToCalcIn(BaseModel):
@@ -60,12 +61,22 @@ def oring_suggest(_: CurrentUser, size: str, usage: str = "piston", backups: int
 
 
 @router.get("/mech-calc/source")
-def source(db: DB, _: CurrentUser, tool: str, document_id: int | None = None, part_id: int | None = None):
+def source(db: DB, _: CurrentUser, tool: str, document_id: int | None = None, part_id: int | None = None, run_id: int | None = None):
     if tool not in mech_calc.TOOLS:
         raise VersioningError(404, "沒有這個計算工具")
     doc = _get(db, Document, document_id, "找不到文件")
     part = _get(db, PurchasedPart, part_id, "找不到外購件")
-    return mech_calc.source_values(db, tool, doc, part)
+    out = {**mech_calc.source_values(db, tool, doc, part), "links": {}}
+    if run_id is not None:
+        r = mech_calc.source_from_run(db, tool, mech_calc.load(db, run_id))
+        out = {"values": {**out["values"], **r["values"]}, "fields": {**out["fields"], **r["fields"]}, "links": r["links"]}
+    return out
+
+
+@router.get("/mech-calc/link-sources")
+def link_sources(db: DB, _: CurrentUser, tool: str):
+    """這個工具可以從哪些計算紀錄帶入（同案帶入）。"""
+    return {"items": mech_calc.link_candidates(db, tool)}
 
 
 @router.get("/mech-calc/material/{code}")

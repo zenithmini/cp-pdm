@@ -23,6 +23,10 @@ from app.services.versioning import VersioningError
 
 KEY = "mech_calc"
 DEFAULTS = {
+    "roller_cam": {"static_sf": 2.0, "sigma_allow": 1500.0},
+    "axis_motor": {"inertia_max": 10.0, "torque_margin": 0.8},
+    "main_bearing": {"static_sf": 2.0},
+    "clamp": {"sf": 1.5},
     "bolt": {"yield_sf": 1.0, "slip_sf": 1.2},
     "bearing": {},
     "shaft": {"static_sf": 2.0, "fatigue_sf": 1.5, "deflection_ratio": 3000.0},
@@ -33,6 +37,10 @@ DEFAULTS = {
     "oil_seal": {"v_NBR": 12.0, "v_ACM": 18.0, "v_VMQ": 25.0, "v_FKM": 30.0, "ra_min": 0.2, "ra_max": 0.63, "plain_pressure": 0.03},
 }
 SETTING_LABELS = {
+    "roller_cam": {"static_sf": "滾子靜安全係數下限", "sigma_allow": "容許接觸應力 MPa"},
+    "axis_motor": {"inertia_max": "慣量比上限", "torque_margin": "扭矩使用率上限（峰值、實效）"},
+    "main_bearing": {"static_sf": "靜安全係數下限"},
+    "clamp": {"sf": "夾緊安全係數下限"},
     "bolt": {"yield_sf": "降伏安全係數下限", "slip_sf": "防滑安全係數下限"},
     "bearing": {},
     "shaft": {"static_sf": "靜強度安全係數下限", "fatigue_sf": "疲勞安全係數下限", "deflection_ratio": "跨距 ÷ 撓度下限"},
@@ -45,7 +53,7 @@ SETTING_LABELS = {
                  "ra_min": "軸粗糙度下限 Ra μm", "ra_max": "軸粗糙度上限 Ra μm", "plain_pressure": "一般型容許壓力 MPa"},
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
-             "oil_seal": "seal"}
+             "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -60,9 +68,10 @@ def _editor(user: User) -> None:
 # ---------------------------------------------------------------- 工具與欄位定義
 
 
-def _f(key, label, unit="", default=None, required=True, kind="number", options=None, help=""):
+def _f(key, label, unit="", default=None, required=True, kind="number", options=None, help="", show=None):
+    """show={"欄位": [值…]}：只有該欄位是這些值時才顯示（前端用）。"""
     return {"key": key, "label": label, "unit": unit, "default": default, "required": required, "type": kind,
-            "options": options or [], "help": help}
+            "options": options or [], "help": help, "show": show or {}}
 
 
 def _opts(d: dict) -> list[dict]:
@@ -163,6 +172,96 @@ TOOLS = {
         ],
     },
 }
+
+
+# ---------------------------------------------------------------- 轉台與搖擺頭（P55）
+
+GROUP_ROTARY = "轉台與搖擺頭"
+AXIS_TYPES = {"c": "C 軸（垂直旋轉軸）", "tilt": "A／B 傾斜軸（五軸搖籃）", "head": "搖擺頭（水平擺動軸）"}
+
+ROTARY_TOOLS = {
+    "roller_cam": {
+        "label": "滾齒凸輪傳動", "group": GROUP_ROTARY, "standard": "凸輪從動件壽命、Hertz 線接觸（以型錄為準）",
+        "fields": [
+            _f("z", "轉塔滾子數 Z", "顆", 24), _f("starts", "凸輪頭數 n", "頭", 1),
+            _f("turret_r", "滾子節圓半徑 R", "mm", 80), _f("cam_d", "凸輪節圓直徑", "mm", 70),
+            _f("engaged", "同時受力滾子數", "顆", 2, help="有預壓的滾齒凸輪一般為 2"),
+            _f("pressure_angle", "壓力角", "°", 0, help="滾子受力方向與轉塔切線的夾角"),
+            _f("preload", "每顆滾子預壓力", "N", 0, required=False),
+            _f("roller_d", "滾子外徑", "mm", 30), _f("roller_w", "滾子有效寬度", "mm", 14),
+            _f("roller_c", "滾子動額定負荷 C", "kN", 12.5), _f("roller_c0", "滾子靜額定負荷 C0", "kN", 15.0),
+            _f("cam_r", "凸輪面曲率半徑", "mm", None, required=False, help="空白視為平面；凸面填正值、凹面填負值"),
+            _f("torque", "常用輸出扭矩（轉盤）", "N·m", 250), _f("torque_max", "最大輸出扭矩（轉盤）", "N·m", 600,
+                                                                 help="加減速或切削時的最大值；可從馬達選型紀錄帶入"),
+            _f("cam_rpm", "凸輪軸平均轉速", "rpm", 300), _f("hours", "需求壽命", "h", 20000),
+        ],
+    },
+    "axis_motor": {
+        "label": "轉台／傾斜軸馬達選型", "group": GROUP_ROTARY, "standard": "慣量比、加減速與實效扭矩",
+        "fields": [
+            _f("axis", "軸型式", kind="select", default="c", options=_opts(AXIS_TYPES)),
+            _f("body_mass", "轉盤（搖籃、擺頭）質量", "kg", 60, help="可從料號重量或組立 BOM 總重帶入"),
+            _f("body_d", "轉盤直徑（圓盤近似）", "mm", 320, required=False, help="沒填直接慣量時用圓盤估算"),
+            _f("body_j", "轉盤慣量（直接填）", "kg·m²", None, required=False, help="有 3D 模型的慣量時直接填，優先使用"),
+            _f("body_e", "轉盤重心偏離軸心", "mm", 0, required=False, show={"axis": ["tilt", "head"]}),
+            _f("work_shape", "工件與治具形狀", kind="select", default="disc",
+               options=_opts({"disc": "圓盤（繞中心軸）", "block": "方塊", "direct": "直接填慣量"})),
+            _f("work_mass", "工件與治具質量", "kg", 100),
+            _f("work_d", "工件直徑", "mm", 300, required=False, show={"work_shape": ["disc"]}),
+            _f("work_a", "工件邊長 a", "mm", None, required=False, show={"work_shape": ["block"]}),
+            _f("work_b", "工件邊長 b", "mm", None, required=False, show={"work_shape": ["block"]}),
+            _f("work_j", "工件慣量（直接填）", "kg·m²", None, required=False, show={"work_shape": ["direct"]}),
+            _f("work_e", "工件重心偏離軸心", "mm", 0, required=False, help="平行軸定理加 m·e²；傾斜軸、搖擺頭另算重力扭矩"),
+            _f("ratio", "凸輪減速比", "", 72, help="可從滾齒凸輪紀錄帶入"), _f("ratio2", "前段減速比（皮帶、齒輪）", "", 1),
+            _f("eff", "傳動效率", "", 0.85), _f("friction_t", "摩擦扭矩（轉盤側）", "N·m", 0, required=False),
+            _f("angle", "分度角", "°", 90), _f("move_time", "分度時間", "s", 0.8), _f("acc_time", "加減速時間", "s", 0.2),
+            _f("dwell", "停止（加工）時間", "s", 2.0), _f("cut_t", "加工時切削扭矩（轉盤側）", "N·m", 0, required=False),
+            _f("clamped", "加工時夾緊", kind="select", default="yes", options=_opts({"yes": "夾緊（馬達不需保持）", "no": "不夾緊（馬達保持）"})),
+            _f("rated_t", "馬達額定扭矩", "N·m", 1.3), _f("max_t", "馬達最大扭矩", "N·m", 3.8),
+            _f("motor_j", "馬達轉子慣量", "kg·cm²", 0.67), _f("rated_rpm", "馬達額定轉速", "rpm", 3000),
+            _f("max_rpm", "馬達最高轉速", "rpm", 5000),
+        ],
+    },
+    "main_bearing": {
+        "label": "主軸承（交叉滾子）", "group": GROUP_ROTARY, "standard": "交叉滾子軸承型錄寫法（以型錄為準）",
+        "fields": [
+            _f("axis", "軸型式", kind="select", default="c", options=_opts({"c": "C 軸（軸承水平放置）", "tilt": "傾斜軸／搖擺頭（軸承垂直放置）"})),
+            _f("mode", "負荷輸入", kind="select", default="mass", options=_opts({"mass": "由質量與切削力計算", "direct": "直接填 Fa、Fr、M"})),
+            _f("work_mass", "工件與治具質量", "kg", 100, show={"mode": ["mass"]}),
+            _f("table_mass", "軸承上方轉動件質量", "kg", 40, show={"mode": ["mass"]}, help="可從料號重量或組立 BOM 總重帶入"),
+            _f("work_e", "工件重心偏心", "mm", 50, required=False, show={"mode": ["mass"]}, help="C 軸：重心離旋轉軸的距離"),
+            _f("work_h", "工件重心離軸承中心面距離", "mm", 150, required=False, show={"mode": ["mass"]},
+               help="傾斜軸：重心沿軸向離軸承的懸臂距離"),
+            _f("cut_axial", "軸向切削力", "N", 2000, required=False, show={"mode": ["mass"]}),
+            _f("cut_radial", "徑向切削力", "N", 3000, required=False, show={"mode": ["mass"]}),
+            _f("cut_h", "徑向切削力作用高度", "mm", 200, required=False, show={"mode": ["mass"]}),
+            _f("fa", "軸向負荷 Fa", "N", None, required=False, show={"mode": ["direct"]}),
+            _f("fr", "徑向負荷 Fr", "N", None, required=False, show={"mode": ["direct"]}),
+            _f("moment", "傾覆力矩 M", "N·m", None, required=False, show={"mode": ["direct"]}),
+            _f("dp", "滾子節圓直徑 dp", "mm", 148), _f("c", "動額定負荷 C", "kN", 41.7), _f("c0", "靜額定負荷 C0", "kN", 77.2),
+            _f("rpm", "平均轉速", "rpm", 10), _f("fw", "負荷係數 fw", "", 1.2, help="平穩 1.0～1.2、一般 1.2～1.5、衝擊 1.5～3"),
+            _f("hours", "需求壽命", "h", 20000),
+        ],
+    },
+    "clamp": {
+        "label": "夾緊扭矩", "group": GROUP_ROTARY, "standard": "摩擦夾緊 T = μ·F·R·z",
+        "fields": [
+            _f("type", "夾緊方式", kind="select", default="hydraulic",
+               options=_opts({"hydraulic": "油壓夾緊", "pneumatic": "氣壓夾緊", "spring": "彈簧夾緊（油壓釋放）"})),
+            _f("pressure", "使用壓力", "MPa", 3.5, show={"type": ["hydraulic", "pneumatic"]}),
+            _f("piston_od", "活塞外徑", "mm", 260, required=False, show={"type": ["hydraulic", "pneumatic"]}),
+            _f("piston_id", "活塞內徑", "mm", 200, required=False, show={"type": ["hydraulic", "pneumatic"]}),
+            _f("area", "受壓面積（直接填）", "mm²", None, required=False, show={"type": ["hydraulic", "pneumatic"]}),
+            _f("spring_force", "彈簧夾緊力", "N", None, required=False, show={"type": ["spring"]}),
+            _f("faces", "摩擦面數", "面", 2), _f("mu", "摩擦係數", "", 0.15),
+            _f("ring_od", "摩擦環外徑", "mm", 300), _f("ring_id", "摩擦環內徑", "mm", 220),
+            _f("required", "需求扭矩（轉盤側）", "N·m", 500, help="切削扭矩加傾斜軸重力扭矩；可從馬達選型紀錄帶入"),
+            _f("rated", "型錄額定夾緊扭矩", "N·m", None, required=False),
+        ],
+    },
+}
+
+TOOLS = {**ROTARY_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -571,7 +670,245 @@ def _oil_seal(x: dict, cfg: dict, c: _Ctx) -> dict:
             "hrc": hrc, "runout": runout, "offset": offset}
 
 
-FUNCS = {"bolt": _bolt, "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal}
+G = 9.80665
+E_STEEL = 206000.0  # MPa
+
+
+def _cyl_r(od: float, id_: float) -> float:
+    """均勻壓力下的摩擦有效半徑 2/3·(ro³ − ri³)/(ro² − ri²)（mm）。"""
+    ro, ri = od / 2, id_ / 2
+    return 2 / 3 * (ro**3 - ri**3) / (ro**2 - ri**2)
+
+
+def _roller_cam(x: dict, cfg: dict, c: _Ctx) -> dict:
+    z, n = _num(x, "z", "轉塔滾子數"), _num(x, "starts", "凸輪頭數")
+    if not float(z).is_integer() or not float(n).is_integer():
+        fail(422, "滾子數與凸輪頭數要是整數")
+    rr = _num(x, "turret_r", "滾子節圓半徑")
+    cam_d = _num(x, "cam_d", "凸輪節圓直徑")
+    k = _num(x, "engaged", "同時受力滾子數")
+    alpha = _num(x, "pressure_angle", "壓力角", allow_zero=True)
+    if alpha >= 60:
+        fail(422, "壓力角要小於 60°")
+    pre = _num(x, "preload", "預壓力", required=False, allow_zero=True) or 0.0
+    rd, rw = _num(x, "roller_d", "滾子外徑"), _num(x, "roller_w", "滾子有效寬度")
+    cr, c0 = _num(x, "roller_c", "滾子動額定負荷"), _num(x, "roller_c0", "滾子靜額定負荷")
+    cam_r = _num(x, "cam_r", "凸輪面曲率半徑", required=False, positive=False)
+    t, tmax = _num(x, "torque", "常用輸出扭矩", allow_zero=True), _num(x, "torque_max", "最大輸出扭矩")
+    rpm, hours = _num(x, "cam_rpm", "凸輪軸轉速"), _num(x, "hours", "需求壽命")
+    if tmax < t:
+        fail(422, "最大輸出扭矩要大於等於常用扭矩")
+    ratio = c.out("ratio", "減速比 i", z / n, "", "轉塔滾子數 Z ÷ 凸輪頭數 n", 3)
+    c.out("table_rpm", "轉盤轉速", rpm / ratio, "rpm", "凸輪轉速 ÷ i", 3)
+    cos = math.cos(math.radians(alpha))
+    ft = c.out("ft", "常用時每顆滾子切線力", t * 1000 / (rr * k), "N", "T ÷ (R·受力滾子數)", 0)
+    fn = c.out("fn", "常用時滾子法向力", ft / cos + pre, "N", "Ft ÷ cos α + 預壓", 0)
+    fn_max = c.out("fn_max", "最大時滾子法向力", tmax * 1000 / (rr * k) / cos + pre, "N", "T_max ÷ (R·受力滾子數) ÷ cos α + 預壓", 0)
+    nr = c.out("roller_rpm", "滾子轉速", cam_d * rpm / rd, "rpm", "凸輪節圓直徑 × 凸輪轉速 ÷ 滾子外徑", 0)
+    if fn > 0:
+        life = c.out("life", "滾子壽命 L10h", (cr * 1000 / fn) ** (10 / 3) * 1e6 / (60 * nr), "h", "(C ÷ Fn)^(10/3) × 10⁶ ÷ (60·滾子轉速)", 0)
+        c.check("滾子壽命", life, ">=", hours, "h")
+    c.check("滾子靜安全係數", c0 * 1000 / fn_max, ">=", cfg["static_sf"], "", "C0 ÷ 最大法向力")
+    inv = 2 / rd + (1 / cam_r if cam_r else 0)
+    if inv <= 0:
+        fail(422, "凸輪凹面曲率半徑要大於滾子半徑")
+    rho = c.out("rho", "等效曲率半徑", 1 / inv, "mm", "1/ρ = 1/r滾子 + 1/r凸輪面", 3)
+    sigma = c.out("sigma", "最大接觸應力", 0.418 * math.sqrt(fn_max * E_STEEL / (rw * rho)), "MPa", "0.418·√(Fn·E ÷ (L·ρ))，E = 206 GPa", 0)
+    c.check("最大接觸應力", sigma, "<=", cfg["sigma_allow"], "MPa", "淬硬鋼容許值可在設定調整")
+    if k < 2 and pre == 0:
+        c.notes.append("只有 1 顆滾子受力且沒有預壓時會有背隙，分度精度不佳")
+    return {"z": z, "starts": n, "turret_r": rr, "cam_d": cam_d, "engaged": k, "pressure_angle": alpha, "preload": pre, "roller_d": rd,
+            "roller_w": rw, "roller_c": cr, "roller_c0": c0, "cam_r": cam_r, "torque": t, "torque_max": tmax, "cam_rpm": rpm, "hours": hours}
+
+
+def _axis_motor(x: dict, cfg: dict, c: _Ctx) -> dict:
+    axis = _choice(x, "axis", "軸型式", AXIS_TYPES)
+    tilt = axis != "c"
+    bm = _num(x, "body_mass", "轉盤質量", allow_zero=True)
+    bd = _num(x, "body_d", "轉盤直徑", required=False)
+    bj = _num(x, "body_j", "轉盤慣量", required=False)
+    be = (_num(x, "body_e", "轉盤重心偏離", required=False, allow_zero=True) or 0.0) if tilt else 0.0
+    shape = _choice(x, "work_shape", "工件形狀", ("disc", "block", "direct"))
+    wm = _num(x, "work_mass", "工件質量", allow_zero=True)
+    we = _num(x, "work_e", "工件重心偏離", required=False, allow_zero=True) or 0.0
+    i1, i2 = _num(x, "ratio", "凸輪減速比"), _num(x, "ratio2", "前段減速比")
+    eff = _num(x, "eff", "傳動效率")
+    if eff > 1:
+        fail(422, "傳動效率要在 0～1 之間")
+    tf = _num(x, "friction_t", "摩擦扭矩", required=False, allow_zero=True) or 0.0
+    ang, tm, ta = _num(x, "angle", "分度角"), _num(x, "move_time", "分度時間"), _num(x, "acc_time", "加減速時間")
+    dwell = _num(x, "dwell", "停止時間", allow_zero=True)
+    if 2 * ta > tm:
+        fail(422, "加減速時間的兩倍不能超過分度時間")
+    cut = _num(x, "cut_t", "切削扭矩", required=False, allow_zero=True) or 0.0
+    clamped = _choice(x, "clamped", "加工時夾緊", ("yes", "no")) == "yes"
+    rt, mt = _num(x, "rated_t", "馬達額定扭矩"), _num(x, "max_t", "馬達最大扭矩")
+    jm = _num(x, "motor_j", "馬達轉子慣量") * 1e-4
+    rrpm, mrpm = _num(x, "rated_rpm", "馬達額定轉速"), _num(x, "max_rpm", "馬達最高轉速")
+
+    if bj is not None:
+        jb = c.out("j_body", "轉盤慣量", bj, "kg·m²", "直接填寫", 5)
+    else:
+        if not bd:
+            fail(422, "請填轉盤直徑或轉盤慣量")
+        jb = c.out("j_body", "轉盤慣量", bm * (bd / 2000) ** 2 / 2, "kg·m²", "m·r² ÷ 2（圓盤）", 5)
+    if be:
+        jb += bm * (be / 1000) ** 2
+    if shape == "disc":
+        d = _num(x, "work_d", "工件直徑")
+        jw0, f0 = wm * (d / 2000) ** 2 / 2, "m·r² ÷ 2（圓盤）"
+    elif shape == "block":
+        a, b = _num(x, "work_a", "工件邊長 a"), _num(x, "work_b", "工件邊長 b")
+        jw0, f0 = wm * ((a / 1000) ** 2 + (b / 1000) ** 2) / 12, "m·(a² + b²) ÷ 12（方塊）"
+    else:
+        jw0, f0 = _num(x, "work_j", "工件慣量"), "直接填寫"
+    jw = c.out("j_work", "工件與治具慣量", jw0 + wm * (we / 1000) ** 2, "kg·m²", f0 + (" + m·e²" if we else ""), 5)
+    jl = jb + jw
+    i = c.out("i_total", "總減速比", i1 * i2, "", "凸輪 × 前段", 3)
+    jlm = jl / i**2
+    c.out("j_motor_side", "換算到馬達軸的負載慣量", jlm * 1e4, "kg·cm²", "J_L ÷ i²", 4)
+    ir = c.out("inertia_ratio", "慣量比", jlm / jm, "", "負載慣量 ÷ 轉子慣量", 2)
+    theta = math.radians(ang)
+    w = theta / (tm - ta)  # 梯形：θ = ω·(t − ta)
+    trpm = c.out("table_rpm", "轉盤最高轉速", w * 60 / (2 * math.pi), "rpm", "分度角 ÷ (分度時間 − 加減速時間)", 3)
+    mrpm_need = c.out("motor_rpm", "馬達最高轉速", trpm * i, "rpm", "轉盤轉速 × i", 0)
+    alpha = w / ta
+    tg = c.out("t_gravity", "重力不平衡扭矩（轉盤側）", (wm * we + bm * be) / 1000 * G if tilt else 0.0, "N·m",
+               "m·g·e，取最不利角度" if tilt else "C 軸沒有重力扭矩", 2)
+    tload = (tf + tg) / (i * eff)
+    tacc = c.out("t_acc", "加速扭矩", (jm + jlm / eff) * alpha * i + tload, "N·m", "(Jm + J_L' ÷ η)·α·i + 負載扭矩", 3)
+    tcon = c.out("t_const", "等速扭矩", tload, "N·m", "(摩擦 + 重力) ÷ (i·η)", 3)
+    tdec = c.out("t_dec", "減速扭矩", tload - (jm + jlm * eff) * alpha * i, "N·m", "負載扭矩 − (Jm + J_L'·η)·α·i", 3)
+    thold = 0.0 if clamped else (tg + cut) / (i * eff)
+    c.out("t_hold", "停止時保持扭矩", thold, "N·m", "夾緊時為 0" if clamped else "(重力 + 切削) ÷ (i·η)", 3)
+    peak = c.out("t_peak", "峰值扭矩", max(abs(tacc), abs(tdec), abs(thold)), "N·m", "", 3)
+    cycle = tm + dwell
+    trms = c.out("t_rms", "實效扭矩 Trms", math.sqrt((tacc**2 * ta + tcon**2 * (tm - 2 * ta) + tdec**2 * ta + thold**2 * dwell) / cycle), "N·m",
+                 "√(ΣT²·t ÷ 週期)", 3)
+    c.out("t_table_peak", "轉盤側最大扭矩", jl * alpha + tf + tg, "N·m", "J_L·α + 摩擦 + 重力（可帶入滾齒凸輪工具）", 1)
+    c.out("t_cut_hold", "加工時需保持扭矩（轉盤側）", cut + tg, "N·m", "切削 + 重力（可帶入夾緊工具）", 1)
+    c.check("慣量比", ir, "<=", cfg["inertia_max"])
+    c.check("峰值扭矩", peak, "<=", mt * cfg["torque_margin"], "N·m", f"最大扭矩 × {cfg['torque_margin']:g}")
+    c.check("實效扭矩", trms, "<=", rt * cfg["torque_margin"], "N·m", f"額定扭矩 × {cfg['torque_margin']:g}")
+    c.check("馬達轉速", mrpm_need, "<=", mrpm, "rpm", "最高轉速")
+    if mrpm_need > rrpm:
+        c.notes.append("超過額定轉速，進入定輸出區，請確認該轉速下的扭矩特性")
+    if not clamped and thold > 0:
+        c.check("保持扭矩", thold, "<=", rt, "N·m", "不夾緊時馬達持續輸出")
+    t1, t2 = ta, tm - ta
+    c.extra["profile"] = {
+        "time": [0, round(t1, 4), round(t2, 4), round(tm, 4), round(cycle, 4)],
+        "speed": [0, round(mrpm_need, 1), round(mrpm_need, 1), 0, 0],
+        "torque": [{"t0": 0, "t1": round(t1, 4), "value": round(tacc, 3), "label": "加速"},
+                   {"t0": round(t1, 4), "t1": round(t2, 4), "value": round(tcon, 3), "label": "等速"},
+                   {"t0": round(t2, 4), "t1": round(tm, 4), "value": round(tdec, 3), "label": "減速"},
+                   {"t0": round(tm, 4), "t1": round(cycle, 4), "value": round(thold, 3), "label": "停止"}],
+        "rated_t": rt, "max_t": mt,
+    }
+    return {"axis": axis, "body_mass": bm, "body_d": bd, "body_j": bj, "body_e": be if tilt else None, "work_shape": shape, "work_mass": wm,
+            "work_d": x.get("work_d") if shape == "disc" else None, "work_a": x.get("work_a") if shape == "block" else None,
+            "work_b": x.get("work_b") if shape == "block" else None, "work_j": x.get("work_j") if shape == "direct" else None,
+            "work_e": we, "ratio": i1, "ratio2": i2, "eff": eff, "friction_t": tf, "angle": ang, "move_time": tm, "acc_time": ta,
+            "dwell": dwell, "cut_t": cut, "clamped": "yes" if clamped else "no", "rated_t": rt, "max_t": mt, "motor_j": jm * 1e4,
+            "rated_rpm": rrpm, "max_rpm": mrpm}
+
+
+def _bearing_loads(axis: str, wm: float, tm: float, e: float, h: float, fa_c: float, fr_c: float, ch: float) -> tuple[float, float, float]:
+    """回傳 Fa、Fr（N）與 M（N·mm）。"""
+    if axis == "c":
+        return (wm + tm) * G + fa_c, fr_c, wm * G * e + fr_c * ch
+    return fa_c, (wm + tm) * G + fr_c, wm * G * h + fr_c * ch
+
+
+def _main_bearing(x: dict, cfg: dict, c: _Ctx) -> dict:
+    axis = _choice(x, "axis", "軸型式", ("c", "tilt"))
+    mode = _choice(x, "mode", "負荷輸入", ("mass", "direct"))
+    dp = _num(x, "dp", "滾子節圓直徑")
+    cr, c0 = _num(x, "c", "動額定負荷"), _num(x, "c0", "靜額定負荷")
+    rpm, fw, hours = _num(x, "rpm", "平均轉速"), _num(x, "fw", "負荷係數"), _num(x, "hours", "需求壽命")
+    clean = {"axis": axis, "mode": mode, "dp": dp, "c": cr, "c0": c0, "rpm": rpm, "fw": fw, "hours": hours}
+    if mode == "mass":
+        wm, tm = _num(x, "work_mass", "工件質量", allow_zero=True), _num(x, "table_mass", "轉動件質量", allow_zero=True)
+        e = _num(x, "work_e", "工件重心偏心", required=False, allow_zero=True) or 0.0
+        h = _num(x, "work_h", "工件重心距離", required=False, allow_zero=True) or 0.0
+        fa_c = _num(x, "cut_axial", "軸向切削力", required=False, allow_zero=True) or 0.0
+        fr_c = _num(x, "cut_radial", "徑向切削力", required=False, allow_zero=True) or 0.0
+        ch = _num(x, "cut_h", "切削力作用高度", required=False, allow_zero=True) or 0.0
+        fa, fr, m = _bearing_loads(axis, wm, tm, e, h, fa_c, fr_c, ch)
+        clean.update({"work_mass": wm, "table_mass": tm, "work_e": e, "work_h": h, "cut_axial": fa_c, "cut_radial": fr_c, "cut_h": ch})
+        fml = ("Fa = (工件 + 轉動件)·g + 軸向切削力；Fr = 徑向切削力；M = 工件·g·偏心 + 徑向切削力·高度" if axis == "c"
+               else "Fa = 軸向切削力；Fr = (工件 + 轉動件)·g + 徑向切削力；M = 工件·g·懸臂距離 + 徑向切削力·高度")
+    else:
+        fa = _num(x, "fa", "軸向負荷", allow_zero=True)
+        fr = _num(x, "fr", "徑向負荷", allow_zero=True)
+        m = _num(x, "moment", "傾覆力矩", allow_zero=True) * 1000
+        clean.update({"fa": fa, "fr": fr, "moment": m / 1000})
+        fml = "直接填寫"
+    c.out("fa", "軸向負荷 Fa", fa, "N", fml, 0)
+    c.out("fr", "徑向負荷 Fr", fr, "N", "", 0)
+    c.out("moment", "傾覆力矩 M", m / 1000, "N·m", "", 1)
+    rad = fr + 2 * m / dp
+    if rad + fa <= 0:
+        fail(422, "沒有負荷，無法計算")
+    xx, yy = (1.0, 0.45) if fa <= 1.5 * rad else (0.67, 0.67)
+    p = c.out("p", "等價動負荷 P", xx * rad + yy * fa, "N", f"X(Fr + 2M/dp) + Y·Fa，X = {xx:g}、Y = {yy:g}", 0)
+    life = c.out("life", "額定壽命 L10h", (cr * 1000 / (fw * p)) ** (10 / 3) * 1e6 / (60 * rpm), "h",
+                 "(C ÷ (fw·P))^(10/3) × 10⁶ ÷ (60·n)", 0)
+    p0 = c.out("p0", "靜等價負荷 P0", rad + 0.44 * fa, "N", "Fr + 2M/dp + 0.44·Fa", 0)
+    c.check("額定壽命", life, ">=", hours, "h")
+    c.check("靜安全係數", c0 * 1000 / p0, ">=", cfg["static_sf"], "", "C0 ÷ P0")
+    if mode == "mass":
+        def p0_of(mass):
+            a, r, mm = _bearing_loads(axis, mass, clean["table_mass"], clean["work_e"], clean["work_h"], clean["cut_axial"],
+                                      clean["cut_radial"], clean["cut_h"])
+            return r + 2 * mm / dp + 0.44 * a
+        base, slope = p0_of(0), p0_of(1) - p0_of(0)
+        if slope > 0:
+            mx = max(0.0, (c0 * 1000 / cfg["static_sf"] - base) / slope)
+            c.out("max_work_mass", "可裝最大工件質量", mx, "kg", f"目前偏心、距離與切削力下，靜安全係數 ≥ {cfg['static_sf']:g}", 1)
+            c.extra["max_work_mass"] = round(mx, 1)
+    return clean
+
+
+def _clamp(x: dict, cfg: dict, c: _Ctx) -> dict:
+    typ = _choice(x, "type", "夾緊方式", ("hydraulic", "pneumatic", "spring"))
+    z, mu = _num(x, "faces", "摩擦面數"), _num(x, "mu", "摩擦係數")
+    od, id_ = _num(x, "ring_od", "摩擦環外徑"), _num(x, "ring_id", "摩擦環內徑", allow_zero=True)
+    if id_ >= od:
+        fail(422, "摩擦環內徑要小於外徑")
+    req = _num(x, "required", "需求扭矩")
+    rated = _num(x, "rated", "額定夾緊扭矩", required=False)
+    clean = {"type": typ, "faces": z, "mu": mu, "ring_od": od, "ring_id": id_, "required": req, "rated": rated}
+    r = c.out("r_eff", "有效摩擦半徑", _cyl_r(od, id_), "mm", "2/3·(ro³ − ri³) ÷ (ro² − ri²)", 2)
+    if typ == "spring":
+        f = c.out("force", "夾緊力", _num(x, "spring_force", "彈簧夾緊力"), "N", "彈簧力", 0)
+        clean["spring_force"] = f
+    else:
+        p = _num(x, "pressure", "使用壓力")
+        area = _num(x, "area", "受壓面積", required=False)
+        if area is None:
+            po, pi = _num(x, "piston_od", "活塞外徑"), _num(x, "piston_id", "活塞內徑", allow_zero=True)
+            if pi >= po:
+                fail(422, "活塞內徑要小於外徑")
+            area = c.out("area", "受壓面積", math.pi / 4 * (po**2 - pi**2), "mm²", "π/4·(外徑² − 內徑²)", 0)
+            clean.update({"piston_od": po, "piston_id": pi})
+        clean.update({"pressure": p, "area": x.get("area") if x.get("area") not in (None, "") else None})
+        f = c.out("force", "夾緊力", p * area, "N", "壓力 × 面積", 0)
+    t = c.out("torque", "夾緊扭矩", mu * f * r * z / 1000, "N·m", "μ·F·R·z", 1)
+    c.check("夾緊安全係數", t / req, ">=", cfg["sf"], "", "夾緊扭矩 ÷ 需求扭矩")
+    if typ != "spring":
+        c.out("p_need", "達到安全係數所需壓力", req * cfg["sf"] * 1000 / (mu * r * z * area), "MPa", "需求 × 安全係數 ÷ (μ·R·z·A)", 2)
+    else:
+        c.out("f_need", "達到安全係數所需彈簧力", req * cfg["sf"] * 1000 / (mu * r * z), "N", "需求 × 安全係數 ÷ (μ·R·z)", 0)
+    if rated is not None:
+        c.check("需求 × 安全係數 ≤ 型錄額定", req * cfg["sf"], "<=", rated, "N·m")
+    if typ == "pneumatic" and clean.get("pressure", 0) > 1.0:
+        c.notes.append("氣壓一般在 0.4～0.7 MPa，請確認供氣壓力")
+    return clean
+
+
+FUNCS = {"roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
+         "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -604,6 +941,77 @@ def _part_text(p: PurchasedPart) -> str:
     return " ".join([p.name or "", p.model_no or "", *[f"{k} {v}" for k, v in (p.specs or {}).items()]])
 
 
+# 外購件規格欄名稱 → 欄位（先比對 C0 再比對 C）
+SPEC_MAP = {
+    "axis_motor": [("rated_t", r"額定扭矩|額定轉矩|rated[_\s]*(torque|t)"),
+                   ("max_t", r"最大扭矩|瞬間最大扭矩|最大轉矩|(peak|max)[_\s]*(torque|t)"),
+                   ("motor_j", r"轉子慣量|慣量|(rotor[_\s]*)?inertia|rotor[_\s]*j|jm"), ("rated_rpm", r"額定轉速|rated[_\s]*(speed|rpm)"),
+                   ("max_rpm", r"最高轉速|最大轉速|max[_\s]*(speed|rpm)")],
+    "roller_cam": [("roller_c0", r"C0r?|靜額定.*"), ("roller_c", r"Cr?|動額定.*"), ("roller_d", r"外徑|D|od|outer[_\s]*(d|dia)"),
+                   ("roller_w", r"寬度?|B|W|width")],
+    "main_bearing": [("c0", r"C0r?|靜額定.*"), ("c", r"Cr?|動額定.*"), ("dp", r"dp|pcd|節圓直徑|節圓")],
+}
+KN_FIELDS = {"roller_c", "roller_c0", "c", "c0"}
+WEIGHT_FIELD = {"axis_motor": "body_mass", "main_bearing": "table_mass"}
+# 從另一筆計算紀錄帶入：{目前工具: {來源工具: {欄位: 來源輸出}}}
+RUN_LINKS = {
+    "axis_motor": {"roller_cam": {"ratio": "ratio"}},
+    "roller_cam": {"axis_motor": {"torque_max": "t_table_peak"}},
+    "clamp": {"axis_motor": {"required": "t_cut_hold"}},
+}
+
+
+def _parse_num(v) -> float | None:
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r"-?\d+(?:\.\d+)?", str(v))
+    return float(m.group(0)) if m else None
+
+
+def _doc_weight(db: Session, doc: Document, it: Item | None) -> tuple[float, str] | None:
+    """組立用 BOM 彙總總重（P33），零件用料號重量。"""
+    from app.services import bom_rollup
+
+    v = doc.latest_version
+    if v is not None and v.bom_lines:
+        try:
+            total = bom_rollup.rollup(db, doc, v)["total_weight"]
+        except VersioningError:
+            total = None
+        if total:
+            return float(total), f"組立 {doc.doc_number} BOM 總重"
+    if it is not None and it.weight:
+        return float(it.weight), f"料號 {it.number} 重量"
+    return None
+
+
+def _run_value(run: CalcRun, key: str):
+    o = next((o for o in run.outputs or [] if o["key"] == key), None)
+    return o["value"] if o else (run.inputs or {}).get(key)
+
+
+def source_from_run(db: Session, tool: str, src: CalcRun) -> dict:
+    mapping = RUN_LINKS.get(tool, {}).get(src.tool)
+    if not mapping:
+        fail(422, f"{TOOLS[tool]['label']}不能從{TOOLS[src.tool]['label']}帶入")
+    vals, fields, links = {}, {}, {}
+    for k, out_key in mapping.items():
+        v = _run_value(src, out_key)
+        if v is not None:
+            vals[k] = v
+            fields[k] = f"計算紀錄 {src.number}"
+            links[k] = {"run_id": src.id, "key": out_key}
+    return {"values": vals, "fields": fields, "links": links}
+
+
+def link_candidates(db: Session, tool: str) -> list[dict]:
+    tools = list(RUN_LINKS.get(tool, {}))
+    if not tools:
+        return []
+    rows = db.scalars(select(CalcRun).where(CalcRun.tool.in_(tools)).order_by(CalcRun.id.desc()).limit(200)).all()
+    return [{"id": r.id, "number": r.number, "title": r.title, "tool": r.tool, "tool_label": TOOLS[r.tool]["label"], "ok": r.ok} for r in rows]
+
+
 def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedPart | None) -> dict:
     """回傳 {values: 欄位值, fields: 欄位 → 來源說明}。只帶入這個工具用得到的欄位。"""
     keys = {f["key"] for f in TOOLS[tool]["fields"]}
@@ -614,6 +1022,7 @@ def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedP
         if k in keys and v is not None:
             vals[k], src[k] = v, label
 
+    it = None
     if doc is not None:
         it = _item(db, doc)
         if it is not None:
@@ -630,8 +1039,20 @@ def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedP
                 put("material", m.code, f"料號 {it.number} 材質")
                 for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus"):
                     put(k, getattr(m, k), f"材料 {m.code}")
+        if tool in WEIGHT_FIELD:
+            w = _doc_weight(db, doc, it)
+            if w:
+                put(WEIGHT_FIELD[tool], w[0], w[1])
     if part is not None:
         text = _part_text(part)
+        labels = {f["key"]: f.get("label") or f["key"] for f in (part.part_class.spec_fields if part.part_class else [])}
+        for key, pat in SPEC_MAP.get(tool, []):
+            for k, v in (part.specs or {}).items():
+                names = (str(k), str(labels.get(k, k)))
+                if key not in vals and any(re.fullmatch(rf"\s*(?:{pat})\s*", n, re.I) for n in names):
+                    num = _parse_kn(v) if key in KN_FIELDS else _parse_num(v)
+                    if num is not None:
+                        put(key, num, f"外購件 {part.part_number} 規格 {labels.get(k, k)}")
         if tool == "bearing":
             for k, v in (part.specs or {}).items():
                 if re.fullmatch(r"\s*(Cr|C|動額定負荷.*|基本動額定負荷.*)\s*", str(k), re.I):
@@ -683,6 +1104,9 @@ def _current_source(db: Session, run: CalcRun) -> dict:
         if m is not None:
             for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus"):
                 vals.setdefault(k, getattr(m, k))
+    for k, ln in ((run.source or {}).get("links") or {}).items():
+        src = db.get(CalcRun, ln.get("run_id"))
+        vals[k] = _run_value(src, ln.get("key")) if src is not None else None
     return {k: vals.get(k) for k in keys}
 
 
@@ -755,7 +1179,19 @@ def save_run(db: Session, user: User, data: dict, run: CalcRun | None = None) ->
     if (data.get("inputs") or {}).get("material"):
         fields += [k for k in ("yield_strength", "tensile_strength", "elastic_modulus", "shear_modulus")
                    if any(f["key"] == k for f in TOOLS[tool]["fields"]) and k not in fields]
-    run.source = {"fields": {k: True for k in fields}}
+    links = {}
+    for k, ln in (data.get("source_links") or {}).items():
+        if not any(f["key"] == k for f in TOOLS[tool]["fields"]) or not isinstance(ln, dict):
+            continue
+        src = db.get(CalcRun, ln.get("run_id"))
+        if src is None or RUN_LINKS.get(tool, {}).get(src.tool, {}).get(k) != ln.get("key"):
+            fail(422, "帶入來源的計算紀錄不正確")
+        if run is not None and src.id == run.id:
+            fail(422, "不能從自己帶入")
+        links[k] = {"run_id": src.id, "key": ln["key"], "number": src.number}
+        if k not in fields:
+            fields.append(k)
+    run.source = {"fields": {k: True for k in fields}, "links": links}
     _apply(run, res)
     db.flush()
     audit.log(db, user, "mech_calc_create" if new else "mech_calc_update", "calc_run", run.id, number=run.number, tool=tool, ok=run.ok)
@@ -781,7 +1217,8 @@ def recheck(db: Session, user: User, run: CalcRun) -> dict:
 def copy_run(db: Session, user: User, run: CalcRun) -> CalcRun:
     return save_run(db, user, {"tool": run.tool, "title": f"{run.title}（複製）", "inputs": run.inputs, "note": run.note,
                                "document_id": run.document_id, "part_id": run.part_id,
-                               "source_fields": list((run.source or {}).get("fields", {}))})
+                               "source_fields": list((run.source or {}).get("fields", {})),
+                               "source_links": (run.source or {}).get("links") or {}})
 
 
 def delete_run(db: Session, user: User, run: CalcRun) -> None:
@@ -789,6 +1226,13 @@ def delete_run(db: Session, user: User, run: CalcRun) -> None:
     if user.role != Role.admin and run.created_by_id != user.id:
         fail(403, "只有建立人或管理員可以刪除計算紀錄")
     audit.log(db, user, "mech_calc_delete", "calc_run", run.id, number=run.number)
+    # 其他紀錄從這筆帶入的欄位改成手動值（不再追蹤）
+    for other in db.scalars(select(CalcRun).where(CalcRun.tool.in_(list(RUN_LINKS)), CalcRun.id != run.id)).all():
+        links = dict((other.source or {}).get("links") or {})
+        gone = [k for k, ln in links.items() if ln.get("run_id") == run.id]
+        if gone:
+            fields = {k: v for k, v in ((other.source or {}).get("fields") or {}).items() if k not in gone}
+            other.source = {**other.source, "fields": fields, "links": {k: v for k, v in links.items() if k not in gone}}
     db.delete(run)
 
 
@@ -818,7 +1262,8 @@ def run_out(db: Session, run: CalcRun, detail: bool = True) -> dict:
     }
     if detail:
         o.update({"inputs": run.inputs, "outputs": run.outputs, "checks": run.checks, "stale_fields": stale,
-                  "source_fields": list((run.source or {}).get("fields", {})), "notes": (run.source or {}).get("notes", []),
+                  "source_fields": list((run.source or {}).get("fields", {})), "source_links": (run.source or {}).get("links") or {},
+                  "notes": (run.source or {}).get("notes", []),
                   "extra": (run.source or {}).get("extra", {})})
     return o
 
