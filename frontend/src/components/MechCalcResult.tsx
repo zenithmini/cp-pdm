@@ -4,6 +4,7 @@ import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import { Alert, Space, Table, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
 import CamCurveChart from "@/components/CamCurveChart";
+import CurveCharts from "@/components/CurveCharts";
 import FitZoneChart from "@/components/FitZoneChart";
 import Iso230Chart from "@/components/Iso230Chart";
 import MotionChart from "@/components/MotionChart";
@@ -136,6 +137,7 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
       {result.extra?.cam && <CamCurveChart cam={result.extra.cam} />}
       {result.extra?.bars?.map((b) => <StiffnessBars key={b.title} bars={b} />)}
       {result.extra?.iso230 && <Iso230Chart iso={result.extra.iso230} />}
+      {result.extra?.curves && result.extra.curves.length > 0 && <CurveCharts curves={result.extra.curves} />}
       <OutputTable outputs={result.outputs} />
     </Space>
   );
