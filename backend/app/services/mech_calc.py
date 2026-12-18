@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit, cam_tools, fits, spindle_tools, stiffness_tools, thermal_tools
+from app.services import audit, cam_tools, fits, fluid_tools, spindle_tools, stiffness_tools, thermal_tools
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
@@ -43,6 +43,7 @@ DEFAULTS = {
     **stiffness_tools.STIFF_DEFAULTS,
     **spindle_tools.SPINDLE_DEFAULTS,
     **thermal_tools.THERMAL_DEFAULTS,
+    **fluid_tools.FLUID_DEFAULTS,
 }
 SETTING_LABELS = {
     "fit": {},
@@ -66,6 +67,7 @@ SETTING_LABELS = {
     **stiffness_tools.STIFF_LABELS,
     **spindle_tools.SPINDLE_LABELS,
     **thermal_tools.THERMAL_LABELS,
+    **fluid_tools.FLUID_LABELS,
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
              "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
@@ -73,7 +75,9 @@ CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "
              "cam_index": "strength", "cam_lead": "strength", "cam_barrel": "strength",
              "torsion_stiffness": "strength", "tilt_stiffness": "strength", "index_budget": "strength", "iso230": "strength",
              "cutting_power": "motor", "spindle_bearing": "bearing", "spindle_stiffness": "strength", "swivel_balance": "motor",
-             "bearing_heat": "bearing", "thermal_growth": "strength", "lubrication": "bearing", "cooling": "strength"}
+             "bearing_heat": "bearing", "thermal_growth": "strength", "lubrication": "bearing", "cooling": "strength",
+             "clamp_cylinder": "strength", "hyd_cylinder": "strength", "pipe_loss": "strength", "accumulator": "strength",
+             "air_consumption": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -356,7 +360,7 @@ FIT_TOOLS = {
 }
 
 TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **stiffness_tools.STIFF_TOOLS, **spindle_tools.SPINDLE_TOOLS,
-         **thermal_tools.THERMAL_TOOLS, **FIT_TOOLS, **TOOLS}
+         **thermal_tools.THERMAL_TOOLS, **fluid_tools.FLUID_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -1262,7 +1266,8 @@ FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
          "roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
          "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal,
          **cam_tools.CAM_FUNCS, **stiffness_tools.STIFF_FUNCS,
-         **spindle_tools.SPINDLE_FUNCS, **thermal_tools.THERMAL_FUNCS}
+         **spindle_tools.SPINDLE_FUNCS, **thermal_tools.THERMAL_FUNCS,
+         **fluid_tools.FLUID_FUNCS}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -1329,7 +1334,7 @@ RUN_LINKS = {
                    "cam_lead": {"z": "z", "starts": "starts", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle"},
                    "cam_index": {"z": "stops", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle",
                                  "torque_max": "t_out"}},
-    "clamp": {"axis_motor": {"required": "t_cut_hold"}},
+    "clamp": {"axis_motor": {"required": "t_cut_hold"}, "clamp_cylinder": {"spring_force": "force"}},
     "torsion_stiffness": {
         "roller_cam": {"z": "z", "turret_r": "turret_r", "engaged": "engaged", "pressure_angle": "pressure_angle", "preload": "preload",
                        "roller_d": "roller_d", "roller_w": "roller_w", "ratio": "ratio"},
@@ -1348,7 +1353,11 @@ RUN_LINKS = {
     "thermal_growth": {"bearing_heat": {"dt_shaft": "dt"}, "spindle_bearing": {"span": "span", "nose": "nose"},
                        "roller_cam": {"turret_r": "turret_r", "cam_d": "cam_d", "preload": "preload"},
                        "torsion_stiffness": {"k_contact": "k_contact"}},
-    "cooling": {"bearing_heat": {"heat_bearing": "h_total"}, "cutting_power": {"motor_kw": "p_need"}},
+    "cooling": {"bearing_heat": {"heat_bearing": "h_total"}, "cutting_power": {"motor_kw": "p_need"},
+                "hyd_cylinder": {"heat_hyd": "heat_loss"}},
+    "clamp_cylinder": {"axis_motor": {"required": "t_cut_hold"}},
+    "pipe_loss": {"hyd_cylinder": {"flow": "pump_flow"}, "lubrication": {"visc": "nu"}},
+    "accumulator": {"clamp_cylinder": {"dv": "vol_clamp"}},
 }
 
 
