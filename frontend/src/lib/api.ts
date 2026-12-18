@@ -5549,7 +5549,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "torsion_stiffness" | "tilt_stiffness" | "index_budget" | "iso230" | "cutting_power" | "spindle_bearing" | "spindle_stiffness" | "swivel_balance" | "bearing_heat" | "thermal_growth" | "lubrication" | "cooling" | "clamp_cylinder" | "hyd_cylinder" | "pipe_loss" | "accumulator" | "air_consumption" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "torsion_stiffness" | "tilt_stiffness" | "index_budget" | "iso230" | "cutting_power" | "spindle_bearing" | "spindle_stiffness" | "swivel_balance" | "bearing_heat" | "thermal_growth" | "lubrication" | "cooling" | "clamp_cylinder" | "hyd_cylinder" | "pipe_loss" | "accumulator" | "air_consumption" | "tailstock" | "worm_gear" | "backlash_gear" | "drive_compare" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
