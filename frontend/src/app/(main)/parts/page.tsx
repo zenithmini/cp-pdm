@@ -9,7 +9,7 @@ import LifecycleTag from "@/components/LifecycleTag";
 import PartFormModal from "@/components/PartFormModal";
 import PreferenceTag from "@/components/PreferenceTag";
 import SpecFilter, { type SpecCondition } from "@/components/SpecFilter";
-import { api, LIFECYCLE, PART_STATUS, PREFERENCE, type Lifecycle, type Part, type PartClass, type PartStatus, type Preference, type Vendor } from "@/lib/api";
+import { api, LIFECYCLE, PART_STATUS, PREFERENCE, STD_STATUS, type Lifecycle, type Part, type PartClass, type PartStatus, type Preference, type Vendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const PAGE_SIZE = 20;
@@ -197,6 +197,11 @@ export default function PartsPage() {
             render: (v: string, p) => (
               <span>
                 {v} <PreferenceTag mark={p} testid={`part-pref-${p.part_number}`} />
+                {p.std_status === "nonstandard" && (
+                  <Tag color={STD_STATUS.nonstandard.color} title={p.std_reason} data-testid={`part-std-${p.part_number}`}>
+                    非標準
+                  </Tag>
+                )}
               </span>
             ),
           },

@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Popconfirm,
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import CalcRunParts from "@/components/CalcRunParts";
 import DocPicker from "@/components/DocPicker";
 import MechCalcResult, { fmtNum, OkTag } from "@/components/MechCalcResult";
 import { api, authUrl, type MechRun, type MechTools } from "@/lib/api";
@@ -262,6 +263,7 @@ export default function RunPage() {
       <Card size="small" title="結果">
         <MechCalcResult result={{ tool: run.tool, inputs: run.inputs, outputs: run.outputs, checks: run.checks, ok: run.ok, notes: run.notes, extra: run.extra }} />
       </Card>
+      <CalcRunParts runId={run.id} editable={editable} onChanged={load} />
       {toCalc && (
         <ToCalcModal
           run={run}

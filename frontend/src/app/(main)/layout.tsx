@@ -143,6 +143,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "materials",
     "vendors",
     "part-classes",
+    "std-parts",
     "projects",
     "users",
     "reviews",
@@ -432,6 +433,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "vendors",
           icon: <ShopOutlined />,
           label: <Link href="/vendors">供應商</Link>,
+        },
+        {
+          key: "std-parts",
+          icon: <SafetyCertificateOutlined />,
+          label: <Link href="/std-parts">標準件規格化</Link>,
         },
         ...(user.role === "admin"
           ? [

@@ -668,12 +668,21 @@ export interface SpecField {
   type: SpecFieldType;
   unit: string;
   options: string[];
+  required?: boolean;
 }
 export interface PartClass {
   id: number;
   name: string;
   description: string;
   spec_fields: SpecField[];
+  // P58 標準件規格化
+  code?: string;
+  name_template?: string;
+  model_template?: string;
+  keywords?: string;
+  series?: { values?: Record<string, (number | string)[]>; rows?: Record<string, number | string>[] } | null;
+  parse_patterns?: string[] | null;
+  is_builtin?: boolean;
 }
 
 export type PartStatus = "active" | "discontinued";
@@ -711,6 +720,8 @@ export interface Part extends PartBrief {
   last_buy_date?: string | null;
   obsolete_date?: string | null;
   spare_category?: SpareCategory | "";
+  std_status?: StdStatus;
+  std_reason?: string;
 }
 
 export const PART_STATUS: Record<PartStatus, { label: string; color: string }> = {
@@ -5855,3 +5866,108 @@ export const GATE_STATUS_COLOR: Record<GateStatus, string> = {
   failed: "error",
   waived: "processing",
 };
+
+// ---------------------------------------------------------------- P58 標準件規格化
+
+export type StdStatus = "standard" | "nonstandard" | "unchecked";
+export const STD_STATUS: Record<StdStatus, { label: string; color: string }> = {
+  standard: { label: "標準", color: "green" },
+  nonstandard: { label: "非標準", color: "orange" },
+  unchecked: { label: "未檢查", color: "default" },
+};
+export interface StdIssue {
+  key: string;
+  label: string;
+  msg: string;
+}
+export interface StdCheck {
+  checked: boolean;
+  standard: boolean | null;
+  issues: StdIssue[];
+  warnings: StdIssue[];
+  name: string;
+  model: string;
+  missing: string[];
+  config?: StdConfig;
+}
+export interface StdConfig {
+  on_nonstandard: "warn" | "block";
+  require_reason: boolean;
+}
+export interface StdBuiltin {
+  code: string;
+  name: string;
+  description: string;
+  field_count: number;
+  exists: boolean;
+  class_id: number | null;
+}
+export interface StdCleanupRow {
+  part_id: number;
+  part_number: string;
+  name: string;
+  model_no: string;
+  class_now: { id: number; name: string } | null;
+  class_suggest: { id: number; name: string } | null;
+  specs_now: Record<string, string | number>;
+  specs_suggest: Record<string, string | number>;
+  changes: { key: string; label: string; old: unknown; new: string | number }[];
+  conflicts: { key: string; label: string; spec: string | number; text: string | number }[];
+  name_suggest: string;
+  model_suggest: string;
+  std_now: StdStatus;
+  std_after: StdStatus;
+  issues: string[];
+  problems: string[];
+}
+export interface StdStatsRow {
+  class_id: number | null;
+  class_name: string;
+  has_std: boolean;
+  standard: number;
+  nonstandard: number;
+  unchecked: number;
+  total: number;
+  rate: number | null;
+}
+export interface StdStats {
+  total: { standard: number; nonstandard: number; unchecked: number; all: number; rate: number | null };
+  classes: StdStatsRow[];
+  nonstandard: { part_id: number; part_number: string; name: string; class_name: string; reason: string }[];
+}
+export interface CalcPartCriterion {
+  key: string;
+  label: string;
+  op: ">=" | "=" | "~";
+  value: number | string;
+  unit: string;
+}
+export interface CalcPartCandidate {
+  id: number;
+  part_number: string;
+  name: string;
+  model_no: string;
+  manufacturer: string;
+  class_name: string;
+  preference: Preference;
+  std_status: StdStatus;
+  lifecycle: string;
+  warnings: string[];
+  margin: number | null;
+  selected: boolean;
+}
+export interface CalcPartPrefill {
+  part_class_id: number | null;
+  class_name: string;
+  class_code: string;
+  specs: Record<string, string | number>;
+  name: string;
+  model_no: string;
+  notes: string;
+}
+export interface CalcParts {
+  supported: boolean;
+  criteria: CalcPartCriterion[];
+  items: CalcPartCandidate[];
+  prefill: CalcPartPrefill | null;
+}
