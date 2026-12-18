@@ -5549,7 +5549,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
@@ -5609,8 +5609,33 @@ export interface MechResult {
     max_work_mass?: number;
     zones?: FitZone[];
     press_preset?: Record<string, MechValue>;
+    cam?: MechCam;
   };
 }
+export interface MechCamCompare {
+  key: string;
+  label: string;
+  vm: number;
+  am: number;
+  jm: number | null;
+  avm: number;
+}
+export interface MechCam {
+  curve: string;
+  curves: string[];
+  cv_ratio: number;
+  compare: MechCamCompare[];
+  dimless: Record<string, number[]>;
+  x: number[];
+  x_label: string;
+  x_unit: string;
+  series: { key: string; label: string; unit: string; values: (number | null)[] }[];
+  pressure: (number | null)[] | null;
+  rho: (number | null)[] | null;
+  pressure_max: number | null;
+  rho_min: number | null;
+}
+export const CAM_TOOLS: MechTool[] = ["cam_index", "cam_lead", "cam_barrel"];
 export interface MechProfile {
   time: number[];
   speed: number[];

@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import MechCalcForm, { defaults, type MechValues } from "@/components/MechCalcForms";
+import { CamExportButtons } from "@/components/CamCurveChart";
 import MechCalcResult, { OkTag } from "@/components/MechCalcResult";
 import { BearingFitTable, CommonFitsAdmin } from "@/components/FitSettings";
 import PartSearchSelect from "@/components/PartSearchSelect";
@@ -231,6 +232,11 @@ function Calculator({ meta }: { meta: MechTools }) {
           />
         </Card>
         <Card size="small" title="計算結果" style={{ marginTop: 12 }}>
+          {result?.extra?.cam && (
+            <div style={{ marginBottom: 12 }}>
+              <CamExportButtons tool={tool.key} inputs={values} />
+            </div>
+          )}
           <MechCalcResult result={result} error={error} />
           {result?.extra?.press_preset && (
             <Button

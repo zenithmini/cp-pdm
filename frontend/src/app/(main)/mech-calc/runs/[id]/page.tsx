@@ -7,8 +7,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import CalcRunParts from "@/components/CalcRunParts";
 import DocPicker from "@/components/DocPicker";
+import { CamExportButtons } from "@/components/CamCurveChart";
 import MechCalcResult, { fmtNum, OkTag } from "@/components/MechCalcResult";
-import { api, authUrl, type MechRun, type MechTools } from "@/lib/api";
+import { api, authUrl, CAM_TOOLS, type MechRun, type MechTools } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 type Diff = Record<string, { before: number | null; after: number }>;
@@ -260,7 +261,7 @@ export default function RunPage() {
             ))}
         </Descriptions>
       </Card>
-      <Card size="small" title="結果">
+      <Card size="small" title="結果" extra={CAM_TOOLS.includes(run.tool) ? <CamExportButtons tool={run.tool} runId={run.id} /> : null}>
         <MechCalcResult result={{ tool: run.tool, inputs: run.inputs, outputs: run.outputs, checks: run.checks, ok: run.ok, notes: run.notes, extra: run.extra }} />
       </Card>
       <CalcRunParts runId={run.id} editable={editable} onChanged={load} />
