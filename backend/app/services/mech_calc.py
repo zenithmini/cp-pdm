@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit, cam_tools, fits, spindle_tools, stiffness_tools
+from app.services import audit, cam_tools, fits, spindle_tools, stiffness_tools, thermal_tools
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
@@ -42,6 +42,7 @@ DEFAULTS = {
     **cam_tools.CAM_DEFAULTS,
     **stiffness_tools.STIFF_DEFAULTS,
     **spindle_tools.SPINDLE_DEFAULTS,
+    **thermal_tools.THERMAL_DEFAULTS,
 }
 SETTING_LABELS = {
     "fit": {},
@@ -64,13 +65,15 @@ SETTING_LABELS = {
     **cam_tools.CAM_LABELS,
     **stiffness_tools.STIFF_LABELS,
     **spindle_tools.SPINDLE_LABELS,
+    **thermal_tools.THERMAL_LABELS,
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
              "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
              "fit": "fit", "press_fit": "fit", "bearing_fit": "fit",
              "cam_index": "strength", "cam_lead": "strength", "cam_barrel": "strength",
              "torsion_stiffness": "strength", "tilt_stiffness": "strength", "index_budget": "strength", "iso230": "strength",
-             "cutting_power": "motor", "spindle_bearing": "bearing", "spindle_stiffness": "strength", "swivel_balance": "motor"}
+             "cutting_power": "motor", "spindle_bearing": "bearing", "spindle_stiffness": "strength", "swivel_balance": "motor",
+             "bearing_heat": "bearing", "thermal_growth": "strength", "lubrication": "bearing", "cooling": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -352,7 +355,8 @@ FIT_TOOLS = {
     },
 }
 
-TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **stiffness_tools.STIFF_TOOLS, **spindle_tools.SPINDLE_TOOLS, **FIT_TOOLS, **TOOLS}
+TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **stiffness_tools.STIFF_TOOLS, **spindle_tools.SPINDLE_TOOLS,
+         **thermal_tools.THERMAL_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -1258,7 +1262,7 @@ FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
          "roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
          "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal,
          **cam_tools.CAM_FUNCS, **stiffness_tools.STIFF_FUNCS,
-         **spindle_tools.SPINDLE_FUNCS}
+         **spindle_tools.SPINDLE_FUNCS, **thermal_tools.THERMAL_FUNCS}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -1337,6 +1341,14 @@ RUN_LINKS = {
     "spindle_bearing": {"cutting_power": {"fr_cut": "f_radial", "fa_cut": "f_axial", "rpm_avg": "rpm"}},
     "spindle_stiffness": {"cutting_power": {"force": "f_radial"}, "spindle_bearing": {"span": "span", "nose": "nose"}},
     "swivel_balance": {"axis_motor": {"mass": "body_mass", "cg_r": "body_e"}},
+    "bearing_heat": {"spindle_bearing": {"b1_fr": "front_fr", "b1_fa": "front_fa", "rpm": "rpm_avg", "b1_d": "front_d", "b1_od": "front_od",
+                                         "b1_c0": "front_c0"}},
+    "lubrication": {"bearing_heat": {"rpm": "rpm", "dm": "dm", "temp": "t_bearing"},
+                    "spindle_bearing": {"l10h": "front_life", "p_load": "front_p"}},
+    "thermal_growth": {"bearing_heat": {"dt_shaft": "dt"}, "spindle_bearing": {"span": "span", "nose": "nose"},
+                       "roller_cam": {"turret_r": "turret_r", "cam_d": "cam_d", "preload": "preload"},
+                       "torsion_stiffness": {"k_contact": "k_contact"}},
+    "cooling": {"bearing_heat": {"heat_bearing": "h_total"}, "cutting_power": {"motor_kw": "p_need"}},
 }
 
 

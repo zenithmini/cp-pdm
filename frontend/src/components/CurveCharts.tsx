@@ -26,7 +26,7 @@ export default function CurveCharts({ curves }: { curves: MechCurve[] }) {
     >
       {curves.map((c, ci) => {
         const lines = c.lines.slice(0, 4).map((l, i) => ({ name: l.name, color: SERIES_COLORS[i], values: l.values }));
-        const short = c.x_unit.length <= 1;
+        const short = c.x_unit === "°";
         const x = c.x.map((v) => v ?? 0);
         return (
           <div key={c.title} data-testid={`mech-curve-${ci}`}>
