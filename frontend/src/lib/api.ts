@@ -5549,7 +5549,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "torsion_stiffness" | "tilt_stiffness" | "index_budget" | "iso230" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
@@ -5557,7 +5557,7 @@ export interface MechField {
   unit: string;
   default: MechValue;
   required: boolean;
-  type: "number" | "select" | "material";
+  type: "number" | "select" | "material" | "textarea";
   options: { value: string; label: string }[];
   help: string;
   show: Record<string, string[]>;
@@ -5610,7 +5610,26 @@ export interface MechResult {
     zones?: FitZone[];
     press_preset?: Record<string, MechValue>;
     cam?: MechCam;
+    bars?: MechBars[];
+    iso230?: MechIso230;
   };
+}
+export interface MechBars {
+  title: string;
+  unit: string;
+  items: { label: string; value: number; share: number | null; tag?: string }[];
+}
+export interface MechIso230 {
+  targets: number[];
+  up: number[][];
+  down: number[][];
+  mean_up: number[];
+  mean_down: number[];
+  s_up: number[];
+  s_down: number[];
+  b: number[];
+  r_i: number[];
+  spec_a: number;
 }
 export interface MechCamCompare {
   key: string;

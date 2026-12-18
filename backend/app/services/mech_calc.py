@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit, cam_tools, fits
+from app.services import audit, cam_tools, fits, stiffness_tools
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
@@ -40,6 +40,7 @@ DEFAULTS = {
               "fill_max": 85.0, "stretch_max": 8.0, "bu_dynamic": 10.0, "bu_static": 12.0},
     "oil_seal": {"v_NBR": 12.0, "v_ACM": 18.0, "v_VMQ": 25.0, "v_FKM": 30.0, "ra_min": 0.2, "ra_max": 0.63, "plain_pressure": 0.03},
     **cam_tools.CAM_DEFAULTS,
+    **stiffness_tools.STIFF_DEFAULTS,
 }
 SETTING_LABELS = {
     "fit": {},
@@ -60,11 +61,13 @@ SETTING_LABELS = {
     "oil_seal": {"v_NBR": "NBR 容許周速 m/s", "v_ACM": "ACM 容許周速 m/s", "v_VMQ": "VMQ 容許周速 m/s", "v_FKM": "FKM 容許周速 m/s",
                  "ra_min": "軸粗糙度下限 Ra μm", "ra_max": "軸粗糙度上限 Ra μm", "plain_pressure": "一般型容許壓力 MPa"},
     **cam_tools.CAM_LABELS,
+    **stiffness_tools.STIFF_LABELS,
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
              "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
              "fit": "fit", "press_fit": "fit", "bearing_fit": "fit",
-             "cam_index": "strength", "cam_lead": "strength", "cam_barrel": "strength"}
+             "cam_index": "strength", "cam_lead": "strength", "cam_barrel": "strength",
+             "torsion_stiffness": "strength", "tilt_stiffness": "strength", "index_budget": "strength", "iso230": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -346,7 +349,7 @@ FIT_TOOLS = {
     },
 }
 
-TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **FIT_TOOLS, **TOOLS}
+TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **stiffness_tools.STIFF_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -848,7 +851,7 @@ def _axis_motor(x: dict, cfg: dict, c: _Ctx) -> dict:
     else:
         jw0, f0 = _num(x, "work_j", "工件慣量"), "直接填寫"
     jw = c.out("j_work", "工件與治具慣量", jw0 + wm * (we / 1000) ** 2, "kg·m²", f0 + (" + m·e²" if we else ""), 5)
-    jl = jb + jw
+    jl = c.out("j_table", "轉盤側總慣量", jb + jw, "kg·m²", "轉盤 + 工件與治具", 5)
     i = c.out("i_total", "總減速比", i1 * i2, "", "凸輪 × 前段", 3)
     jlm = jl / i**2
     c.out("j_motor_side", "換算到馬達軸的負載慣量", jlm * 1e4, "kg·cm²", "J_L ÷ i²", 4)
@@ -1251,7 +1254,7 @@ def _bearing_fit(x: dict, cfg: dict, c: _Ctx) -> dict:
 FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
          "roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
          "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal,
-         **cam_tools.CAM_FUNCS}
+         **cam_tools.CAM_FUNCS, **stiffness_tools.STIFF_FUNCS}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -1319,6 +1322,14 @@ RUN_LINKS = {
                    "cam_index": {"z": "stops", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle",
                                  "torque_max": "t_out"}},
     "clamp": {"axis_motor": {"required": "t_cut_hold"}},
+    "torsion_stiffness": {
+        "roller_cam": {"z": "z", "turret_r": "turret_r", "engaged": "engaged", "pressure_angle": "pressure_angle", "preload": "preload",
+                       "roller_d": "roller_d", "roller_w": "roller_w", "ratio": "ratio"},
+        "cam_lead": {"z": "z", "turret_r": "turret_r", "pressure_angle": "pressure_angle", "ratio": "ratio"},
+        "axis_motor": {"cut_t": "t_cut_hold", "load_j": "j_table"},
+    },
+    "tilt_stiffness": {"main_bearing": {"moment": "moment", "fa": "fa", "fr": "fr"}},
+    "index_budget": {"torsion_stiffness": {"torsion": "defl_arcsec", "turret_r": "turret_r"}},
 }
 
 
