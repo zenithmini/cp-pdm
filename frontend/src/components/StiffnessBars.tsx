@@ -4,7 +4,11 @@ import { Tag, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
 import type { MechBars } from "@/lib/api";
 
-const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3)).replace(/\.?0+$/, "") || "0";
+const fmt = (v: number) => {
+  const t = Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3);
+  // 只去掉小數點後多餘的 0（100 不能變成 1）
+  return t.includes(".") ? t.replace(/\.?0+$/, "") : t;
+};
 
 /** 組成或占比橫條圖：長條長度為數值，右側直接標數值與占比（哪一項最大一眼看出）。 */
 export default function StiffnessBars({ bars }: { bars: MechBars }) {
