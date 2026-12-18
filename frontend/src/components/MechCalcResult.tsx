@@ -3,6 +3,7 @@
 import { CheckCircleFilled, CloseCircleFilled } from "@ant-design/icons";
 import { Alert, Space, Table, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
+import CamCurveChart from "@/components/CamCurveChart";
 import FitZoneChart from "@/components/FitZoneChart";
 import MotionChart from "@/components/MotionChart";
 import type { MechCheck, MechOutput, MechResult } from "@/lib/api";
@@ -130,6 +131,7 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
       {result.extra?.zones && <FitZoneChart zones={result.extra.zones} />}
       {result.checks.length > 0 && <CheckTable checks={result.checks} />}
       {result.extra?.profile && <MotionChart profile={result.extra.profile} />}
+      {result.extra?.cam && <CamCurveChart cam={result.extra.cam} />}
       <OutputTable outputs={result.outputs} />
     </Space>
   );

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit, fits
+from app.services import audit, cam_tools, fits
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
@@ -39,6 +39,7 @@ DEFAULTS = {
     "oring": {"dyn_min": 8.0, "dyn_max": 25.0, "static_min": 8.0, "static_max": 30.0, "face_min": 15.0, "face_max": 30.0,
               "fill_max": 85.0, "stretch_max": 8.0, "bu_dynamic": 10.0, "bu_static": 12.0},
     "oil_seal": {"v_NBR": 12.0, "v_ACM": 18.0, "v_VMQ": 25.0, "v_FKM": 30.0, "ra_min": 0.2, "ra_max": 0.63, "plain_pressure": 0.03},
+    **cam_tools.CAM_DEFAULTS,
 }
 SETTING_LABELS = {
     "fit": {},
@@ -58,10 +59,12 @@ SETTING_LABELS = {
               "fill_max": "充填率上限 %", "stretch_max": "伸長率上限 %", "bu_dynamic": "運動用需背環壓力 MPa", "bu_static": "固定用需背環壓力 MPa"},
     "oil_seal": {"v_NBR": "NBR 容許周速 m/s", "v_ACM": "ACM 容許周速 m/s", "v_VMQ": "VMQ 容許周速 m/s", "v_FKM": "FKM 容許周速 m/s",
                  "ra_min": "軸粗糙度下限 Ra μm", "ra_max": "軸粗糙度上限 Ra μm", "plain_pressure": "一般型容許壓力 MPa"},
+    **cam_tools.CAM_LABELS,
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
              "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
-             "fit": "fit", "press_fit": "fit", "bearing_fit": "fit"}
+             "fit": "fit", "press_fit": "fit", "bearing_fit": "fit",
+             "cam_index": "strength", "cam_lead": "strength", "cam_barrel": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -343,7 +346,7 @@ FIT_TOOLS = {
     },
 }
 
-TOOLS = {**ROTARY_TOOLS, **FIT_TOOLS, **TOOLS}
+TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -1247,7 +1250,8 @@ def _bearing_fit(x: dict, cfg: dict, c: _Ctx) -> dict:
 
 FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
          "roller_cam": _roller_cam, "axis_motor": _axis_motor, "main_bearing": _main_bearing, "clamp": _clamp, "bolt": _bolt,
-         "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal}
+         "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal,
+         **cam_tools.CAM_FUNCS}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -1261,6 +1265,18 @@ def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> di
     clean = FUNCS[tool](dict(inputs or {}), tcfg, c)
     return {"tool": tool, "inputs": clean, "outputs": c.outputs, "checks": c.checks, "ok": all(x["ok"] for x in c.checks),
             "notes": c.notes, "extra": c.extra}
+
+
+def cam_export(db: Session, tool: str, inputs: dict, fmt: str) -> tuple[bytes, str]:
+    """凸輪輪廓：CSV（滾子中心或溝槽中心座標）或 DXF（展開平面）。"""
+    if tool not in cam_tools.CAM_FUNCS:
+        fail(422, "這個工具沒有凸輪輪廓")
+    if fmt not in ("csv", "dxf"):
+        fail(422, "格式要是 csv 或 dxf")
+    c = _Ctx()
+    cam_tools.CAM_FUNCS[tool](dict(inputs or {}), dict(get_config(db)[tool]), c)
+    data = cam_tools.to_csv(c.cam) if fmt == "csv" else cam_tools.to_dxf(c.cam)
+    return data, ("text/csv; charset=utf-8" if fmt == "csv" else "application/dxf")
 
 
 # ---------------------------------------------------------------- 帶入（料號參數、材料、外購件規格）
@@ -1297,8 +1313,11 @@ KN_FIELDS = {"roller_c", "roller_c0", "c", "c0"}
 WEIGHT_FIELD = {"axis_motor": "body_mass", "main_bearing": "table_mass"}
 # 從另一筆計算紀錄帶入：{目前工具: {來源工具: {欄位: 來源輸出}}}
 RUN_LINKS = {
-    "axis_motor": {"roller_cam": {"ratio": "ratio"}},
-    "roller_cam": {"axis_motor": {"torque_max": "t_table_peak"}},
+    "axis_motor": {"roller_cam": {"ratio": "ratio"}, "cam_lead": {"ratio": "ratio"}, "cam_barrel": {"friction_t": "t_cam"}},
+    "roller_cam": {"axis_motor": {"torque_max": "t_table_peak"},
+                   "cam_lead": {"z": "z", "starts": "starts", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle"},
+                   "cam_index": {"z": "stops", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle",
+                                 "torque_max": "t_out"}},
     "clamp": {"axis_motor": {"required": "t_cut_hold"}},
 }
 

@@ -164,6 +164,19 @@ def export_run(db: DB, _: CurrentUser, rid: int):
     return Response(mech_calc.export_run(run), media_type=XLSX, headers={"Content-Disposition": disposition(f"{run.number}.xlsx")})
 
 
+@router.get("/mech-calc/runs/{rid}/cam.{fmt}")
+def export_cam(db: DB, _: CurrentUser, rid: int, fmt: str):
+    run = mech_calc.load(db, rid)
+    data, mt = mech_calc.cam_export(db, run.tool, run.inputs or {}, fmt)
+    return Response(data, media_type=mt, headers={"Content-Disposition": disposition(f"{run.number}-cam.{fmt}")})
+
+
+@router.post("/mech-calc/{tool}/cam-export")
+def preview_cam(db: DB, _: CurrentUser, tool: str, body: ComputeIn, fmt: str = "csv"):
+    data, mt = mech_calc.cam_export(db, tool, body.inputs, fmt)
+    return Response(data, media_type=mt, headers={"Content-Disposition": disposition(f"{tool}.{fmt}")})
+
+
 @router.get("/documents/{doc_id}/mech-calc")
 def for_document(db: DB, _: CurrentUser, doc_id: int):
     doc = _get(db, Document, doc_id, "找不到文件")
