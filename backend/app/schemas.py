@@ -331,12 +331,20 @@ class SpecField(BaseModel):
     type: str = "text"  # number / text / select
     unit: str = ""
     options: list[str] = []
+    required: bool = False  # P58：標準件必要欄位
 
 
 class PartClassIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     description: str = ""
     spec_fields: list[SpecField] = []
+    # P58 標準件規格化（series、parse_patterns 為 None 時保留原設定）
+    code: str = ""
+    name_template: str = ""
+    model_template: str = ""
+    keywords: str = ""
+    series: dict | None = None
+    parse_patterns: list[str] | None = None
 
 
 class PartClassOut(ORM):
@@ -344,6 +352,13 @@ class PartClassOut(ORM):
     name: str
     description: str
     spec_fields: list[SpecField]
+    code: str = ""
+    name_template: str = ""
+    model_template: str = ""
+    keywords: str = ""
+    series: dict | None = None
+    parse_patterns: list[str] | None = None
+    is_builtin: bool = False
 
 
 class PartBrief(ORM):
@@ -368,6 +383,7 @@ class PartIn(BaseModel):
     status: PartStatus = PartStatus.active
     notes: str = ""
     spare_category: Literal["", "wear", "critical", "consumable"] = ""
+    std_reason: str = ""  # P58 非標準原因
 
 
 class PartUpdate(BaseModel):
@@ -386,6 +402,7 @@ class PartUpdate(BaseModel):
     status: PartStatus | None = None
     notes: str | None = None
     spare_category: Literal["", "wear", "critical", "consumable"] | None = None
+    std_reason: str | None = None
 
 
 class PartDocOut(BaseModel):
@@ -425,6 +442,9 @@ class PartOut(BaseModel):
     last_buy_date: date | None = None
     obsolete_date: date | None = None
     spare_category: str = ""
+    # P58 標準件規格化
+    std_status: str = "unchecked"
+    std_reason: str = ""
 
     @classmethod
     def build(cls, p, with_documents: bool = False, uses: int | None = None) -> "PartOut":
@@ -456,6 +476,8 @@ class PartOut(BaseModel):
             last_buy_date=p.last_buy_date,
             obsolete_date=p.obsolete_date,
             spare_category=p.spare_category or "",
+            std_status=p.std_status or "unchecked",
+            std_reason=p.std_reason or "",
             documents=[PartDocOut(role=l.role, document=DocumentOut.build(l.document)) for l in p.doc_links]
             if with_documents
             else [],

@@ -37,6 +37,7 @@ def validate_spec_fields(fields: list[dict]) -> list[dict]:
                 "type": ftype,
                 "unit": str(f.get("unit") or "").strip(),
                 "options": options if ftype == "select" else [],
+                "required": bool(f.get("required")),
             }
         )
     return out

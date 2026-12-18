@@ -321,6 +321,14 @@ class PartClass(Base):
     name: Mapped[str] = mapped_column(String(100), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
     spec_fields: Mapped[list] = mapped_column(JSON, default=list)
+    # P58 標準件規格化：分類代號、命名樣板（{key}、{key:bore}、{key|A=x,B=y}）、標準系列、文字解析樣式
+    code: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    name_template: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    model_template: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    series: Mapped[dict | None] = mapped_column(JSON, default=dict)  # {"values": {key: [..]}, "rows": [{key: v}], "keys": [..]}
+    parse_patterns: Mapped[list | None] = mapped_column(JSON, default=list)
+    keywords: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    is_builtin: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class PurchasedPart(Base):
@@ -354,6 +362,9 @@ class PurchasedPart(Base):
     lifecycle_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     lifecycle_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     spare_category: Mapped[str] = mapped_column(String(16), default="", server_default="")  # P47 預設備品類別（空白＝不是備品）
+    # P58 標準件規格化：standard 標準、nonstandard 非標準（std_reason 原因）、unchecked 未檢查
+    std_status: Mapped[str] = mapped_column(String(16), default="unchecked", server_default="unchecked", index=True)
+    std_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

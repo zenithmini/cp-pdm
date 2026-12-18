@@ -8,7 +8,7 @@ from app.api.documents import _after_commit, _receive
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import DocType, Document, PartClass, PartDocRole, PartDocument, PartStatus, PurchasedPart, Vendor
 from app.schemas import LinkDocumentIn, PartClassIn, PartClassOut, PartIn, PartOut, PartPage, PartUpdate
-from app.services import audit, items, part_eol, parts, reuse, versioning
+from app.services import audit, items, part_eol, parts, reuse, std_parts, versioning
 
 router = APIRouter(prefix="/api", tags=["parts"])
 
@@ -33,11 +33,9 @@ def list_classes(db: DB, _: CurrentUser):
 def create_class(db: DB, user: Admin, body: PartClassIn):
     if db.scalar(select(PartClass).where(PartClass.name == body.name)):
         raise HTTPException(409, "分類名稱已存在")
-    pc = PartClass(
-        name=body.name,
-        description=body.description,
-        spec_fields=parts.validate_spec_fields([f.model_dump() for f in body.spec_fields]),
-    )
+    fields = parts.validate_spec_fields([f.model_dump() for f in body.spec_fields])
+    pc = PartClass(name=body.name, description=body.description, spec_fields=fields,
+                   **{"series": {}, "parse_patterns": [], **std_parts.clean_std(fields, body.model_dump())})
     db.add(pc)
     db.flush()
     audit.log(db, user, "create", "part_class", pc.id, name=pc.name)
@@ -61,6 +59,13 @@ def update_class(db: DB, user: Admin, class_id: int, body: PartClassIn):
         if in_use:
             raise HTTPException(409, f"欄位 {', '.join(in_use)} 已有外購件使用，不能刪除")
     pc.name, pc.description, pc.spec_fields = body.name, body.description, fields
+    old_std = {"series": pc.series or {}, "parse_patterns": pc.parse_patterns or []}
+    body_std = body.model_dump()
+    for k in ("series", "parse_patterns"):  # 沒送時沿用原設定（仍需對得到現有欄位）
+        if body_std.get(k) is None:
+            body_std[k] = old_std[k]
+    for k, v in std_parts.clean_std(fields, body_std).items():
+        setattr(pc, k, v)
     audit.log(db, user, "update", "part_class", pc.id)
     db.commit()
     return pc
@@ -121,7 +126,10 @@ def create_part(db: DB, user: Editor, body: PartIn):
     data = body.model_dump()
     data["part_number"] = parts.validate_part_number(db, body.part_number)
     data["specs"] = parts.validate_specs(pc, body.specs)
+    reason = data.pop("std_reason", "")
     p = PurchasedPart(**data, created_by=user)
+    p.part_class = pc
+    std_parts.apply_status(db, user, p, pc, reason)  # P58 標準件檢查
     if p.status == PartStatus.discontinued:
         p.lifecycle = "obsolete"  # P46
     db.add(p)
@@ -162,9 +170,13 @@ def update_part(db: DB, user: Editor, part_id: int, body: PartUpdate):
     old_status = p.status
     if "spare_category" in data and data["spare_category"] is None:
         data.pop("spare_category")
+    reason = data.pop("std_reason", None)
+    recheck = "specs" in data or "part_class_id" in data or reason is not None
     changed = any(getattr(p, k) != v for k, v in data.items() if k not in ("weight", "spare_category"))  # 重量、備品類別不送 ERP
     for k, v in data.items():
         setattr(p, k, v)
+    if recheck:  # P58：改規格、分類或原因時重新檢查標準
+        std_parts.apply_status(db, user, p, pc, reason)
     audit.log(db, user, "update", "part", p.id, fields=sorted(data))
     part_eol.sync_status(db, user, p, old_status)  # P46：改「使用中／停產」時同步生命週期
     if changed:
