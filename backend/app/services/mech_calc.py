@@ -1664,6 +1664,9 @@ def delete_run(db: Session, user: User, run: CalcRun) -> None:
     if user.role != Role.admin and run.created_by_id != user.id:
         fail(403, "只有建立人或管理員可以刪除計算紀錄")
     audit.log(db, user, "mech_calc_delete", "calc_run", run.id, number=run.number)
+    from app.services import calc_packs
+
+    calc_packs.forget_run(db, run)
     # 其他紀錄從這筆帶入的欄位改成手動值（不再追蹤）
     for other in db.scalars(select(CalcRun).where(CalcRun.tool.in_(list(RUN_LINKS)), CalcRun.id != run.id)).all():
         links = dict((other.source or {}).get("links") or {})
@@ -1703,6 +1706,9 @@ def run_out(db: Session, run: CalcRun, detail: bool = True) -> dict:
                   "source_fields": list((run.source or {}).get("fields", {})), "source_links": (run.source or {}).get("links") or {},
                   "notes": (run.source or {}).get("notes", []),
                   "extra": (run.source or {}).get("extra", {})})
+        from app.services import calc_packs
+
+        o["packs"] = calc_packs.packs_of_run(db, run.id)
     return o
 
 
