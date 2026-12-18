@@ -17,7 +17,7 @@ import PreferenceModal from "@/components/PreferenceModal";
 import PreferenceTag from "@/components/PreferenceTag";
 import AiSuggestions from "@/components/ai/AiSuggestions";
 import SimilarItems from "@/components/ai/SimilarItems";
-import { api, formatSpec, PART_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
+import { api, formatSpec, PART_STATUS, STD_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export default function PartPage() {
@@ -75,6 +75,12 @@ export default function PartPage() {
           <Descriptions.Item label="廠牌">{part.manufacturer || "—"}</Descriptions.Item>
           <Descriptions.Item label="型號">{part.model_no || "—"}</Descriptions.Item>
           <Descriptions.Item label="分類">{part.part_class?.name ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label="標準件">
+            <Tag color={STD_STATUS[part.std_status ?? "unchecked"].color} data-testid="part-std-status">
+              {STD_STATUS[part.std_status ?? "unchecked"].label}
+            </Tag>
+            {part.std_status === "nonstandard" && part.std_reason}
+          </Descriptions.Item>
           <Descriptions.Item label="主要供應商">{part.vendor ? `${part.vendor.code} ${part.vendor.name}` : "—"}</Descriptions.Item>
           <Descriptions.Item label="參考單價">
             {part.unit_price != null ? `${part.unit_price.toLocaleString()} ${part.currency}` : "—"}

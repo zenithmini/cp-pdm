@@ -1,9 +1,17 @@
 "use client";
 
-import { App, AutoComplete, Col, Form, Input, InputNumber, Modal, Row, Select } from "antd";
-import { useEffect, useState } from "react";
+import { Alert, App, AutoComplete, Button, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
+import { useEffect, useRef, useState } from "react";
 import ReuseSuggest from "@/components/ReuseSuggest";
-import { api, PART_STATUS, SPARE_CATEGORY, type Part, type PartClass, type SpareCategory, type Vendor } from "@/lib/api";
+import { api, PART_STATUS, SPARE_CATEGORY, type Part, type PartClass, type SpareCategory, type StdCheck, type Vendor } from "@/lib/api";
+
+export interface PartPrefill {
+  part_class_id?: number | null;
+  specs?: Record<string, string | number>;
+  name?: string;
+  model_no?: string;
+  notes?: string;
+}
 
 interface Props {
   part?: Part; // 沒有傳入就是新增
@@ -12,9 +20,10 @@ interface Props {
   vendors: Vendor[];
   onClose: () => void;
   onSaved: (p: Part) => void;
+  prefill?: PartPrefill | null; // P58：機構計算帶出的新外購件預填
 }
 
-export default function PartFormModal({ part, open, classes, vendors, onClose, onSaved }: Props) {
+export default function PartFormModal({ part, open, classes, vendors, onClose, onSaved, prefill }: Props) {
   const [form] = Form.useForm();
   const { message } = App.useApp();
   const [saving, setSaving] = useState(false);
@@ -23,10 +32,14 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
   const nameText = (Form.useWatch("name", form) as string | undefined) ?? "";
   const modelText = (Form.useWatch("model_no", form) as string | undefined) ?? "";
   const specsVal = Form.useWatch("specs", form) as Record<string, unknown> | undefined;
+  const [std, setStd] = useState<StdCheck | null>(null);
+  const auto = useRef<{ name: string; model: string }>({ name: "", model: "" });
 
   useEffect(() => {
     if (!open) return;
     form.resetFields();
+    setStd(null);
+    auto.current = { name: "", model: "" };
     if (part) {
       form.setFieldsValue({
         ...part,
@@ -34,11 +47,66 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
         vendor_id: part.vendor?.id,
         specs: part.specs,
       });
+    } else if (prefill) {
+      form.setFieldsValue({ ...prefill, name: prefill.name || undefined, notes: prefill.notes ?? "" });
+      auto.current = { name: prefill.name ?? "", model: prefill.model_no ?? "" };
     }
-  }, [open, part, form]);
+  }, [open, part, prefill, form]);
+
+  // P58：依規格即時產生品名、型號並檢查標準系列
+  const specKey = JSON.stringify(specsVal ?? {});
+  useEffect(() => {
+    if (!open || !partClass) {
+      setStd(null);
+      return;
+    }
+    const keys = new Set(partClass.spec_fields.map((f) => f.key));
+    const specs = Object.fromEntries(Object.entries(specsVal ?? {}).filter(([k, v]) => keys.has(k) && v !== undefined && v !== null && v !== ""));
+    const t = setTimeout(async () => {
+      try {
+        const r = await api<StdCheck>("/api/std-parts/check", {
+          method: "POST",
+          json: { part_class_id: partClass.id, specs, name: form.getFieldValue("name") ?? "", model_no: form.getFieldValue("model_no") ?? "" },
+        });
+        setStd(r);
+        // 品名、型號空白或仍是上次自動產生的值時，自動帶入
+        const nm = (form.getFieldValue("name") ?? "") as string;
+        const md = (form.getFieldValue("model_no") ?? "") as string;
+        if (r.name && (!nm || nm === auto.current.name)) form.setFieldValue("name", r.name);
+        if (r.model && (!md || md === auto.current.model)) form.setFieldValue("model_no", r.model);
+        auto.current = { name: r.name || auto.current.name, model: r.model || auto.current.model };
+      } catch {
+        setStd(null);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, partClass?.id, specKey, nameText, modelText]);
+
+  async function parseText() {
+    try {
+      const r = await api<{ part_class_id: number | null; class_name: string; specs: Record<string, string | number> }>("/api/std-parts/parse", {
+        method: "POST",
+        json: { part_class_id: classId ?? null, text: `${nameText} ${modelText}` },
+      });
+      if (!r.part_class_id) {
+        message.info("無法從品名、型號判斷分類");
+        return;
+      }
+      form.setFieldsValue({ part_class_id: r.part_class_id, specs: { ...(form.getFieldValue("specs") ?? {}), ...r.specs } });
+      message.success(`已解析 ${Object.keys(r.specs).length} 項規格（${r.class_name}）`);
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
 
   async function submit() {
-    const v = await form.validateFields();
+    let v;
+    try {
+      v = await form.validateFields();
+    } catch {
+      return; // 欄位錯誤已顯示在表單上
+    }
     // 只送出目前分類有定義的規格欄位
     const keys = new Set(partClass?.spec_fields.map((f) => f.key) ?? []);
     const specs = Object.fromEntries(Object.entries(v.specs ?? {}).filter(([k, val]) => keys.has(k) && val !== undefined && val !== null && val !== ""));
@@ -106,11 +174,21 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
           </Col>
         </Row>
 
+        <div style={{ marginTop: -8, marginBottom: 12 }}>
+          <Button size="small" onClick={parseText} disabled={!nameText && !modelText} data-testid="part-parse">
+            從品名／型號解析規格
+          </Button>
+        </div>
+
         {partClass && partClass.spec_fields.length > 0 && (
           <Row gutter={16}>
             {partClass.spec_fields.map((f) => (
               <Col span={8} key={f.key}>
-                <Form.Item name={["specs", f.key]} label={`${f.label}${f.unit ? `（${f.unit}）` : ""}`}>
+                <Form.Item
+                  name={["specs", f.key]}
+                  label={`${f.label}${f.unit ? `（${f.unit}）` : ""}`}
+                  rules={f.required ? [{ required: true, message: "標準件必填" }] : undefined}
+                >
                   {f.type === "number" ? (
                     <InputNumber style={{ width: "100%" }} />
                   ) : f.type === "select" ? (
@@ -122,6 +200,48 @@ export default function PartFormModal({ part, open, classes, vendors, onClose, o
               </Col>
             ))}
           </Row>
+        )}
+
+        {std?.checked && (
+          <Alert
+            data-testid="part-std"
+            style={{ marginBottom: 12 }}
+            type={std.standard ? "success" : "warning"}
+            showIcon
+            message={std.standard ? "符合標準系列" : "非標準規格"}
+            description={
+              (std.issues.length > 0 || std.warnings.length > 0 || !std.standard) && (
+              <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                {std.issues.map((i) => (
+                  <div key={i.msg}>{i.msg}</div>
+                ))}
+                {std.warnings.map((w) => (
+                  <Typography.Text type="secondary" key={w.msg}>
+                    {w.msg}{" "}
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() => form.setFieldValue(w.key, w.key === "name" ? std.name : std.model)}
+                      data-testid={`part-std-apply-${w.key}`}
+                    >
+                      套用
+                    </Button>
+                  </Typography.Text>
+                ))}
+                {!std.standard && (
+                  <Form.Item
+                    name="std_reason"
+                    label={std.config?.on_nonstandard === "block" ? "非標準原因（目前設定只有管理員可建立非標準件）" : "非標準原因"}
+                    style={{ marginBottom: 0, marginTop: 4 }}
+                    rules={std.config?.require_reason ? [{ required: true, whitespace: true, message: "請填寫非標準原因" }] : undefined}
+                  >
+                    <Input placeholder="例：客戶指定、空間限制、試作暫用" data-testid="part-std-reason" />
+                  </Form.Item>
+                )}
+              </Space>
+              )
+            }
+          />
         )}
 
         <Row gutter={16}>
