@@ -5,7 +5,9 @@ import { Alert, Space, Table, Typography } from "antd";
 import { SERIES_COLORS } from "@/components/BarChart";
 import CamCurveChart from "@/components/CamCurveChart";
 import FitZoneChart from "@/components/FitZoneChart";
+import Iso230Chart from "@/components/Iso230Chart";
 import MotionChart from "@/components/MotionChart";
+import StiffnessBars from "@/components/StiffnessBars";
 import type { MechCheck, MechOutput, MechResult } from "@/lib/api";
 
 const OK_COLOR = "#2f9e44";
@@ -132,6 +134,8 @@ export default function MechCalcResult({ result, error }: { result: MechResult |
       {result.checks.length > 0 && <CheckTable checks={result.checks} />}
       {result.extra?.profile && <MotionChart profile={result.extra.profile} />}
       {result.extra?.cam && <CamCurveChart cam={result.extra.cam} />}
+      {result.extra?.bars?.map((b) => <StiffnessBars key={b.title} bars={b} />)}
+      {result.extra?.iso230 && <Iso230Chart iso={result.extra.iso230} />}
       <OutputTable outputs={result.outputs} />
     </Space>
   );

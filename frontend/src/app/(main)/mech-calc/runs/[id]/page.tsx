@@ -244,8 +244,15 @@ export default function RunPage() {
           {(tool?.fields ?? [])
             .filter((f) => run.inputs[f.key] !== null && run.inputs[f.key] !== undefined && run.inputs[f.key] !== "")
             .map((f) => (
-              <Descriptions.Item key={f.key} label={f.label}>
-                {label(f.key, run.inputs[f.key])} {f.type === "number" ? f.unit : ""}
+              <Descriptions.Item key={f.key} label={f.label} span={f.type === "textarea" ? "filled" : undefined}>
+                {f.type === "textarea" ? (
+                  <pre style={{ margin: 0, fontSize: 12, maxHeight: 220, overflow: "auto", whiteSpace: "pre" }} data-testid={`mech-run-text-${f.key}`}>
+                    {String(run.inputs[f.key])}
+                  </pre>
+                ) : (
+                  label(f.key, run.inputs[f.key])
+                )}{" "}
+                {f.type === "number" ? f.unit : ""}
                 {run.source_links?.[f.key] ? (
                   <Typography.Text type="secondary" style={{ marginLeft: 4, fontSize: 12 }}>
                     （來自 <Link href={`/mech-calc/runs/${run.source_links[f.key].run_id}`}>{run.source_links[f.key].number ?? `#${run.source_links[f.key].run_id}`}</Link>）

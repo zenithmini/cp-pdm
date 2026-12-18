@@ -1,6 +1,6 @@
 "use client";
 
-import { LinkOutlined } from "@ant-design/icons";
+import { LinkOutlined, UploadOutlined } from "@ant-design/icons";
 import { App, Button, Col, Input, InputNumber, Row, Select, Space, Tag, Tooltip, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { api, type CommonFit, type FitParse, type Material, type MechField, type MechToolDef, type MechTools, type MechValue } from "@/lib/api";
@@ -25,6 +25,34 @@ function FieldInput({
   materials: Material[];
 }) {
   const testid = `mech-f-${f.key}`;
+  if (f.type === "textarea")
+    return (
+      <Space direction="vertical" style={{ width: "100%" }} size={4}>
+        <Input.TextArea
+          value={value === null ? "" : String(value)}
+          onChange={(e) => onChange(e.target.value)}
+          autoSize={{ minRows: 6, maxRows: 16 }}
+          style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12 }}
+          data-testid={testid}
+        />
+        <span>
+          <input
+            type="file"
+            accept=".csv,.txt,.tsv,text/csv,text/plain"
+            style={{ display: "none" }}
+            data-testid={`${testid}-file`}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) onChange((await file.text()).replace(/^\uFEFF/, ""));
+              e.target.value = "";
+            }}
+          />
+          <Button size="small" icon={<UploadOutlined />} onClick={(e) => (e.currentTarget.previousElementSibling as HTMLInputElement | null)?.click()}>
+            上傳 CSV／TXT
+          </Button>
+        </span>
+      </Space>
+    );
   if (f.type === "select")
     return (
       <Select
@@ -163,7 +191,7 @@ export default function MechCalcForm({
     <div data-testid="mech-form">
       <Row gutter={[12, 4]}>
         {tool.fields.filter((f) => !hidden(f)).map((f) => (
-          <Col xs={24} sm={12} lg={8} key={f.key}>
+          <Col xs={24} sm={f.type === "textarea" ? 24 : 12} lg={f.type === "textarea" ? 24 : 8} key={f.key}>
             <div style={{ marginBottom: 2 }}>
               <Space size={4}>
                 <Typography.Text>{f.label}</Typography.Text>
