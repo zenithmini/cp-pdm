@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcRun, DocState, DocType, Document, Item, Material, PurchasedPart, Role, SystemSetting, User, utcnow
-from app.services import audit, cam_tools, fits, fluid_tools, spindle_tools, stiffness_tools, thermal_tools
+from app.services import audit, cam_tools, drive_tools, fits, fluid_tools, spindle_tools, stiffness_tools, thermal_tools
 from app.services import mech_tables as T
 from app.services.versioning import VersioningError
 
@@ -44,6 +44,7 @@ DEFAULTS = {
     **spindle_tools.SPINDLE_DEFAULTS,
     **thermal_tools.THERMAL_DEFAULTS,
     **fluid_tools.FLUID_DEFAULTS,
+    **drive_tools.DRIVE_DEFAULTS,
 }
 SETTING_LABELS = {
     "fit": {},
@@ -68,6 +69,7 @@ SETTING_LABELS = {
     **spindle_tools.SPINDLE_LABELS,
     **thermal_tools.THERMAL_LABELS,
     **fluid_tools.FLUID_LABELS,
+    **drive_tools.DRIVE_LABELS,
 }
 CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "strength", "spring": "spring", "oring": "seal",
              "oil_seal": "seal", "roller_cam": "strength", "axis_motor": "motor", "main_bearing": "bearing", "clamp": "strength",
@@ -77,7 +79,8 @@ CALC_KIND = {"bolt": "bolt", "bearing": "bearing", "shaft": "strength", "key": "
              "cutting_power": "motor", "spindle_bearing": "bearing", "spindle_stiffness": "strength", "swivel_balance": "motor",
              "bearing_heat": "bearing", "thermal_growth": "strength", "lubrication": "bearing", "cooling": "strength",
              "clamp_cylinder": "strength", "hyd_cylinder": "strength", "pipe_loss": "strength", "accumulator": "strength",
-             "air_consumption": "strength"}
+             "air_consumption": "strength", "tailstock": "strength", "worm_gear": "strength", "backlash_gear": "strength",
+             "drive_compare": "strength"}
 
 
 def fail(status: int, msg: str):
@@ -360,7 +363,7 @@ FIT_TOOLS = {
 }
 
 TOOLS = {**ROTARY_TOOLS, **cam_tools.CAM_TOOLS, **stiffness_tools.STIFF_TOOLS, **spindle_tools.SPINDLE_TOOLS,
-         **thermal_tools.THERMAL_TOOLS, **fluid_tools.FLUID_TOOLS, **FIT_TOOLS, **TOOLS}
+         **thermal_tools.THERMAL_TOOLS, **fluid_tools.FLUID_TOOLS, **drive_tools.DRIVE_TOOLS, **FIT_TOOLS, **TOOLS}
 
 
 def tools_out(db: Session) -> dict:
@@ -1267,7 +1270,7 @@ FUNCS = {"fit": _fit, "press_fit": _press_fit, "bearing_fit": _bearing_fit,
          "bearing": _bearing, "shaft": _shaft, "key": _key, "spring": _spring, "oring": _oring, "oil_seal": _oil_seal,
          **cam_tools.CAM_FUNCS, **stiffness_tools.STIFF_FUNCS,
          **spindle_tools.SPINDLE_FUNCS, **thermal_tools.THERMAL_FUNCS,
-         **fluid_tools.FLUID_FUNCS}
+         **fluid_tools.FLUID_FUNCS, **drive_tools.DRIVE_FUNCS}
 
 
 def compute(db: Session, tool: str, inputs: dict, cfg: dict | None = None) -> dict:
@@ -1329,7 +1332,8 @@ KN_FIELDS = {"roller_c", "roller_c0", "c", "c0"}
 WEIGHT_FIELD = {"axis_motor": "body_mass", "main_bearing": "table_mass"}
 # 從另一筆計算紀錄帶入：{目前工具: {來源工具: {欄位: 來源輸出}}}
 RUN_LINKS = {
-    "axis_motor": {"roller_cam": {"ratio": "ratio"}, "cam_lead": {"ratio": "ratio"}, "cam_barrel": {"friction_t": "t_cam"}},
+    "axis_motor": {"roller_cam": {"ratio": "ratio"}, "cam_lead": {"ratio": "ratio"}, "cam_barrel": {"friction_t": "t_cam"},
+                   "worm_gear": {"ratio": "ratio", "eff": "eff"}},
     "roller_cam": {"axis_motor": {"torque_max": "t_table_peak"},
                    "cam_lead": {"z": "z", "starts": "starts", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle"},
                    "cam_index": {"z": "stops", "turret_r": "turret_r", "cam_d": "cam_d", "pressure_angle": "pressure_angle",
@@ -1358,6 +1362,12 @@ RUN_LINKS = {
     "clamp_cylinder": {"axis_motor": {"required": "t_cut_hold"}},
     "pipe_loss": {"hyd_cylinder": {"flow": "pump_flow"}, "lubrication": {"visc": "nu"}},
     "accumulator": {"clamp_cylinder": {"dv": "vol_clamp"}},
+    "main_bearing": {"tailstock": {"fa": "fa_bearing"}},
+    "tailstock": {"cutting_power": {"f_radial": "f_radial", "f_tang": "fc"}},
+    "worm_gear": {"axis_motor": {"torque_max": "t_table_peak"}},
+    "backlash_gear": {"axis_motor": {"torque": "t_table_peak"}},
+    "drive_compare": {"worm_gear": {"worm_eff": "eff"}, "backlash_gear": {"gear_k": "kt_arcmin"},
+                      "torsion_stiffness": {"cam_k": "k_total_arcmin"}, "axis_motor": {"rpm_need": "table_rpm"}},
 }
 
 
