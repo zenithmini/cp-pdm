@@ -5759,7 +5759,95 @@ export interface MechRun extends MechRunRow {
   source_links: Record<string, MechLink>;
   notes: string[];
   extra: MechResult["extra"];
+  packs?: { id: number; number: string; title: string; variant: string; axis: string }[];
 }
+
+// ---------------------------------------------------------------- P65 機種計算包與規格表
+
+export type CalcPackAxisType = "c" | "tilt" | "head" | "spindle" | "common";
+export interface CalcPackStatus {
+  runs: number;
+  ng: number;
+  stale: number;
+  warnings: number;
+  unmet: number;
+  released: boolean;
+  rev: number | null;
+  changed: boolean;
+}
+export interface CalcPackRunRow {
+  id: number;
+  number: string;
+  tool: MechTool;
+  tool_label: string;
+  title: string;
+  ok: boolean;
+  ng: string[];
+  stale: boolean;
+  updated_at: string | null;
+}
+export interface CalcPackAxis {
+  id: number;
+  axis_type: CalcPackAxisType;
+  axis_label: string;
+  name: string;
+  sort: number;
+  runs: CalcPackRunRow[];
+}
+export interface CalcPackSpec {
+  id: number;
+  axis_id: number | null;
+  axis: string;
+  key: string;
+  label: string;
+  label_en: string;
+  unit: string;
+  run_id: number | null;
+  value_key: string;
+  mode: "auto" | "public";
+  public_value: number | null;
+  better: "high" | "low" | "";
+  digits: number;
+  sort: number;
+  calc_value: number | null;
+  value: number | null;
+  run: { id: number; number: string; tool: MechTool; tool_label: string; ok: boolean; stale: boolean } | null;
+  requirement: { id: number; number: string; code: string; title: string; target: string; revision: number; status: string; ok: boolean | null } | null;
+  warnings: string[];
+}
+export interface CalcPackDiff {
+  rev: number | null;
+  specs: { label: string; axis: string; kind: "added" | "changed" | "removed" | "requirement"; old: number | string | null; new: number | string | null }[];
+  runs: { number: string; kind: "added" | "updated" | "removed" }[];
+  changed: boolean;
+}
+export interface CalcPackRow {
+  id: number;
+  number: string;
+  title: string;
+  variant: string;
+  note: string;
+  model_document: MechDocBrief;
+  project: { id: number; code: string; name: string } | null;
+  calc_document: MechDocBrief | null;
+  created_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  status: CalcPackStatus;
+}
+export interface CalcPack extends CalcPackRow {
+  axes: CalcPackAxis[];
+  specs: CalcPackSpec[];
+  diff: CalcPackDiff;
+  releases: { rev: number; note: string; released_by: string | null; released_at: string | null; count: number }[];
+}
+export const CALC_PACK_AXES: { value: CalcPackAxisType; label: string }[] = [
+  { value: "c", label: "C 軸（旋轉）" },
+  { value: "tilt", label: "A／B 傾斜軸" },
+  { value: "head", label: "搖擺頭" },
+  { value: "spindle", label: "主軸" },
+  { value: "common", label: "共用（油壓、氣壓、冷卻）" },
+];
 
 // ---------------------------------------------------------------- P57 設計階段閘門
 
