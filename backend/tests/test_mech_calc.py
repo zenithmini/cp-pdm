@@ -42,10 +42,12 @@ def test_tools_and_numeric_examples(client, admin, eng, make_user):
                                                   "cam_index", "cam_lead", "cam_barrel",
                                                   "torsion_stiffness", "tilt_stiffness", "index_budget", "iso230",
                                                   "cutting_power", "spindle_bearing", "spindle_stiffness", "swivel_balance",
+                                                  "bearing_heat", "thermal_growth", "lubrication", "cooling",
                                                   "fit", "press_fit", "bearing_fit",
                                                   "bolt", "bearing", "shaft", "key",
                                                   "spring", "oring", "oil_seal"]
-    assert {t["group"] for t in tools["tools"]} == {"轉台與搖擺頭", "凸輪曲線", "剛性與精度", "搖擺頭與主軸", "配合與公差", "結合與傳動", "密封"}
+    assert {t["group"] for t in tools["tools"]} == {"轉台與搖擺頭", "凸輪曲線", "剛性與精度", "搖擺頭與主軸", "熱變位與潤滑",
+                                                     "配合與公差", "結合與傳動", "密封"}
 
     r = calc(client, viewer, "bolt", BOLT)
     o = outs(r)
