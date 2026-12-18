@@ -5549,7 +5549,7 @@ export interface DfmStats {
 
 // ---------------------------------------------------------------- P54 機構計算工具箱
 
-export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "torsion_stiffness" | "tilt_stiffness" | "index_budget" | "iso230" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
+export type MechTool = "fit" | "press_fit" | "bearing_fit" | "roller_cam" | "axis_motor" | "main_bearing" | "clamp" | "cam_index" | "cam_lead" | "cam_barrel" | "torsion_stiffness" | "tilt_stiffness" | "index_budget" | "iso230" | "cutting_power" | "spindle_bearing" | "spindle_stiffness" | "swivel_balance" | "bolt" | "bearing" | "shaft" | "key" | "spring" | "oring" | "oil_seal";
 export type MechValue = string | number | null;
 export interface MechField {
   key: string;
@@ -5612,7 +5612,18 @@ export interface MechResult {
     cam?: MechCam;
     bars?: MechBars[];
     iso230?: MechIso230;
+    curves?: MechCurve[];
   };
+}
+export interface MechCurve {
+  title: string;
+  unit: string;
+  x: (number | null)[];
+  x_label: string;
+  x_unit: string;
+  lines: { name: string; values: (number | null)[] }[];
+  limits: { value: number; label: string }[];
+  markers: { x: number; y: number; label: string }[];
 }
 export interface MechBars {
   title: string;
