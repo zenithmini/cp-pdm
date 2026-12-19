@@ -3173,6 +3173,81 @@ class GoLiveResult(Base):
     tester: Mapped[User | None] = relationship()
 
 
+class ImportBatch(Base):
+    """P67 舊圖匯入精靈：一個批次＝一個來源資料夾（NAS 掛載或瀏覽器上傳）。"""
+
+    __tablename__ = "import_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(10), default="mount")  # mount / upload
+    source_path: Mapped[str] = mapped_column(String(500), default="")  # 掛載根目錄底下的相對路徑
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
+    folder_as_project: Mapped[bool] = mapped_column(default=False, server_default=false())
+    number_regex: Mapped[str] = mapped_column(String(200), default="")
+    released: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # draft 設定中 → analyzing → ready 預覽 → running → done／cancelled／failed
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)
+    cancel_requested: Mapped[bool] = mapped_column(default=False, server_default=false())
+    message: Mapped[str] = mapped_column(Text, default="")
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    sample_size: Mapped[int] = mapped_column(Integer, default=20)
+    postprocess: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    project: Mapped["Project | None"] = relationship()
+    created_by: Mapped[User | None] = relationship()
+    rows: Mapped[list["ImportRow"]] = relationship(back_populates="batch", cascade="all, delete-orphan", order_by="ImportRow.seq")
+
+
+class ImportRow(Base):
+    """匯入批次裡的一個檔案：預測結果、使用者修正、匯入結果、料號對應與抽查。"""
+
+    __tablename__ = "import_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batches.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)  # 匯入順序（同主體依版次由舊到新）
+    rel_path: Mapped[str] = mapped_column(String(1000))
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    staged_key: Mapped[str] = mapped_column(String(500), default="")  # 上傳來源的暫存位置
+    # 預測（分析時算出）
+    doc_number: Mapped[str] = mapped_column(String(64), default="")  # 空白＝自動編號
+    title: Mapped[str] = mapped_column(String(255), default="")
+    doc_type: Mapped[str] = mapped_column(String(20), default="other")
+    revision: Mapped[str] = mapped_column(String(8), default="")
+    action: Mapped[str] = mapped_column(String(10), default="new", index=True)  # new / revision / skip / excluded
+    problem: Mapped[str] = mapped_column(Text, default="")
+    # 使用者修正（空白＝沿用預測）
+    fix_number: Mapped[str] = mapped_column(String(64), default="")
+    fix_title: Mapped[str] = mapped_column(String(255), default="")
+    fix_type: Mapped[str] = mapped_column(String(20), default="")
+    excluded: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # 匯入結果
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending / done / skipped / error
+    error: Mapped[str] = mapped_column(Text, default="")
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True)
+    # 料號：existing 已有料號、part 外購件、missing 沒有料號、none 不適用；create＝匯入後建立料號
+    item_match: Mapped[str] = mapped_column(String(10), default="none")
+    create_item: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # 抽查
+    sampled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    check_result: Mapped[str] = mapped_column(String(8), default="")  # ok / wrong
+    check_note: Mapped[str] = mapped_column(Text, default="")
+    checked_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    batch: Mapped[ImportBatch] = relationship(back_populates="rows")
+    document: Mapped["Document | None"] = relationship()
+    checked_by: Mapped[User | None] = relationship()
+
+
 class CommonFit(Base):
     """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
 

@@ -231,3 +231,30 @@ def schedule_geometry_backfill() -> None:
         geometry_backfill_task()
     else:
         geometry_backfill_task.delay()
+
+
+@celery_app.task(name="pdm.import_analyze")
+def import_analyze_task(batch_id: int) -> None:
+    from app.db import SessionLocal
+    from app.services import importer
+
+    with SessionLocal() as db:
+        importer.analyze(db, importer.get_batch(db, batch_id))
+
+
+@celery_app.task(name="pdm.import_run")
+def import_run_task(batch_id: int) -> None:
+    from app.db import SessionLocal
+    from app.services import importer
+
+    with SessionLocal() as db:
+        importer.run(db, batch_id)
+
+
+def schedule_import(batch_id: int, analyze: bool = False) -> None:
+    """P67 舊圖匯入精靈：分析（計算 SHA-256）與匯入都在背景執行；要在 commit 之後呼叫。"""
+    task = import_analyze_task if analyze else import_run_task
+    if settings.task_mode == "inline":
+        task(batch_id)
+    else:
+        task.delay(batch_id)

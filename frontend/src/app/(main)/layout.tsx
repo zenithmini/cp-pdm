@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CloudUploadOutlined,
   FlagOutlined,
   BlockOutlined,
   BuildOutlined,
@@ -183,6 +184,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "cad-worker",
     "system",
     "go-live",
+    "imports",
     "account",
   ];
   const selected =
@@ -508,6 +510,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "go-live",
                 icon: <FlagOutlined />,
                 label: <Link href="/go-live">上線驗收</Link>,
+              },
+              {
+                key: "imports",
+                icon: <CloudUploadOutlined />,
+                label: <Link href="/imports">舊圖匯入</Link>,
               },
               {
                 key: "ai-settings",

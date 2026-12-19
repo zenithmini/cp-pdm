@@ -266,7 +266,7 @@ function HistoryDrawer({ itemId, onClose }: { itemId: number | null; onClose: ()
                       <ResultTag r={r} />
                       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                         {fmt(r.created_at)}　{r.tester?.name}
-                        {r.source === "auto" ? "（自動檢查）" : ""}
+                        {r.source === "auto" ? "（自動檢查）" : r.source === "import" ? "（舊圖匯入精靈）" : ""}
                       </Typography.Text>
                     </Space>
                     {r.note && <div style={{ whiteSpace: "pre-wrap", marginTop: 4 }}>{r.note}</div>}

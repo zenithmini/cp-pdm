@@ -17,6 +17,7 @@ class Storage(Protocol):
     def open_stream(self, key: str) -> Iterator[bytes]: ...
     def read_bytes(self, key: str) -> bytes: ...
     def exists(self, key: str) -> bool: ...
+    def delete(self, key: str) -> None: ...
 
 
 class LocalStorage:
@@ -50,6 +51,9 @@ class LocalStorage:
 
     def exists(self, key):
         return self._path(key).exists()
+
+    def delete(self, key):
+        self._path(key).unlink(missing_ok=True)
 
 
 class S3Storage:
@@ -99,6 +103,9 @@ class S3Storage:
             return True
         except ClientError:
             return False
+
+    def delete(self, key):
+        self.client.delete_object(Bucket=self.bucket, Key=key)
 
 
 _storage: Storage | None = None

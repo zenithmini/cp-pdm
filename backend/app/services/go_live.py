@@ -68,8 +68,8 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("cad.recover", P, "CAD", "SolidWorks 當機與斷網恢復", "執行中結束 SolidWorks；拔網路 2 分鐘再接回", "工作失敗後自動重試；Worker 自動恢復", "manual", True, "cad"),
     ("cad.volume", P, "CAD", "連續處理 60 件", "一次上傳 60 件以上", "SolidWorks 第 50 件後重開，記憶體不持續成長", "manual", False, "cad"),
     # ---------------------------------------------------------------- 試點：資料匯入
-    ("import.nas", P, "資料匯入", "試點機種的 NAS 舊圖匯入", "依 README「從 NAS 匯入既有圖檔」匯入試點機種資料夾", "匯入筆數與 NAS 檔案數相符；沒有失敗或已說明原因", "manual", True, ""),
-    ("import.spot_check", P, "資料匯入", "舊圖抽查", "隨機抽 20 份：圖號、版次、標題、檔案能開", "全部正確；錯誤的已修正", "manual", True, ""),
+    ("import.nas", P, "資料匯入", "試點機種的 NAS 舊圖匯入", "設定 → 舊圖匯入：選試點機種資料夾，預覽修正後匯入（抽查完成時自動寫入結果）", "匯入筆數與 NAS 檔案數相符；沒有失敗或已說明原因", "manual", True, ""),
+    ("import.spot_check", P, "資料匯入", "舊圖抽查", "舊圖匯入精靈的「抽查」：隨機抽 20 份核對圖號、版次、名稱、檔案能開", "全部正確；錯誤的已修正", "manual", True, ""),
     ("import.cad_backfill", P, "資料匯入", "舊圖 CAD 回補與內容索引", "CAD Worker 頁「回補既有圖檔」；AI 設定「補做未處理的文件」", "舊圖有縮圖與 PDF；可用內容搜尋", "manual", False, "cad"),
     ("import.parts", P, "資料匯入", "試點機種外購件與料號", "匯入或建立試點機種用到的外購件與料號", "BOM 子件都對得到料號或外購件", "manual", True, ""),
     # ---------------------------------------------------------------- 試點：日常作業情境
@@ -330,6 +330,14 @@ def add_result(db: Session, user: User, it: GoLiveItem, status: str, note: str =
     db.flush()
     audit.log(db, user, "go_live_result", "go_live", it.id, status=status, source=source)
     return r
+
+
+def record_by_code(db: Session, user: User, code: str, status: str, note: str, source: str) -> GoLiveResult | None:
+    """其他功能（例如 P67 匯入精靈）寫入結果；項目還沒載入或已停用時略過。"""
+    it = db.scalar(select(GoLiveItem).where(GoLiveItem.code == code))
+    if not it or not it.active:
+        return None
+    return add_result(db, user, it, status, note, source=source)
 
 
 def attachment(db: Session, rid: int) -> tuple[GoLiveResult, bytes]:
