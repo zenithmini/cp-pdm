@@ -3449,3 +3449,59 @@ class ProjectGate(Base):
     project: Mapped[Project] = relationship()
     requested_by: Mapped[User | None] = relationship(foreign_keys=[requested_by_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+
+class MaintenanceTask(Base):
+    """P71 例行維護：每週／每月／每季／每年的維護工作；內建項目由 app/maintenance_defaults.py 載入。"""
+
+    __tablename__ = "maintenance_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    frequency: Mapped[str] = mapped_column(String(10), default="weekly")  # weekly / monthly / quarterly / yearly
+    steps: Mapped[str] = mapped_column(Text, default="")
+    expected: Mapped[str] = mapped_column(Text, default="")
+    link: Mapped[str] = mapped_column(String(200), default="")
+    auto_check: Mapped[str] = mapped_column(String(20), default="")  # 空白＝人工
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    backup_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    next_due: Mapped[date | None] = mapped_column(Date, index=True)
+    remind_days: Mapped[int] = mapped_column(Integer, default=7)
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    auto_failed_on: Mapped[date | None] = mapped_column(Date)
+    auto_message: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    builtin: Mapped[bool] = mapped_column(default=False, server_default=false())
+    edited: Mapped[bool] = mapped_column(default=False, server_default=false())
+    builtin_rev: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    backup: Mapped[User | None] = relationship(foreign_keys=[backup_id])
+    runs: Mapped[list["MaintenanceRun"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan", order_by="MaintenanceRun.id"
+    )
+
+
+class MaintenanceRun(Base):
+    """一次維護紀錄：done 正常、issue 有問題、skipped 略過；source manual 人工、auto 自動檢查。"""
+
+    __tablename__ = "maintenance_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("maintenance_tasks.id", ondelete="CASCADE"), index=True)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), default="done")
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(10), default="manual")
+    attachment_key: Mapped[str] = mapped_column(String(255), default="")
+    attachment_name: Mapped[str] = mapped_column(String(255), default="")
+    attachment_type: Mapped[str] = mapped_column(String(100), default="")
+    performed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    task: Mapped[MaintenanceTask] = relationship(back_populates="runs")
+    performed_by: Mapped[User | None] = relationship()

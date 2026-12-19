@@ -30,6 +30,7 @@ def deliverable_reminders_task() -> dict:
         fmea,
         gates,
         machines,
+        maintenance,
         numbering,
         paper_copies,
         part_eol,
@@ -56,6 +57,8 @@ def deliverable_reminders_task() -> dict:
         stats.update(prototypes.send_reminders(db))
         stats.update(gates.send_reminders(db))
         stats.update(feedback.send_reminders(db))
+        stats.update(maintenance.run_auto(db))
+        stats.update(maintenance.send_reminders(db))
         db.commit()
         return stats
 

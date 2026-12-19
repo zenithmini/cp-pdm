@@ -94,7 +94,7 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("rollout.training", R, "營運", "教育訓練", "各角色先讀說明中心（右上角問號或側欄「說明中心」）的文章，管理員在「說明中心 → 閱讀情形」確認；再為工程師、審核者、現場各辦一場實機操作", "每位同仁該讀的說明都已讀；簽到表；同仁會基本操作", "manual", True, ""),
     ("rollout.nas_policy", R, "營運", "NAS 改為唯讀", "公告上線日起新圖一律進 PDM；NAS 舊資料夾改唯讀", "沒有人再存新圖到 NAS", "manual", True, ""),
     ("rollout.backup_restore", R, "備份還原", "上線前再做一次還原演練", "同部署階段的還原演練，用正式資料", "成功並記錄花費時間", "manual", True, "nas"),
-    ("rollout.monitoring", R, "營運", "例行檢查排定負責人", "依上線檢查清單第 11 節排定每週、每月、每季負責人", "負責人與行事曆提醒已設定", "manual", True, ""),
+    ("rollout.monitoring", R, "營運", "例行檢查排定負責人", "到 設定 → 例行維護 按「載入預設項目」，每項指派負責人與代理人，再按「寫入上線驗收」", "每項例行維護都有負責人、沒有逾期；自動檢查項目正常完成", "manual", True, ""),
     ("rollout.signoff", R, "營運", "主管簽核上線", "匯出驗收報告 Excel，主管確認", "簽核完成，公告上線日", "manual", True, ""),
 ]
 
@@ -382,6 +382,9 @@ def auto_results(db: Session, user: User, results: list[dict], host: str = "") -
         db.add(GoLiveResult(item=it, status=status, note=note[:4000], source="auto", tester=user, tester_id=user.id))
         written += 1
     db.flush()
+    from app.services import maintenance
+
+    maintenance.verify_reported(db, results, host)
     audit.log(db, user, "go_live_auto_results", "go_live", None, written=written, host=host)
     return {"written": written, "unchanged": skipped, "unknown": [u for u in unknown if u]}
 
