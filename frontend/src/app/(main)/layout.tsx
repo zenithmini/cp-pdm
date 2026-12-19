@@ -3,6 +3,7 @@
 import {
   CloudUploadOutlined,
   MessageOutlined,
+  QuestionCircleOutlined,
   FlagOutlined,
   BlockOutlined,
   BuildOutlined,
@@ -64,6 +65,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import FeedbackButton from "@/components/FeedbackButton";
+import HelpButton from "@/components/HelpButton";
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
@@ -188,6 +190,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "go-live",
     "imports",
     "feedback",
+    "help",
     "account",
   ];
   const selected =
@@ -202,6 +205,11 @@ function Shell({ children }: { children: React.ReactNode }) {
       key: "home",
       icon: <HomeOutlined />,
       label: <Link href="/home">首頁</Link>,
+    },
+    {
+      key: "help",
+      icon: <QuestionCircleOutlined />,
+      label: <Link href="/help">說明中心</Link>,
     },
     {
       type: "group" as const,
@@ -560,6 +568,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <Space>
+              {!mustChange && <HelpButton />}
               {!mustChange && <NotificationBell onChange={refreshInbox} />}
               <Link href="/account" title="我的帳號：改密碼、Email">
                 <UserOutlined /> {user.display_name}（{ROLES[user.role]}）
