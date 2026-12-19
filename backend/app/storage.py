@@ -1,4 +1,4 @@
-"""檔案儲存抽象層：正式環境用 MinIO（S3），開發與測試可用本機資料夾。"""
+"""檔案儲存抽象層：正式環境預設用主機磁碟（docker volume），也可以接外部 S3 相容儲存。"""
 
 import hashlib
 import shutil

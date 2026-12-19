@@ -8,6 +8,8 @@ pyjwt==2.10.1
 bcrypt==4.2.1
 boto3==1.35.90
 celery[redis]==5.4.0
+# 固定 kombu：未固定時會裝到新版（5.6 以後），需要 redis-py 6 與 packaging，背景 Worker 會無法啟動
+kombu==5.4.2
 pillow==11.1.0
 pypdfium2==4.30.0
 pypdf==7.3.1

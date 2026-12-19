@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 backup 容器內還原：資料庫（pg_restore）＋ 檔案（mc mirror 回 MinIO）。
+# 在 backup 容器內還原：資料庫（pg_restore）＋ 檔案（本機儲存：複製回 pdmfiles volume；S3：mc mirror 回 bucket）。
 # 由 deploy/restore.sh 呼叫（會先停掉後端）；直接執行要設 CONFIRM=YES。
 #   restore-inner.sh latest                     還原最新的資料庫備份
 #   restore-inner.sh pdm-20261209-023000.dump   還原指定的備份
@@ -37,7 +37,7 @@ pg_restore --list "$dump" > /dev/null
 log "還原資料庫（會先刪除現有的資料表）"
 pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --dbname="${PGDATABASE:-pdm}" "$dump"
 
-if [[ "${PDM_STORAGE_BACKEND:-s3}" == "local" ]]; then
+if [[ "${PDM_STORAGE_BACKEND:-local}" == "local" ]]; then
   log "還原檔案 → ${PDM_LOCAL_STORAGE_DIR:?}"
   mkdir -p "$PDM_LOCAL_STORAGE_DIR"
   cp -a --update=none "${BACKUP_ROOT}/files/." "${PDM_LOCAL_STORAGE_DIR}/"
