@@ -40,7 +40,9 @@ class AutoIn(BaseModel):
 
 
 def _detail(db, it):
-    return gl.item_out(it, gl.systems_configured(db), history=True)
+    from app.services import feedback
+
+    return gl.item_out(it, gl.systems_configured(db), history=True, feedback_open=feedback.open_by_item(db).get(it.id, 0))
 
 
 @router.get("")

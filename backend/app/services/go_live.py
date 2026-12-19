@@ -86,7 +86,7 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("flow.notify", P, "通知", "Email 與系統通知", "上述流程中觀察通知", "該收到的人都收到；信件連結可開", "manual", True, "smtp"),
     ("flow.search", P, "文件", "搜尋與下載權限", "用圖號、名稱、內容搜尋；檢視者下載", "找得到；檢視者只能拿浮水印 PDF", "manual", True, ""),
     ("flow.performance", P, "部署", "速度", "尖峰時段開文件庫、預覽大圖、打包下載", "頁面 3 秒內出現；大圖預覽可接受", "manual", True, ""),
-    ("flow.feedback", P, "營運", "試點意見彙整", "每週檢討會整理意見與問題", "嚴重問題 0 件；一般問題都有處理方式與時程", "manual", True, ""),
+    ("flow.feedback", P, "營運", "試點意見彙整", "同仁用右下角「意見回報」回報；每週檢討會在「意見回報」頁匯出 Excel 逐項追蹤", "嚴重問題 0 件（有嚴重回報未結案時試點不能進入下一階段）；一般問題都有負責人與期限", "manual", True, ""),
     # ---------------------------------------------------------------- 全面上線前
     ("rollout.accounts", R, "帳號", "全部門帳號與權限", "AD 群組加入全部門；設定審核群組與流程", "每位同仁角色正確；審核流程與現行簽核一致", "manual", True, ""),
     ("rollout.workflows", R, "審核發行", "審核流程與群組設定", "「群組／職務」「審核流程」依各類文件設定", "各類文件送審時走到正確的人", "manual", True, ""),
@@ -145,14 +145,14 @@ def result_out(r: GoLiveResult) -> dict:
     }
 
 
-def item_out(it: GoLiveItem, configured: dict[str, bool], history: bool = False) -> dict:
+def item_out(it: GoLiveItem, configured: dict[str, bool], history: bool = False, feedback_open: int = 0) -> dict:
     latest = it.results[-1] if it.results else None
     o = {
         "id": it.id, "code": it.code, "stage": it.stage, "module": it.module, "title": it.title, "steps": it.steps,
         "expected": it.expected, "kind": it.kind, "required": it.required, "system": it.system,
         "system_label": SYSTEMS.get(it.system, it.system), "system_configured": configured.get(it.system, True) if it.system else True,
         "assignee": _user(it.assignee), "sort": it.sort, "active": it.active,
-        "latest": result_out(latest) if latest else None, "results": len(it.results),
+        "latest": result_out(latest) if latest else None, "results": len(it.results), "feedback_open": feedback_open,
     }
     if history:
         o["history"] = [result_out(r) for r in reversed(it.results)]
@@ -163,27 +163,37 @@ def _status(it: GoLiveItem) -> str:
     return it.results[-1].status if it.results else "pending"
 
 
-def stage_summary(items: list[GoLiveItem]) -> list[dict]:
+def stage_summary(items: list[GoLiveItem], critical_open: int = 0) -> list[dict]:
+    """critical_open：未結案的嚴重意見回報（P68）；試點階段有嚴重回報未結案時不可進入下一階段。"""
     out = []
     for key, label in STAGES.items():
         rows = [i for i in items if i.stage == key and i.active]
         req = [i for i in rows if i.required]
         cnt = {s: sum(1 for i in rows if _status(i) == s) for s in ("pass", "fail", "na", "pending")}
         blocking = [i for i in req if _status(i) not in ("pass", "na")]
+        critical = critical_open if key == "pilot" else 0
         out.append({
             "key": key, "label": label, "total": len(rows), "required": len(req), **cnt,
-            "ready": bool(req) and not blocking, "blocking": len(blocking),
+            "ready": bool(req) and not blocking and not critical, "blocking": len(blocking), "critical_feedback": critical,
         })
     return out
+
+
+def _feedback_counts(db: Session) -> tuple[int, dict[int, int]]:
+    from app.services import feedback
+
+    return feedback.open_critical(db), feedback.open_by_item(db)
 
 
 def overview(db: Session, user: User) -> dict:
     items = _load(db)
     conf = systems_configured(db)
     fails = [i for i in items if i.active and _status(i) == "fail"]
+    critical, by_item = _feedback_counts(db)
     return {
-        "items": [item_out(i, conf) for i in items],
-        "stages": stage_summary(items),
+        "items": [item_out(i, conf, feedback_open=by_item.get(i.id, 0)) for i in items],
+        "stages": stage_summary(items, critical),
+        "critical_feedback": critical,
         "systems": conf,
         "failing": [{"id": i.id, "stage": i.stage, "module": i.module, "title": i.title, "note": i.results[-1].note} for i in fails],
         "mine_pending": sum(1 for i in items if i.active and i.assignee_id == user.id and _status(i) == "pending"),
@@ -393,9 +403,11 @@ def report_xlsx(db: Session) -> bytes:
     ws.append([f"匯出時間：{datetime.now().strftime('%Y-%m-%d %H:%M')}"])
     ws.append([])
     ws.append(["階段", "項目數", "必要項目", "通過", "不通過", "不適用", "未測", "判定"])
-    for s in stage_summary(items):
-        ws.append([s["label"], s["total"], s["required"], s["pass"], s["fail"], s["na"], s["pending"],
-                   "可進入下一階段" if s["ready"] else f"尚有 {s['blocking']} 項必要項目未通過"])
+    for s in stage_summary(items, _feedback_counts(db)[0]):
+        verdict = "可進入下一階段" if s["ready"] else "、".join(
+            x for x in (f"尚有 {s['blocking']} 項必要項目未通過" if s["blocking"] else "",
+                        f"{s['critical_feedback']} 件嚴重回報未結案" if s["critical_feedback"] else "") if x) or "尚無必要項目"
+        ws.append([s["label"], s["total"], s["required"], s["pass"], s["fail"], s["na"], s["pending"], verdict])
     for c in ws[4]:
         c.font = Font(bold=True)
     ws.append([])

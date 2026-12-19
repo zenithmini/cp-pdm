@@ -1307,6 +1307,8 @@ export interface Dashboard {
     gate_conditions?: number;
     gate_conditions_overdue?: number;
     go_live?: number;
+    feedback?: number;
+    feedback_replies?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -5763,6 +5765,85 @@ export interface MechRun extends MechRunRow {
   packs?: { id: number; number: string; title: string; variant: string; axis: string }[];
 }
 
+// ---------------------------------------------------------------- P68 試點意見回報
+
+export type FeedbackKind = "issue" | "idea" | "question";
+export type FeedbackSeverity = "critical" | "normal" | "minor";
+export type FeedbackStatus = "new" | "accepted" | "resolved" | "wontfix" | "duplicate";
+export const FEEDBACK_KINDS: Record<FeedbackKind, string> = { issue: "問題", idea: "建議", question: "疑問" };
+export const FEEDBACK_SEVERITIES: Record<FeedbackSeverity, string> = { critical: "嚴重", normal: "一般", minor: "建議" };
+export const FEEDBACK_STATUSES: Record<FeedbackStatus, string> = {
+  new: "新回報",
+  accepted: "處理中",
+  resolved: "已解決",
+  wontfix: "不處理",
+  duplicate: "重複",
+};
+export interface FeedbackFile {
+  id: number;
+  name: string;
+  content_type: string;
+  size: number;
+  auto: boolean;
+  comment_id: number | null;
+}
+export interface FeedbackRow {
+  id: number;
+  number: string;
+  kind: FeedbackKind;
+  kind_label: string;
+  severity: FeedbackSeverity;
+  severity_label: string;
+  title: string;
+  status: FeedbackStatus;
+  status_label: string;
+  page_url: string;
+  page_title: string;
+  reporter: { id: number; name: string } | null;
+  assignee: { id: number; name: string } | null;
+  due_on: string | null;
+  overdue: boolean;
+  go_live_item: { id: number; code: string; title: string } | null;
+  duplicate_of: { id: number; number: string; title: string } | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  unread: boolean;
+  attachments: number;
+}
+export interface FeedbackComment {
+  id: number;
+  author: { id: number; name: string } | null;
+  body: string;
+  system: boolean;
+  created_at: string;
+  files: FeedbackFile[];
+}
+export interface FeedbackDetail extends FeedbackRow {
+  body: string;
+  steps: string;
+  client_info: string;
+  resolution: string;
+  files: FeedbackFile[];
+  comments: FeedbackComment[];
+  can_handle: boolean;
+  can_admin: boolean;
+  can_reopen: boolean;
+}
+export interface FeedbackStats {
+  total: number;
+  by_status: Record<FeedbackStatus, number>;
+  by_severity: Record<FeedbackSeverity, number>;
+  open: number;
+  critical_open: number;
+  overdue: number;
+  unassigned: number;
+  week_new: number;
+  week_resolved: number;
+  avg_days: number | null;
+  week_start: string;
+}
+
 // ---------------------------------------------------------------- P67 舊圖匯入精靈
 
 export type ImportAction = "new" | "revision" | "skip" | "excluded";
@@ -5900,6 +5981,7 @@ export interface GoLiveItem {
   active: boolean;
   latest: GoLiveResult | null;
   results: number;
+  feedback_open: number;
   history?: GoLiveResult[];
 }
 export interface GoLiveStageSummary {
@@ -5913,10 +5995,12 @@ export interface GoLiveStageSummary {
   pending: number;
   ready: boolean;
   blocking: number;
+  critical_feedback: number;
 }
 export interface GoLiveOverview {
   items: GoLiveItem[];
   stages: GoLiveStageSummary[];
+  critical_feedback: number;
   systems: Record<string, boolean>;
   failing: { id: number; stage: GoLiveStage; module: string; title: string; note: string }[];
   mine_pending: number;
