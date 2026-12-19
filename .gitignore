@@ -16,3 +16,7 @@ cad-worker/work/
 deploy/certs/*
 !deploy/certs/README.md
 deploy/backups/
+
+# 舊圖匯入精靈的預設來源資料夾（放檔案用，不進版控）
+deploy/import/*
+!deploy/import/.gitkeep

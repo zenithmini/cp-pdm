@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     max_upload_mb: int = 2048
+    # P67 舊圖匯入精靈：NAS 圖面資料夾唯讀掛載的位置（compose 為 /import）；空白＝只能用瀏覽器上傳
+    import_root: str = ""
 
     # 文件編號規則（沿用公司現有編碼）：填正規表示式時，手動輸入的編號必須符合；留空則不檢查。
     # 例：^[A-Z]{2}-\d{4}-\d{3}$

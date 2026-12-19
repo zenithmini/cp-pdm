@@ -17,11 +17,11 @@
 - --folder-as-project：第一層資料夾名稱當作專案代號（沒有的專案會自動建立）
 - 可以重複執行：同一個檔名且內容相同（SHA-256）的檔案會跳過
 - 每個檔案各自提交，一個失敗不影響其他檔案；結果寫入 CSV 報表
+- 規則與網頁「舊圖匯入」精靈共用（app/services/importer.py）；精靈另有預覽、逐筆修正、料號與抽查
 """
 
 import argparse
 import csv
-import mimetypes
 import re
 import sys
 from pathlib import Path
@@ -30,67 +30,20 @@ from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.main import init_db
-from app.models import Document, DocType, DocumentVersion, FileObject, Project, User
-from app.services import versioning
-from app.services.versioning import Upload, VersioningError, revision_key, split_number
+from app.models import User
+from app.services.importer import (  # noqa: F401 — guess_type、should_skip 供舊程式沿用
+    after_commit,
+    already_imported,
+    extract,
+    get_or_create_project,
+    guess_type,
+    import_file,
+    make_upload,
+    should_skip,
+    sort_key,
+)
+from app.services.importer import decide as _decide
 from app.storage import spool_upload
-from app.services import cad
-from app.tasks import schedule_thumbnail
-
-TYPE_BY_EXT = {
-    DocType.model_3d: {"sldprt", "sldasm", "ipt", "iam", "step", "stp", "igs", "iges", "x_t", "stl", "glb", "gltf", "3dm"},
-    DocType.drawing_2d: {"slddrw", "idw", "dwg", "dxf"},
-}
-SKIP_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
-SKIP_EXT = {"bak", "tmp", "lck", "swp", "log"}
-
-
-def guess_type(path: Path) -> DocType:
-    ext = path.suffix.lower().lstrip(".")
-    for doc_type, exts in TYPE_BY_EXT.items():
-        if ext in exts:
-            return doc_type
-    return DocType.other
-
-
-def should_skip(path: Path) -> bool:
-    name = path.name.lower()
-    return (
-        name in SKIP_NAMES
-        or name.startswith(("~$", "."))
-        or path.suffix.lower().lstrip(".") in SKIP_EXT
-        or any(part.startswith(".") or part == "#recycle" for part in path.parts)
-    )
-
-
-def already_imported(db, filename: str, sha256: str) -> bool:
-    return bool(
-        db.scalar(
-            select(DocumentVersion.id)
-            .join(FileObject, DocumentVersion.file_id == FileObject.id)
-            .where(DocumentVersion.filename == filename, FileObject.sha256 == sha256)
-        )
-    )
-
-
-def get_or_create_project(db, code: str) -> Project:
-    p = db.scalar(select(Project).where(Project.code == code))
-    if not p:
-        p = Project(code=code, name=code, description="由 NAS 匯入自動建立")
-        db.add(p)
-        db.flush()
-    return p
-
-
-def sort_key(path: Path, number_re: re.Pattern | None) -> tuple:
-    if number_re and (m := number_re.search(path.stem)):
-        number = m.group(1) if m.groups() else m.group(0)
-        try:
-            base, rev = split_number(number, guess_type(path))
-        except VersioningError:
-            return (number, ())
-        return (base, revision_key(rev) if rev else ())
-    return ("", ())
 
 
 def run(args: argparse.Namespace) -> int:
@@ -103,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
 
     files = [p for p in root.rglob("*") if p.is_file() and not should_skip(p.relative_to(root))]
     # 同一個圖號主體依版次由舊到新匯入，舊版次才會成為版本歷史
-    files.sort(key=lambda p: (sort_key(p, number_re), p.as_posix()))
+    files.sort(key=lambda p: (sort_key(extract(p.stem, number_re)[0], guess_type(p)), p.as_posix()))
     print(f"找到 {len(files)} 個檔案")
 
     counts = {"imported": 0, "skipped": 0, "error": 0}
@@ -128,91 +81,35 @@ def run(args: argparse.Namespace) -> int:
                         row["message"] = "已匯入過"
                         counts["skipped"] += 1
                         continue
-
-                    number = None
-                    title = path.stem
+                    candidate, title = extract(path.stem, number_re)
                     doc_type = guess_type(path)
-                    target = None  # 已存在的同號文件：這個檔案匯入成它的新版次
-                    revision = None
-                    if number_re and (m := number_re.search(path.stem)):
-                        # 「RSH320AB0003 主殼」→ 名稱只留「主殼」
-                        title = (path.stem[: m.start()] + path.stem[m.end() :]).strip(" -_") or path.stem
-                        candidate = m.group(1) if m.groups() else m.group(0)
-                        try:
-                            base, revision = split_number(candidate, doc_type)
-                        except VersioningError as e:
-                            row["message"] = f"{e.message}，改用自動編號"
-                            base = None
-                        if base:
-                            exists = db.scalar(
-                                select(Document).where(Document.doc_number == base, Document.doc_type == doc_type)
-                            )
-                            if exists and revision and revision_key(revision) > revision_key(exists.revision):
-                                target = exists
-                                number = candidate
-                            elif exists:
-                                row["message"] = f"編號 {candidate} 重複，改用自動編號"
-                            else:
-                                number = candidate
 
                     if args.dry_run:
-                        row["result"] = "would_import_revision" if target else "would_import"
+                        action, number, _, message, _ = _decide(db, candidate, doc_type)
+                        row["result"] = "would_import_revision" if action == "revision" else "would_import"
                         row["doc_number"] = number or "(自動)"
-                        counts["imported"] += 1
-                        continue
-
-                    upload = Upload(
-                        path=tmp,
-                        sha256=sha,
-                        size=size,
-                        filename=path.name,
-                        content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
-                    )
-                    if target:
-                        v = versioning.import_revision(
-                            db, target, user, upload, revision, comment="由 NAS 匯入", released=args.released
-                        )
-                        db.commit()
-                        if v.file.preview_status == "pending":
-                            schedule_thumbnail(v.file.id, v.filename)
-                        cad.schedule(db, v)  # SolidWorks／DWG 交給 CAD Worker
-                        row["result"] = "imported_revision"
-                        row["doc_number"] = target.full_number
+                        row["message"] = message
                         counts["imported"] += 1
                         continue
 
                     project = fixed_project
                     if args.folder_as_project and "/" in rel:
                         project = get_or_create_project(db, rel.split("/", 1)[0])
-
-                    doc = versioning.create_document(
-                        db,
-                        user,
-                        title=title,
-                        doc_type=doc_type,
-                        upload=upload,
-                        project_id=project.id if project else None,
-                        attributes={"來源路徑": rel},
-                        comment="由 NAS 匯入",
-                        doc_number=number,
-                        numbering_mode="import",
+                    result, doc, v, message = import_file(
+                        db, user, make_upload(tmp, sha, size, path.name), rel, candidate, title, doc_type, project, args.released
                     )
-                    if args.released:
-                        versioning.release(db, doc, user, action="import_release")
                     db.commit()
-                    v = doc.latest_version
-                    if v.file.preview_status == "pending":
-                        schedule_thumbnail(v.file.id, v.filename)
-                    cad.schedule(db, v)  # SolidWorks／DWG 交給 CAD Worker
-                    row["result"] = "imported"
+                    after_commit(v)
+                    row["result"] = result
                     row["doc_number"] = doc.full_number
+                    row["message"] = message
                     counts["imported"] += 1
                 finally:
                     tmp.unlink(missing_ok=True)
-            except (OSError, VersioningError, Exception) as e:  # noqa: BLE001 — 單一檔案失敗不中斷整批
+            except Exception as e:  # noqa: BLE001 — 單一檔案失敗不中斷整批
                 db.rollback()
                 row["result"] = "error"
-                row["message"] = str(e)
+                row["message"] = getattr(e, "message", None) or str(e)
                 counts["error"] += 1
             if i % 100 == 0:
                 print(f"  {i}/{len(files)}")
