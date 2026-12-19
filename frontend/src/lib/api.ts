@@ -5763,6 +5763,111 @@ export interface MechRun extends MechRunRow {
   packs?: { id: number; number: string; title: string; variant: string; axis: string }[];
 }
 
+// ---------------------------------------------------------------- P67 舊圖匯入精靈
+
+export type ImportAction = "new" | "revision" | "skip" | "excluded";
+export type ImportStatus = "draft" | "analyzing" | "ready" | "running" | "done" | "cancelled" | "failed";
+export interface ImportCounts {
+  files: number;
+  size: number;
+  new: number;
+  revision: number;
+  skip: number;
+  excluded: number;
+  problem: number;
+  todo: number;
+  done: number;
+  error: number;
+  pending: number;
+  item_missing: number;
+  item_create: number;
+  sampled: number;
+  checked: number;
+  wrong: number;
+}
+export interface ImportPostprocess {
+  items_created?: number;
+  items_existing?: number;
+  item_errors?: string[];
+  content_queued?: number;
+  titleblock_queued?: number;
+  queue_error?: string;
+  versions?: number;
+  preview?: Record<string, number>;
+  content?: Record<string, number>;
+  cad?: Record<string, number>;
+  titleblock?: { total: number; done: number };
+}
+export interface ImportBatch {
+  id: number;
+  name: string;
+  source: "mount" | "upload";
+  source_path: string;
+  project: { id: number; code: string; name: string } | null;
+  folder_as_project: boolean;
+  number_regex: string;
+  released: boolean;
+  status: ImportStatus;
+  message: string;
+  progress: number;
+  total: number;
+  sample_size: number;
+  cancel_requested: boolean;
+  created_by: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  counts: ImportCounts;
+  postprocess?: ImportPostprocess;
+  default_regex?: string;
+  samples?: string[];
+}
+export interface ImportRow {
+  id: number;
+  seq: number;
+  rel_path: string;
+  name: string;
+  size: number;
+  doc_number: string;
+  title: string;
+  doc_type: "model_3d" | "drawing_2d" | "other";
+  revision: string;
+  action: ImportAction;
+  problem: string;
+  fix_number: string;
+  fix_title: string;
+  fix_type: string;
+  excluded: boolean;
+  status: "pending" | "done" | "skipped" | "error";
+  error: string;
+  document: { id: number; number: string; title: string; revision: string } | null;
+  version_id: number | null;
+  item_match: "existing" | "part" | "missing" | "none";
+  create_item: boolean;
+  sampled: boolean;
+  check_result: "" | "ok" | "wrong";
+  check_note: string;
+  checked_by: string | null;
+  checked_at: string | null;
+}
+export interface ImportBrowse {
+  available: boolean;
+  path: string;
+  dirs: string[];
+  files: number;
+  size: number;
+  samples: string[];
+  truncated: boolean;
+}
+export interface ImportRegexResult {
+  name: string;
+  number: string;
+  title: string;
+  doc_type: string;
+  revision: string;
+  problem: string;
+}
+
 // ---------------------------------------------------------------- P66 上線驗收
 
 export type GoLiveStage = "deploy" | "pilot" | "rollout";
@@ -5772,7 +5877,7 @@ export interface GoLiveResult {
   status: GoLiveStatus;
   status_label: string;
   note: string;
-  source: "manual" | "auto";
+  source: "manual" | "auto" | "import";
   attachment: { name: string; type: string } | null;
   tester: { id: number; name: string } | null;
   created_at: string | null;
