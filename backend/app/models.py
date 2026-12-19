@@ -3248,6 +3248,81 @@ class ImportRow(Base):
     checked_by: Mapped[User | None] = relationship()
 
 
+class Feedback(Base):
+    """P68 試點意見回報：所有同仁可回報，管理員分派處理；嚴重回報未結案時試點驗收不通過。"""
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="issue")  # issue 問題 / idea 建議 / question 疑問
+    severity: Mapped[str] = mapped_column(String(10), default="normal", index=True)  # critical / normal / minor
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[str] = mapped_column(Text, default="")
+    page_url: Mapped[str] = mapped_column(String(500), default="")
+    page_title: Mapped[str] = mapped_column(String(200), default="")
+    client_info: Mapped[str] = mapped_column(String(500), default="")
+    # new 新回報 / accepted 處理中 / resolved 已解決 / wontfix 不處理 / duplicate 重複
+    status: Mapped[str] = mapped_column(String(10), default="new", index=True)
+    reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    go_live_item_id: Mapped[int | None] = mapped_column(ForeignKey("go_live_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("feedbacks.id", ondelete="SET NULL"), nullable=True)
+    resolution: Mapped[str] = mapped_column(Text, default="")
+    # 回報人未讀：處理端最後動作時間 > 回報人最後查看時間
+    activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reporter_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    reporter: Mapped[User | None] = relationship(foreign_keys=[reporter_id])
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    go_live_item: Mapped["GoLiveItem | None"] = relationship()
+    duplicate_of: Mapped["Feedback | None"] = relationship(remote_side=[id])
+    attachments: Mapped[list["FeedbackAttachment"]] = relationship(
+        back_populates="feedback", cascade="all, delete-orphan", order_by="FeedbackAttachment.id")
+    comments: Mapped[list["FeedbackComment"]] = relationship(
+        back_populates="feedback", cascade="all, delete-orphan", order_by="FeedbackComment.id")
+
+
+class FeedbackComment(Base):
+    """回報的回覆串：管理員回覆、回報人補充與狀態變更紀錄（system=True）。"""
+
+    __tablename__ = "feedback_comments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feedback_id: Mapped[int] = mapped_column(ForeignKey("feedbacks.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    system: Mapped[bool] = mapped_column(default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    feedback: Mapped[Feedback] = relationship(back_populates="comments")
+    author: Mapped[User | None] = relationship()
+
+
+class FeedbackAttachment(Base):
+    """回報附件：自動截圖、貼上或選檔的圖片與 PDF；comment_id 有值時屬於某則回覆。"""
+
+    __tablename__ = "feedback_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    feedback_id: Mapped[int] = mapped_column(ForeignKey("feedbacks.id", ondelete="CASCADE"), index=True)
+    comment_id: Mapped[int | None] = mapped_column(ForeignKey("feedback_comments.id", ondelete="CASCADE"), nullable=True)
+    key: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    auto: Mapped[bool] = mapped_column(default=False, server_default=false())  # 自動截圖
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    feedback: Mapped[Feedback] = relationship(back_populates="attachments")
+
+
 class CommonFit(Base):
     """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
 
