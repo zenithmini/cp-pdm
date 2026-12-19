@@ -3323,6 +3323,55 @@ class FeedbackAttachment(Base):
     feedback: Mapped[Feedback] = relationship(back_populates="attachments")
 
 
+class HelpArticle(Base):
+    """P69 說明中心：操作教學文章（Markdown）；內建文章由 app/help_defaults.py 載入，管理員可修改。"""
+
+    __tablename__ = "help_articles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(20), default="basics")
+    audience: Mapped[list] = mapped_column(JSON, default=list)  # all / engineer / approver / viewer / admin
+    paths: Mapped[list] = mapped_column(JSON, default=list)  # 對應頁面路徑，例如 ["/numbers"]
+    body: Mapped[str] = mapped_column(Text, default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    published: Mapped[bool] = mapped_column(default=True, server_default=true())
+    builtin: Mapped[bool] = mapped_column(default=False, server_default=false())
+    edited: Mapped[bool] = mapped_column(default=False, server_default=false())
+    builtin_rev: Mapped[int] = mapped_column(Integer, default=0)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    updated_by: Mapped[User | None] = relationship()
+
+
+class HelpImage(Base):
+    """說明文章用的圖片。"""
+
+    __tablename__ = "help_images"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class HelpRead(Base):
+    """誰讀過哪篇說明（教育訓練檢查用）。"""
+
+    __tablename__ = "help_reads"
+    __table_args__ = (UniqueConstraint("user_id", "article_id", name="uq_help_reads_user_article"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    article_id: Mapped[int] = mapped_column(ForeignKey("help_articles.id", ondelete="CASCADE"), index=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class CommonFit(Base):
     """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
 
