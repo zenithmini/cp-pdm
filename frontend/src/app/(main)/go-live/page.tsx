@@ -29,6 +29,7 @@ import {
   Upload,
   type UploadFile,
 } from "antd";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api, authUrl, type GoLiveItem, type GoLiveOverview, type GoLiveResult, type GoLiveStage, type GoLiveStatus, type User } from "@/lib/api";
@@ -409,8 +410,10 @@ function GoLivePage() {
                             可進入下一階段
                           </Tag>
                         ) : (
-                          <Tag color={s.fail ? "red" : "default"} data-testid={`golive-ready-${s.key}`}>
-                            {s.blocking} 項必要未通過
+                          <Tag color={s.fail || s.critical_feedback ? "red" : "default"} data-testid={`golive-ready-${s.key}`}>
+                            {[s.blocking ? `${s.blocking} 項必要未通過` : "", s.critical_feedback ? `${s.critical_feedback} 件嚴重回報未結案` : ""]
+                              .filter(Boolean)
+                              .join("・") || (s.required ? "" : "尚無必要項目")}
                           </Tag>
                         )}
                       </Space>
@@ -430,6 +433,21 @@ function GoLivePage() {
               );
             })}
           </Row>
+
+          {ov.critical_feedback > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              data-testid="golive-critical-feedback"
+              message={`${ov.critical_feedback} 件嚴重意見回報未結案，試點階段暫不能進入下一階段`}
+              action={
+                <Link href="/feedback?scope=all&status=open">
+                  <Button size="small">前往意見回報</Button>
+                </Link>
+              }
+            />
+          )}
 
           {ov.failing.length > 0 && (
             <Alert
@@ -503,6 +521,11 @@ function GoLivePage() {
                       {!r.required && <Tag>選擇性</Tag>}
                       {r.kind === "auto" && <Tag color="blue">自動檢查</Tag>}
                       {!r.active && <Tag>已停用</Tag>}
+                      {r.feedback_open > 0 && (
+                        <Link href={`/feedback?scope=all&status=open&item=${r.id}`} onClick={(e) => e.stopPropagation()}>
+                          <Tag color="volcano">{r.feedback_open} 筆未結案回報</Tag>
+                        </Link>
+                      )}
                     </Space>
                     <div style={{ fontSize: 12, color: "rgba(0,0,0,0.55)" }}>預期：{r.expected}</div>
                   </>

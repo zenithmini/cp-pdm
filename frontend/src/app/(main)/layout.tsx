@@ -2,6 +2,7 @@
 
 import {
   CloudUploadOutlined,
+  MessageOutlined,
   FlagOutlined,
   BlockOutlined,
   BuildOutlined,
@@ -62,6 +63,7 @@ import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import FeedbackButton from "@/components/FeedbackButton";
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
@@ -185,6 +187,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "system",
     "go-live",
     "imports",
+    "feedback",
     "account",
   ];
   const selected =
@@ -320,6 +323,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "prototypes",
           icon: <BugOutlined />,
           label: <Link href="/prototypes">試作問題</Link>,
+        },
+        {
+          key: "feedback",
+          icon: <MessageOutlined />,
+          label: <Link href="/feedback">意見回報</Link>,
         },
         {
           key: "estimates",
@@ -569,9 +577,10 @@ function Shell({ children }: { children: React.ReactNode }) {
               </Button>
             </Space>
           </Layout.Header>
-          <Layout.Content style={{ padding: 24 }}>
+          <Layout.Content style={{ padding: "24px 24px 80px" }}>
             {mustChange && pathname !== "/account" ? <Spin /> : children}
           </Layout.Content>
+          {!mustChange && <FeedbackButton />}
         </Layout>
       </Layout>
     </SessionContext.Provider>

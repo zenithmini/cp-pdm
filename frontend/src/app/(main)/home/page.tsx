@@ -82,6 +82,10 @@ export default function HomePage() {
       ? [{ key: "dr_actions", title: "我的設計審查待辦", value: c.dr_actions, href: "/design-reviews?tab=actions" }]
       : []),
     ...(c.go_live ? [{ key: "go_live", title: "上線驗收待測", value: c.go_live, href: "/go-live?mine=1" }] : []),
+    ...(c.feedback ? [{ key: "feedback", title: "意見回報待處理", value: c.feedback, href: "/feedback?todo=1" }] : []),
+    ...(c.feedback_replies
+      ? [{ key: "feedback_replies", title: "我的回報有新回覆", value: c.feedback_replies, href: "/feedback?scope=mine" }]
+      : []),
     ...(c.gates_to_sign ? [{ key: "gates_to_sign", title: "待我簽核的設計閘門", value: c.gates_to_sign, href: "/gates" }] : []),
     ...(c.gate_conditions ? [{ key: "gate_conditions", title: "我的閘門附帶條件", value: c.gate_conditions, href: "/gates" }] : []),
     ...(c.numbers_expiring
