@@ -6001,7 +6001,7 @@ export interface GoLiveResult {
   status: GoLiveStatus;
   status_label: string;
   note: string;
-  source: "manual" | "auto" | "import";
+  source: "manual" | "auto" | "import" | "accounts";
   attachment: { name: string; type: string } | null;
   tester: { id: number; name: string } | null;
   created_at: string | null;
@@ -6402,4 +6402,82 @@ export interface CalcParts {
   criteria: CalcPartCriterion[];
   items: CalcPartCandidate[];
   prefill: CalcPartPrefill | null;
+}
+
+// ---------- P70 帳號權限檢查 ----------
+export type AccessLevel = "error" | "warning";
+export interface AccessFlag {
+  code: string;
+  level: AccessLevel;
+  title: string;
+}
+export interface AccessRow {
+  id: number;
+  username: string;
+  display_name: string;
+  department: string;
+  role: Role;
+  auth_source: "local" | "ldap";
+  email: string;
+  status: "active" | "disabled" | "pending";
+  groups: string[];
+  steps: string[];
+  delegations: string[];
+  last_login: string | null;
+  flags: AccessFlag[];
+}
+export interface AccessOverview {
+  rows: AccessRow[];
+  departments: string[];
+  summary: { errors: number; warnings: number };
+}
+export interface AccessCheck {
+  code: string;
+  level: AccessLevel;
+  title: string;
+  detail: string;
+  users: { id: number; name: string; username: string }[];
+  link: string;
+}
+export interface AccessChecks {
+  items: AccessCheck[];
+  errors: number;
+  warnings: number;
+}
+export interface SimApprover {
+  id: number;
+  name: string;
+  delegates: string[];
+}
+export interface SimStep {
+  name: string;
+  applies: boolean;
+  reason: string;
+  condition: string;
+  order: number | null;
+  groups: { group: string; mode: "any" | "all"; blocked: boolean; excluded_submitter: boolean; approvers: SimApprover[] }[];
+}
+export interface SimResult {
+  template: { id: number; name: string; is_default: boolean; from_project: boolean } | null;
+  steps: SimStep[];
+  blocked: boolean;
+  error: string;
+}
+export interface HandoverItem {
+  id: number;
+  title: string;
+  link: string;
+}
+export interface HandoverInfo {
+  user: { id: number; name: string; username: string; status: AccessRow["status"]; department: string; role: Role; auth_source: string };
+  transferable: { key: string; label: string; items: HandoverItem[] }[];
+  manual: { key: string; label: string; hint: string; items: HandoverItem[] }[];
+  groups: { id: number; name: string; ldap_group: string }[];
+}
+export interface HandoverResult {
+  moved: Record<string, number>;
+  total: number;
+  groups: string[];
+  delegated: boolean;
+  disabled: boolean;
 }

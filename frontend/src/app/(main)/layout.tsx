@@ -189,6 +189,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "system",
     "go-live",
     "imports",
+    "access-review",
     "feedback",
     "help",
     "account",
@@ -501,6 +502,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "workflows",
                 icon: <PartitionOutlined />,
                 label: <Link href="/workflows">審核流程</Link>,
+              },
+              {
+                key: "access-review",
+                icon: <SafetyOutlined />,
+                label: <Link href="/access-review">帳號權限檢查</Link>,
               },
               {
                 key: "audit",
