@@ -86,6 +86,9 @@ export default function HomePage() {
     ...(c.feedback_replies
       ? [{ key: "feedback_replies", title: "我的回報有新回覆", value: c.feedback_replies, href: "/feedback?scope=mine" }]
       : []),
+    ...(c.maintenance_due
+      ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
+      : []),
     ...(c.gates_to_sign ? [{ key: "gates_to_sign", title: "待我簽核的設計閘門", value: c.gates_to_sign, href: "/gates" }] : []),
     ...(c.gate_conditions ? [{ key: "gate_conditions", title: "我的閘門附帶條件", value: c.gate_conditions, href: "/gates" }] : []),
     ...(c.numbers_expiring

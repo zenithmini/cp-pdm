@@ -190,6 +190,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "go-live",
     "imports",
     "access-review",
+    "maintenance",
     "feedback",
     "help",
     "account",
@@ -532,6 +533,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "go-live",
                 icon: <FlagOutlined />,
                 label: <Link href="/go-live">上線驗收</Link>,
+              },
+              {
+                key: "maintenance",
+                icon: <ScheduleOutlined />,
+                label: <Link href="/maintenance">例行維護</Link>,
               },
               {
                 key: "imports",
