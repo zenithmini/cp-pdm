@@ -64,7 +64,8 @@ def check_storage() -> dict:
     from app.storage import get_storage
 
     s = get_settings()
-    label = "MinIO 檔案儲存" if s.storage_backend == "s3" else "本機檔案儲存"
+    label = "S3 檔案儲存" if s.storage_backend == "s3" else "檔案儲存（主機磁碟）"
+    hint = "確認 S3 服務與 PDM_S3_* 設定" if s.storage_backend == "s3" else f"確認 {s.local_storage_dir} 已掛載（docker volume pdmfiles）且可寫入"
     probe = f"_healthcheck/{utcnow().isoformat()}".encode()
     try:
         st = get_storage()
@@ -72,7 +73,7 @@ def check_storage() -> dict:
         if st.read_bytes("_healthcheck/probe") != probe:
             raise RuntimeError("讀回的內容不一致")
     except Exception as e:  # noqa: BLE001
-        return _item("storage", label, "error", f"讀寫測試失敗：{e}", "確認 MinIO 容器與 PDM_S3_* 設定")
+        return _item("storage", label, "error", f"讀寫測試失敗：{e}", hint)
     return _item("storage", label, "ok", "讀寫測試正常")
 
 

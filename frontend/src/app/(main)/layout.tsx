@@ -182,6 +182,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "api-keys",
     "cad-worker",
     "system",
+    "go-live",
     "account",
   ];
   const selected =
@@ -502,6 +503,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "system",
                 icon: <DashboardOutlined />,
                 label: <Link href="/system">系統狀態</Link>,
+              },
+              {
+                key: "go-live",
+                icon: <FlagOutlined />,
+                label: <Link href="/go-live">上線驗收</Link>,
               },
               {
                 key: "ai-settings",

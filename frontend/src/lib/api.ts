@@ -1306,6 +1306,7 @@ export interface Dashboard {
     gates_to_sign?: number;
     gate_conditions?: number;
     gate_conditions_overdue?: number;
+    go_live?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -5760,6 +5761,62 @@ export interface MechRun extends MechRunRow {
   notes: string[];
   extra: MechResult["extra"];
   packs?: { id: number; number: string; title: string; variant: string; axis: string }[];
+}
+
+// ---------------------------------------------------------------- P66 上線驗收
+
+export type GoLiveStage = "deploy" | "pilot" | "rollout";
+export type GoLiveStatus = "pass" | "fail" | "na";
+export interface GoLiveResult {
+  id: number;
+  status: GoLiveStatus;
+  status_label: string;
+  note: string;
+  source: "manual" | "auto";
+  attachment: { name: string; type: string } | null;
+  tester: { id: number; name: string } | null;
+  created_at: string | null;
+}
+export interface GoLiveItem {
+  id: number;
+  code: string;
+  stage: GoLiveStage;
+  module: string;
+  title: string;
+  steps: string;
+  expected: string;
+  kind: "manual" | "auto";
+  required: boolean;
+  system: string;
+  system_label: string;
+  system_configured: boolean;
+  assignee: { id: number; name: string } | null;
+  sort: number;
+  active: boolean;
+  latest: GoLiveResult | null;
+  results: number;
+  history?: GoLiveResult[];
+}
+export interface GoLiveStageSummary {
+  key: GoLiveStage;
+  label: string;
+  total: number;
+  required: number;
+  pass: number;
+  fail: number;
+  na: number;
+  pending: number;
+  ready: boolean;
+  blocking: number;
+}
+export interface GoLiveOverview {
+  items: GoLiveItem[];
+  stages: GoLiveStageSummary[];
+  systems: Record<string, boolean>;
+  failing: { id: number; stage: GoLiveStage; module: string; title: string; note: string }[];
+  mine_pending: number;
+  stage_labels: Record<GoLiveStage, string>;
+  system_labels: Record<string, string>;
 }
 
 // ---------------------------------------------------------------- P65 機種計算包與規格表

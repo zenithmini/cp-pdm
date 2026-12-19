@@ -1,5 +1,6 @@
 # PDM 部署：docker compose --env-file .env up -d --build
-# 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、MinIO、Redis、後端 API、背景 Worker、前端、每日備份
+# 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、Redis、後端 API、背景 Worker、前端、每日備份
+# 檔案存在 docker volume「pdmfiles」（後端與 Worker 共用），每日備份複製到 NAS
 # 上線前請依 上線檢查清單.md 逐項確認
 
 x-backend-env: &backend-env
@@ -9,11 +10,9 @@ x-backend-env: &backend-env
   PDM_SECRET_KEY: ${PDM_SECRET_KEY}
   PDM_ADMIN_USERNAME: ${PDM_ADMIN_USERNAME:-admin}
   PDM_ADMIN_PASSWORD: ${PDM_ADMIN_PASSWORD}
-  PDM_STORAGE_BACKEND: s3
-  PDM_S3_ENDPOINT_URL: http://minio:9000
-  PDM_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
-  PDM_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-  PDM_S3_BUCKET: pdm-files
+  # 檔案儲存：主機磁碟（docker volume pdmfiles）。MinIO 自 2025 年底不再提供免費映像，改用本機儲存
+  PDM_STORAGE_BACKEND: local
+  PDM_LOCAL_STORAGE_DIR: /data/files
   PDM_TASK_MODE: celery
   PDM_REDIS_URL: redis://redis:6379/0
   # 文件編號與版次（版次是圖號末兩碼：RSH320AB0003 = 03 版）
@@ -98,23 +97,6 @@ services:
       interval: 5s
       retries: 20
 
-  minio:
-    image: minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    volumes:
-      - miniodata:/data
-    ports:
-      # MinIO 管理介面只開在主機本機；要用時在自己電腦執行 ssh -L 9001:127.0.0.1:9001 主機，再開 http://localhost:9001
-      - "127.0.0.1:9001:9001"
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 20
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -126,6 +108,7 @@ services:
     restart: unless-stopped
     environment: *backend-env
     volumes:
+      - pdmfiles:/data/files
       - ./certs:/certs:ro  # AD 的根憑證（PDM_LDAP_CA_FILE=/certs/ad-root.crt）
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
@@ -135,7 +118,6 @@ services:
       start_period: 20s
     depends_on:
       postgres: { condition: service_healthy }
-      minio: { condition: service_healthy }
       redis: { condition: service_started }
 
   worker:
@@ -145,6 +127,7 @@ services:
     command: celery -A app.tasks worker -B -l info --concurrency 2 --schedule /tmp/celerybeat-schedule
     environment: *backend-env
     volumes:
+      - pdmfiles:/data/files
       - ./certs:/certs:ro
     depends_on:
       - backend
@@ -176,10 +159,8 @@ services:
       PGUSER: pdm
       PGDATABASE: pdm
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      PDM_S3_ENDPOINT_URL: http://minio:9000
-      PDM_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
-      PDM_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      PDM_S3_BUCKET: pdm-files
+      PDM_STORAGE_BACKEND: local
+      PDM_LOCAL_STORAGE_DIR: /data/files
       PDM_SECRET_KEY: ${PDM_SECRET_KEY}
       PDM_BACKEND_URL: http://backend:8000
       PDM_BACKUP_CRON: ${PDM_BACKUP_CRON:-30 2 * * *}
@@ -187,9 +168,9 @@ services:
       PDM_BACKUP_REQUIRE_MARKER: ${PDM_BACKUP_REQUIRE_MARKER:-true}
     volumes:
       - ${PDM_BACKUP_DIR:?請在 .env 設定 PDM_BACKUP_DIR（NAS 掛載的備份資料夾）}:/backup
+      - pdmfiles:/data/files
     depends_on:
       postgres: { condition: service_healthy }
-      minio: { condition: service_healthy }
 
   # 公司內部本機模型（選用）：docker compose --profile ai-local up -d
   # 第一次使用先下載模型：docker compose exec ollama ollama pull qwen3 ; docker compose exec ollama ollama pull bge-m3
@@ -209,6 +190,6 @@ volumes:
   caddydata:
   caddyconfig:
   ollamadata:
+  pdmfiles:
   pgdata:
-  miniodata:
   redisdata:

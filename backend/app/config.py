@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin123"
 
-    # 檔案儲存：s3（MinIO）或 local
+    # 檔案儲存：local（主機磁碟，部署預設）或 s3（外部 S3 相容儲存）
     storage_backend: str = "s3"
     local_storage_dir: str = "./data/files"
     s3_endpoint_url: str = "http://localhost:9000"
@@ -146,7 +146,7 @@ def production_problems(s: Settings) -> list[str]:
         if isinstance(value, str) and "change-me" in value.lower() and name != "secret_key":
             problems.append(f"PDM_{name.upper()} 仍是範例值（含 change-me），請改成自己的設定")
     if s.storage_backend == "s3" and s.s3_secret_key in ("pdm-secret", "minioadmin"):
-        problems.append("PDM_S3_SECRET_KEY（MINIO_ROOT_PASSWORD）不能用預設值")
+        problems.append("PDM_S3_SECRET_KEY 不能用預設值")
     if s.ldap_enabled:
         urls = [u.strip().lower() for u in s.ldap_url.split(",") if u.strip()]
         if not urls or not s.ldap_base_dn:

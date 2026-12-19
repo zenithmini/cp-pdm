@@ -3127,6 +3127,52 @@ class CalcPackRelease(Base):
     released_by: Mapped[User] = relationship()
 
 
+class GoLiveItem(Base):
+    """P66 上線驗收項目：依階段（部署、試點、全面上線前）與模組分組；auto 由部署檢查腳本回寫。"""
+
+    __tablename__ = "go_live_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True)
+    stage: Mapped[str] = mapped_column(String(20), default="pilot", index=True)
+    module: Mapped[str] = mapped_column(String(40), default="")
+    title: Mapped[str] = mapped_column(String(200))
+    steps: Mapped[str] = mapped_column(Text, default="")
+    expected: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(10), default="manual")
+    required: Mapped[bool] = mapped_column(default=True, server_default=true())
+    system: Mapped[str] = mapped_column(String(10), default="")
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    assignee: Mapped[User | None] = relationship()
+    results: Mapped[list["GoLiveResult"]] = relationship(
+        back_populates="item", cascade="all, delete-orphan", order_by="GoLiveResult.id"
+    )
+
+
+class GoLiveResult(Base):
+    """驗收結果：保留歷史，最新一筆是目前狀態。"""
+
+    __tablename__ = "go_live_results"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("go_live_items.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(10), default="manual")
+    attachment_key: Mapped[str] = mapped_column(String(255), default="")
+    attachment_name: Mapped[str] = mapped_column(String(255), default="")
+    attachment_type: Mapped[str] = mapped_column(String(100), default="")
+    tester_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    item: Mapped[GoLiveItem] = relationship(back_populates="results")
+    tester: Mapped[User | None] = relationship()
+
+
 class CommonFit(Base):
     """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
 

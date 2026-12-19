@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PDM 備份：資料庫完整備份（pg_dump）＋ 檔案增量複製（mc mirror），結果回報給 PDM 後端（系統狀態頁）。
+# PDM 備份：資料庫完整備份（pg_dump）＋ 檔案增量複製（本機儲存用 cp，外部 S3 用 mc mirror），結果回報給 PDM 後端（系統狀態頁）。
 # 手動執行：docker compose run --rm backup backup.sh
 set -Eeuo pipefail
 
@@ -80,7 +80,7 @@ log "資料庫備份完成：$((db_size / 1024)) KB"
 
 # ---------------------------------------------------------------- 3. 檔案（增量）
 step="檔案備份"
-if [[ "${PDM_STORAGE_BACKEND:-s3}" == "local" ]]; then
+if [[ "${PDM_STORAGE_BACKEND:-local}" == "local" ]]; then
   src="${PDM_LOCAL_STORAGE_DIR:?}"
   log "複製本機檔案 ${src} → ${BACKUP_ROOT}/files"
   cp -a --update=none "${src}/." "${BACKUP_ROOT}/files/"
