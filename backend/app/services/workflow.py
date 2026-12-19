@@ -140,9 +140,14 @@ def delegates_of(db: Session, user_ids: set[int]) -> dict[int, list[User]]:
 # ---------- 簽核資格 ----------
 
 
-def _eligible(group: Group, request: ReviewRequest) -> list[User]:
+def eligible_members(group: Group, submitter_id: int | None) -> list[User]:
+    """群組裡可以簽核的人：啟用中，而且不是送審人（除非允許自己審自己）。P70 流程試算也用這個。"""
     allow_self = get_settings().allow_self_approval
-    return [u for u in group.members if u.is_active and (allow_self or u.id != request.submitted_by_id)]
+    return [u for u in group.members if u.is_active and (allow_self or u.id != submitter_id)]
+
+
+def _eligible(group: Group, request: ReviewRequest) -> list[User]:
+    return eligible_members(group, request.submitted_by_id)
 
 
 def _current(step: ReviewStep) -> list[ReviewDecision]:
@@ -206,11 +211,9 @@ def _step_label(step: ReviewStep) -> str:
 
 
 def _check_steps(steps: list[WorkflowStep], submitter: User) -> None:
-    allow_self = get_settings().allow_self_approval
     for st in steps:
         for lane in st.groups:
-            eligible = [u for u in lane.group.members if u.is_active and (allow_self or u.id != submitter.id)]
-            if not eligible:
+            if not eligible_members(lane.group, submitter.id):
                 raise VersioningError(
                     409,
                     f"關卡「{st.name}」的群組「{lane.group.name}」沒有可以簽核的成員（送審人不能審核自己的單），請管理員調整",

@@ -3,6 +3,7 @@
 import { CopyOutlined, KeyOutlined, PlusOutlined, SyncOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role, type TsRate, type User } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
@@ -295,6 +296,18 @@ export default function UsersPage() {
                   )}
                   {u.must_change_password && <Tag>待本人改密碼</Tag>}
                 </Space>
+              ),
+            },
+            {
+              title: "",
+              key: "handover",
+              width: 64,
+              render: (_, u) => (
+                <span onClick={(e) => e.stopPropagation()}>
+                  <Link href={`/access-review?tab=handover&user=${u.id}`} data-testid={`handover-${u.username}`}>
+                    交接
+                  </Link>
+                </span>
               ),
             },
           ]}

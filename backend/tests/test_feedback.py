@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from openpyxl import load_workbook
 
+from app.services.reports import today as local_today
 from tests.test_calcs import ok
 from tests.test_go_live import PNG, record, stage
 
@@ -34,7 +35,7 @@ def test_create_permissions_notify_and_flow(client, admin, make_user):
                                    ("files", ("spec.pdf", PDF, "application/pdf"))],
                body="打開 3D 預覽轉圈不停", steps="1. 開文件\n2. 按預覽", page_url="/documents/12", page_title="文件 RSH320", client_info="UA；1440×900")
     assert f["number"] == "FB-0001" and f["status"] == "new" and f["severity_label"] == "一般"
-    assert f["due_on"] == (date.today() + timedelta(days=7)).isoformat()
+    assert f["due_on"] == (local_today() + timedelta(days=7)).isoformat()
     assert [(x["name"], x["auto"]) for x in f["files"]] == [("screen.jpg", True), ("b.png", False), ("spec.pdf", False)]
     assert f["reporter"]["name"] == "Eng" and f["page_title"] == "文件 RSH320" and f["can_reopen"] is False and f["can_handle"] is False
     # 類型、大小、必填
@@ -48,7 +49,7 @@ def test_create_permissions_notify_and_flow(client, admin, make_user):
     c = submit(client, other, title="BOM 數量錯", severity="critical")
     assert any(t.startswith("【嚴重】新的意見回報") for t in titles(client, admin))
     due = date.fromisoformat(c["due_on"])
-    assert due > date.today() and due.weekday() < 5 and (due - date.today()).days <= 4
+    assert due > local_today() and due.weekday() < 5 and (due - local_today()).days <= 4
     assert submit(client, other, title="想要快捷鍵", kind="idea", severity="minor")["due_on"] is None
     # 權限：只看得到自己的
     assert [x["number"] for x in ok(client.get("/api/feedback", headers=eng))["items"]] == ["FB-0001"]
@@ -119,7 +120,7 @@ def test_severity_due_overdue_reminders_stats_and_report(client, admin, make_use
     # 改嚴重度時重算期限；可手動改期限
     d = ok(client.put(f"/api/feedback/{b['id']}", headers=admin, json={"severity": "critical"}))
     assert d["due_on"] is not None
-    past = (date.today() - timedelta(days=3)).isoformat()
+    past = (local_today() - timedelta(days=3)).isoformat()
     d = ok(client.put(f"/api/feedback/{a['id']}", headers=admin, json={"due_on": past}))
     assert d["overdue"] is True
     assert [x["number"] for x in ok(client.get("/api/feedback?scope=all&overdue=1", headers=admin))["items"]] == [a["number"]]
@@ -127,7 +128,7 @@ def test_severity_due_overdue_reminders_stats_and_report(client, admin, make_use
     with SessionLocal() as db:
         assert fb.send_reminders(db) == {"feedback_overdue": 1}
         assert fb.send_reminders(db) == {"feedback_overdue": 0}
-        assert fb.send_reminders(db, date.today() + timedelta(days=1)) == {"feedback_overdue": 1}
+        assert fb.send_reminders(db, local_today() + timedelta(days=1)) == {"feedback_overdue": 1}
         db.commit()
     assert any(t.startswith("意見回報逾期未處理") for t in titles(client, admin))
     from app.tasks import deliverable_reminders_task
