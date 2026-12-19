@@ -5765,6 +5765,49 @@ export interface MechRun extends MechRunRow {
   packs?: { id: number; number: string; title: string; variant: string; axis: string }[];
 }
 
+// ---------------------------------------------------------------- P69 說明中心
+
+export type HelpAudience = "all" | "engineer" | "approver" | "viewer" | "admin";
+export interface HelpArticleRow {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  category_label: string;
+  audience: HelpAudience[];
+  paths: string[];
+  sort: number;
+  published: boolean;
+  builtin: boolean;
+  edited: boolean;
+  updated_at: string;
+  updated_by: string | null;
+  read: boolean;
+  default_newer?: boolean;
+}
+export interface HelpArticle extends HelpArticleRow {
+  body: string;
+  default?: { title: string; body: string } | null;
+}
+export interface HelpList {
+  items: HelpArticleRow[];
+  categories: Record<string, string>;
+  audiences: Record<HelpAudience, string>;
+  has_defaults: boolean;
+}
+export interface HelpStats {
+  articles: { id: number; slug: string; title: string; category_label: string; readers: number }[];
+  users: {
+    id: number;
+    name: string;
+    role: Role;
+    approver: boolean;
+    required: number;
+    read: number;
+    unread: { slug: string; title: string }[];
+  }[];
+}
+
 // ---------------------------------------------------------------- P68 試點意見回報
 
 export type FeedbackKind = "issue" | "idea" | "question";

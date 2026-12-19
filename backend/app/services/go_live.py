@@ -91,7 +91,7 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("rollout.accounts", R, "帳號", "全部門帳號與權限", "AD 群組加入全部門；設定審核群組與流程", "每位同仁角色正確；審核流程與現行簽核一致", "manual", True, ""),
     ("rollout.workflows", R, "審核發行", "審核流程與群組設定", "「群組／職務」「審核流程」依各類文件設定", "各類文件送審時走到正確的人", "manual", True, ""),
     ("rollout.import", R, "資料匯入", "其餘 NAS 舊圖匯入", "分批匯入其他機種，每批抽查", "匯入完成、抽查正確", "manual", True, ""),
-    ("rollout.training", R, "營運", "教育訓練", "工程師、審核者、現場各一場", "簽到表；同仁會基本操作", "manual", True, ""),
+    ("rollout.training", R, "營運", "教育訓練", "各角色先讀說明中心（右上角問號或側欄「說明中心」）的文章，管理員在「說明中心 → 閱讀情形」確認；再為工程師、審核者、現場各辦一場實機操作", "每位同仁該讀的說明都已讀；簽到表；同仁會基本操作", "manual", True, ""),
     ("rollout.nas_policy", R, "營運", "NAS 改為唯讀", "公告上線日起新圖一律進 PDM；NAS 舊資料夾改唯讀", "沒有人再存新圖到 NAS", "manual", True, ""),
     ("rollout.backup_restore", R, "備份還原", "上線前再做一次還原演練", "同部署階段的還原演練，用正式資料", "成功並記錄花費時間", "manual", True, "nas"),
     ("rollout.monitoring", R, "營運", "例行檢查排定負責人", "依上線檢查清單第 11 節排定每週、每月、每季負責人", "負責人與行事曆提醒已設定", "manual", True, ""),
