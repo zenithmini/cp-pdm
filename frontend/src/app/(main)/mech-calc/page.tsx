@@ -11,6 +11,7 @@ import { CamExportButtons } from "@/components/CamCurveChart";
 import MechCalcResult, { OkTag } from "@/components/MechCalcResult";
 import { BearingFitTable, CommonFitsAdmin } from "@/components/FitSettings";
 import PartSearchSelect from "@/components/PartSearchSelect";
+import CalcPackList from "@/components/CalcPackList";
 import { api, authUrl, type MechResult, type MechLink, type MechLinkSource, type MechRun, type MechRunRow, type MechSettings, type MechSource, type MechTool, type MechTools } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -507,6 +508,7 @@ function MechCalcPage() {
           items={[
             { key: "calc", label: "計算工具", children: tab === "calc" ? <Calculator meta={meta} /> : null },
             { key: "runs", label: "計算紀錄", children: tab === "runs" ? <Runs meta={meta} /> : null },
+            { key: "packs", label: "機種計算包", children: tab === "packs" ? <CalcPackList /> : null },
             { key: "settings", label: "設定", children: tab === "settings" ? <Settings meta={meta} onSaved={load} /> : null },
           ]}
         />

@@ -232,6 +232,18 @@ export default function RunPage() {
           </Descriptions.Item>
           <Descriptions.Item label="建立人">{run.created_by}</Descriptions.Item>
           <Descriptions.Item label="更新">{run.updated_at?.slice(0, 16).replace("T", " ")}</Descriptions.Item>
+          {run.packs?.length ? (
+            <Descriptions.Item label="所屬計算包" span={3}>
+              <Space size={12} wrap data-testid="mech-run-packs">
+                {run.packs.map((p) => (
+                  <Link key={`${p.id}-${p.axis}`} href={`/mech-calc/packs/${p.id}`}>
+                    {p.number} {p.title}
+                    {p.variant && `（${p.variant}）`}｜{p.axis}
+                  </Link>
+                ))}
+              </Space>
+            </Descriptions.Item>
+          ) : null}
           {run.note ? (
             <Descriptions.Item label="備註" span={3}>
               {run.note}

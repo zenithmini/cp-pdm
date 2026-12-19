@@ -3020,6 +3020,113 @@ class CalcRun(Base):
     updated_by: Mapped[User | None] = relationship(foreign_keys=[updated_by_id])
 
 
+# ---------------------------------------------------------------- P65 機種計算包與規格表
+
+
+class CalcPack(Base):
+    """機種計算包：一個機種（頂層組立）的計算紀錄依軸分組，產生客戶規格表；可另關聯專案。"""
+
+    __tablename__ = "calc_packs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    variant: Mapped[str] = mapped_column(String(100), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    calc_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document] = relationship(foreign_keys=[model_document_id])
+    project: Mapped[Project | None] = relationship()
+    calc_document: Mapped[Document | None] = relationship(foreign_keys=[calc_document_id])
+    created_by: Mapped[User] = relationship()
+    axes: Mapped[list["CalcPackAxis"]] = relationship(back_populates="pack", order_by="(CalcPackAxis.sort, CalcPackAxis.id)",
+                                                      cascade="all, delete-orphan")
+    specs: Mapped[list["CalcPackSpec"]] = relationship(back_populates="pack", order_by="(CalcPackSpec.sort, CalcPackSpec.id)",
+                                                       cascade="all, delete-orphan")
+    releases: Mapped[list["CalcPackRelease"]] = relationship(back_populates="pack", order_by="CalcPackRelease.rev",
+                                                             cascade="all, delete-orphan")
+
+
+class CalcPackAxis(Base):
+    """計算包的一個軸：c C 軸、tilt 傾斜軸、head 搖擺頭、spindle 主軸、common 共用。"""
+
+    __tablename__ = "calc_pack_axes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pack_id: Mapped[int] = mapped_column(ForeignKey("calc_packs.id", ondelete="CASCADE"), index=True)
+    axis_type: Mapped[str] = mapped_column(String(16), default="c")
+    name: Mapped[str] = mapped_column(String(100), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+    pack: Mapped[CalcPack] = relationship(back_populates="axes")
+    runs: Mapped[list["CalcPackRun"]] = relationship(back_populates="axis", order_by="(CalcPackRun.sort, CalcPackRun.id)",
+                                                     cascade="all, delete-orphan")
+
+
+class CalcPackRun(Base):
+    __tablename__ = "calc_pack_runs"
+    __table_args__ = (UniqueConstraint("axis_id", "run_id", name="uq_calc_pack_runs"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    axis_id: Mapped[int] = mapped_column(ForeignKey("calc_pack_axes.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("calc_runs.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+    axis: Mapped[CalcPackAxis] = relationship(back_populates="runs")
+    run: Mapped[CalcRun] = relationship()
+
+
+class CalcPackSpec(Base):
+    """規格表一列：取某筆紀錄的輸出（或輸入）值；mode=public 時對外寫 public_value。
+    better：high 越大越好（對外值不可大於計算值）、low 越小越好、空白不判斷。"""
+
+    __tablename__ = "calc_pack_specs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pack_id: Mapped[int] = mapped_column(ForeignKey("calc_packs.id", ondelete="CASCADE"), index=True)
+    axis_id: Mapped[int | None] = mapped_column(ForeignKey("calc_pack_axes.id", ondelete="SET NULL"), index=True)
+    key: Mapped[str] = mapped_column(String(64), default="")
+    label: Mapped[str] = mapped_column(String(100), default="")
+    label_en: Mapped[str] = mapped_column(String(100), default="")
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("calc_runs.id", ondelete="SET NULL"), index=True)
+    value_key: Mapped[str] = mapped_column(String(64), default="")
+    mode: Mapped[str] = mapped_column(String(8), default="auto")
+    public_value: Mapped[float | None] = mapped_column(Float)
+    better: Mapped[str] = mapped_column(String(8), default="")
+    digits: Mapped[int] = mapped_column(Integer, default=1)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    requirement_id: Mapped[int | None] = mapped_column(ForeignKey("requirements.id", ondelete="SET NULL"), index=True)
+
+    pack: Mapped[CalcPack] = relationship(back_populates="specs")
+    axis: Mapped[CalcPackAxis | None] = relationship()
+    run: Mapped[CalcRun | None] = relationship()
+    requirement: Mapped["Requirement | None"] = relationship()
+
+
+class CalcPackRelease(Base):
+    """規格表發行版次：snapshot 凍結當時各項目值與來源紀錄。"""
+
+    __tablename__ = "calc_pack_releases"
+    __table_args__ = (UniqueConstraint("pack_id", "rev", name="uq_calc_pack_releases"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pack_id: Mapped[int] = mapped_column(ForeignKey("calc_packs.id", ondelete="CASCADE"), index=True)
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")
+    released_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    released_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    pack: Mapped[CalcPack] = relationship(back_populates="releases")
+    released_by: Mapped[User] = relationship()
+
+
 class CommonFit(Base):
     """公司常用配合（P56）：孔軸等級與用途說明，配合查表時優先列出。"""
 
