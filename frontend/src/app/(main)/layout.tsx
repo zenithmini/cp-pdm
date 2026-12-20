@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ContainerOutlined,
   TabletOutlined,
   OrderedListOutlined,
   CloudUploadOutlined,
@@ -161,6 +162,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "transmittals",
     "field-reports",
     "assembly",
+    "ship-packages",
     "submittals",
     "paper-copies",
     "lessons",
@@ -394,6 +396,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "assembly",
           icon: <OrderedListOutlined />,
           label: <Link href="/assembly">作業指導書／組裝紀錄</Link>,
+        },
+        {
+          key: "ship-packages",
+          icon: <ContainerOutlined />,
+          label: <Link href="/ship-packages">出貨文件包</Link>,
         },
         {
           key: "timesheets",

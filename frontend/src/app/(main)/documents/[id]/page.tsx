@@ -43,6 +43,7 @@ import DocPaperCopies from "@/components/DocPaperCopies";
 import DocMachines from "@/components/DocMachines";
 import DocOptions from "@/components/DocOptions";
 import DocSpares from "@/components/DocSpares";
+import ShipDocDefsTab from "@/components/ShipDocDefs";
 import WorkInstructionTab from "@/components/WorkInstructionTab";
 import CalcPackList from "@/components/CalcPackList";
 import DocTransmittals from "@/components/DocTransmittals";
@@ -559,6 +560,11 @@ export default function DocumentPage() {
                     key: "wi",
                     label: "作業指導書",
                     children: tab === "wi" ? <WorkInstructionTab docId={doc.id} editable={canEdit(user)} /> : null,
+                  },
+                  {
+                    key: "ship-docs",
+                    label: "隨機文件",
+                    children: tab === "ship-docs" ? <ShipDocDefsTab docId={doc.id} editable={canEdit(user)} /> : null,
                   },
                   {
                     key: "calc-packs",

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import MachineFormModal from "@/components/MachineFormModal";
 import MachineSpares from "@/components/MachineSpares";
 import MachineAssembly from "@/components/MachineAssembly";
+import MachineShipPackage from "@/components/MachineShipPackage";
 import OptionPicker from "@/components/OptionPicker";
 import RetrofitActions from "@/components/RetrofitActions";
 import {
@@ -259,6 +260,8 @@ export default function MachinePage() {
       </Card>
 
       <MachineAssembly serial={m.serial} key={`asm-${m.status}`} />
+
+      <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}`} />
 
       <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={m.can_edit} key={m.config_frozen_at ?? ""} />
 

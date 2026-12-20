@@ -13,6 +13,7 @@ import {
   Input,
   InputNumber,
   Popconfirm,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -22,11 +23,14 @@ import {
   Upload,
 } from "antd";
 import dayjs from "dayjs";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   api,
   apiForm,
   WI_CHECK_KINDS,
+  WI_KINDS,
+  type WiKind,
   type DocumentWorkInstruction,
   type WiCheck,
   type WiCheckKind,
@@ -332,22 +336,24 @@ function Editor({ wi, onSaved }: { wi: WorkInstruction; onSaved: () => void }) {
 /** 文件頁「作業指導書」分頁。 */
 export default function WorkInstructionTab({ docId, editable }: { docId: number; editable: boolean }) {
   const { message } = App.useApp();
+  const params = useSearchParams();
+  const [kind, setKind] = useState<WiKind>(params.get("kind") === "final_test" ? "final_test" : "assembly");
   const [data, setData] = useState<DocumentWorkInstruction | null>(null);
   const [loading, setLoading] = useState(true);
   const load = useCallback(() => {
     setLoading(true);
-    api<DocumentWorkInstruction>(`/api/documents/${docId}/work-instruction`)
+    api<DocumentWorkInstruction>(`/api/documents/${docId}/work-instruction?kind=${kind}`)
       .then(setData)
       .catch((e) => message.error(e.message))
       .finally(() => setLoading(false));
-  }, [docId, message]);
+  }, [docId, kind, message]);
   useEffect(load, [load]);
 
   if (!data) return <Spin spinning={loading} />;
   const { released, draft } = data;
   const create = async () => {
     try {
-      await api("/api/assembly/instructions", { method: "POST", json: { document_id: docId } });
+      await api("/api/assembly/instructions", { method: "POST", json: { document_id: docId, kind } });
       load();
     } catch (e) {
       message.error((e as Error).message);
@@ -364,11 +370,27 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
   return (
     <Spin spinning={loading}>
       <Space direction="vertical" style={{ width: "100%" }} data-testid="wi-tab">
+        <Space wrap>
+          <Segmented
+            value={kind}
+            onChange={(v) => setKind(v as WiKind)}
+            options={(Object.keys(WI_KINDS) as WiKind[]).map((k) => ({
+              value: k,
+              label: `${WI_KINDS[k]}${data.kinds?.[k] ? `（${data.kinds[k]}）` : ""}`,
+            }))}
+            data-testid="wi-kind"
+          />
+          <Typography.Text type="secondary">
+            {kind === "final_test"
+              ? "出廠檢驗通常建在機種（頂層組立）上：定位精度、重複精度、試運轉溫升等，結果會放進出貨文件包的出廠檢驗報告。"
+              : "組裝作業指導書：現場依步驟作業並記錄扭力、量測值與照片。"}
+          </Typography.Text>
+        </Space>
         {!released && !draft && (
-          <Empty description="這份文件還沒有作業指導書">
+          <Empty description={`這份文件還沒有${WI_KINDS[kind]}指導書`}>
             {editable && (
               <Button type="primary" onClick={create} data-testid="wi-create">
-                建立作業指導書
+                建立{WI_KINDS[kind]}指導書
               </Button>
             )}
           </Empty>
@@ -388,7 +410,7 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
               <Space>
                 <Typography.Text type="secondary">
                   {released.released_by} {released.released_at ? dayjs(released.released_at).format("YYYY-MM-DD") : ""} 發行・依 {released.based_on_revision} 版撰寫・已有{" "}
-                  {data.record_count} 筆組裝紀錄
+                  {data.record_count} 筆{WI_KINDS[kind]}紀錄
                 </Typography.Text>
                 {editable && !draft && (
                   <Button size="small" onClick={revise} data-testid="wi-revise">
