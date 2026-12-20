@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path, PurePath
 
 from sqlalchemy import and_, event, func, inspect, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models import Document, DocumentVersion, Rendition, VersionPage, utcnow
 from app.services.ai import settings as ai_settings
@@ -207,14 +207,18 @@ def latest_version_ids():
     return select(func.max(DocumentVersion.id).label("vid")).group_by(DocumentVersion.document_id).subquery()
 
 
+def is_latest_version():
+    """DocumentVersion 是該文件最新版本的條件（沒有更新的版本）。比 GROUP BY 全部版本省，大量資料時可走索引。"""
+    newer = aliased(DocumentVersion)
+    return ~select(newer.id).where(newer.document_id == DocumentVersion.document_id, newer.id > DocumentVersion.id).exists()
+
+
 def content_match_doc_ids(q: str):
-    """最新版本內容含有 q 的文件 id（select，可放進 in_）。"""
-    latest = latest_version_ids()
+    """最新版本內容含有 q 的文件 id（select，可放進 in_）。先用頁面文字篩（Postgres 走 trigram 索引），再確認是最新版本。"""
     return (
         select(DocumentVersion.document_id)
-        .join(latest, latest.c.vid == DocumentVersion.id)
         .join(VersionPage, VersionPage.version_id == DocumentVersion.id)
-        .where(VersionPage.text.ilike(f"%{q}%"))
+        .where(VersionPage.text.ilike(f"%{q}%"), is_latest_version())
     )
 
 
@@ -232,12 +236,10 @@ def content_hits(db: Session, doc_ids: list[int], q: str) -> dict[int, dict]:
     """{文件 id: {page, snippet}}：最新版本第一個符合的頁。"""
     if not doc_ids or not q:
         return {}
-    latest = latest_version_ids()
     rows = db.execute(
         select(DocumentVersion.document_id, VersionPage.page, VersionPage.text)
-        .join(latest, latest.c.vid == DocumentVersion.id)
         .join(VersionPage, VersionPage.version_id == DocumentVersion.id)
-        .where(and_(DocumentVersion.document_id.in_(doc_ids), VersionPage.text.ilike(f"%{q}%")))
+        .where(and_(DocumentVersion.document_id.in_(doc_ids), VersionPage.text.ilike(f"%{q}%"), is_latest_version()))
         .order_by(DocumentVersion.document_id, VersionPage.page)
     ).all()
     out: dict[int, dict] = {}

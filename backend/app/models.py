@@ -2997,7 +2997,7 @@ class CalcRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
-    tool: Mapped[str] = mapped_column(String(16), index=True)
+    tool: Mapped[str] = mapped_column(String(32), index=True)  # P73：原本 16，spindle_stiffness 等名稱在 Postgres 會超長
     title: Mapped[str] = mapped_column(String(200), default="")
     inputs: Mapped[dict] = mapped_column(JSON, default=dict)
     outputs: Mapped[list] = mapped_column(JSON, default=list)
@@ -3596,3 +3596,19 @@ class GoLiveSignature(Base):
 
     signoff: Mapped[GoLiveSignoff] = relationship(back_populates="signatures")
     user: Mapped[User | None] = relationship()
+
+
+class SlowRequest(Base):
+    """P73 慢請求紀錄：只存路由樣板（不含 ID 與查詢字串），保留 30 天。"""
+
+    __tablename__ = "slow_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    method: Mapped[str] = mapped_column(String(8))
+    route: Mapped[str] = mapped_column(String(255), index=True)
+    status_code: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    queries: Mapped[int] = mapped_column(Integer, default=0)
+    db_ms: Mapped[int] = mapped_column(Integer, default=0)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

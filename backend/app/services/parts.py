@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
@@ -149,7 +149,10 @@ def search_parts(
         stmt = stmt.where(PurchasedPart.preference == preference)
     if lifecycle:
         stmt = stmt.where(PurchasedPart.lifecycle == lifecycle)
-    parts = db.scalars(stmt.order_by(PurchasedPart.part_number)).all()
+    stmt = stmt.order_by(PurchasedPart.part_number, PurchasedPart.id)
     if spec:
+        parts = db.scalars(stmt).all()
         parts = [p for p in parts if all(_spec_match((p.specs or {}).get(k), c) for k, c in spec.items())]
-    return len(parts), list(parts[offset : offset + limit])
+        return len(parts), list(parts[offset : offset + limit])
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    return total, list(db.scalars(stmt.offset(offset).limit(limit)).all())

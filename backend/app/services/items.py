@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import BinaryIO
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import DocType, Document, ErpOutbox, Item, ItemStatus, PartStatus, PurchasedPart, User, utcnow
@@ -76,8 +76,21 @@ def erp_state(row: ErpOutbox | None) -> dict:
     return {"status": row.push_status, "label": ERP_LABEL[row.push_status], "event_id": row.id, "at": at, "error": row.last_error}
 
 
-def item_out(db: Session, item: Item, event: ErpOutbox | None = None, with_event: bool = True) -> dict:
-    docs = documents_for(db, item.number)
+def documents_for_many(db: Session, numbers: list[str]) -> dict[str, list[Document]]:
+    """documents_for 的批次版（清單用），版次一併載入。"""
+    out: dict[str, list[Document]] = {n: [] for n in numbers}
+    if not numbers:
+        return out
+    docs = db.scalars(select(Document).options(selectinload(Document.versions))
+                      .where(Document.doc_number.in_(numbers), Document.revision_in_number.is_(True)).order_by(Document.id)).all()
+    for d in docs:
+        out.setdefault(d.doc_number, []).append(d)
+    return {n: sorted(v, key=lambda d: d.doc_type.value != "model_3d") for n, v in out.items()}
+
+
+def item_out(db: Session, item: Item, event: ErpOutbox | None = None, with_event: bool = True,
+             docs: list[Document] | None = None) -> dict:
+    docs = documents_for(db, item.number) if docs is None else docs
     if with_event and event is None:
         event = latest_events(db, "item", [item.id]).get(item.id)
     return {
@@ -129,14 +142,21 @@ def search(db: Session, q: str = "", status: str | None = None, erp_status: str 
         stmt = stmt.where(Item.status == ItemStatus(status))
     if preference:
         stmt = stmt.where(Item.preference == preference)
-    items = db.scalars(stmt).all()
-    events = latest_events(db, "item", None) if items else {}
+    stmt = stmt.options(selectinload(Item.created_by), selectinload(Item.material_ref), selectinload(Item.family))
     if erp_status:
+        # ERP 狀態要看最新事件，只能先取全部再篩
+        items = db.scalars(stmt).all()
+        events = latest_events(db, "item", None) if items else {}
         items = [i for i in items if erp_state(events.get(i.id))["status"] == erp_status]
-    page = items[offset : offset + limit]
-    usage = reuse.usage_map(db) if page else {}
-    return len(items), [{**item_out(db, i, events.get(i.id), with_event=False), **usage.get(reuse.item_key(i), reuse.EMPTY_USAGE)}
-                        for i in page]
+        total, page = len(items), items[offset : offset + limit]
+    else:
+        total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+        page = db.scalars(stmt.offset(offset).limit(limit)).all()
+        events = latest_events(db, "item", [i.id for i in page])
+    usage = reuse.usage_for(db, {i.number for i in page}) if page else {}
+    docs = documents_for_many(db, [i.number for i in page])
+    return total, [{**item_out(db, i, events.get(i.id), with_event=False, docs=docs.get(i.number, [])),
+                    **usage.get(reuse.item_key(i), reuse.EMPTY_USAGE)} for i in page]
 
 
 def categories(db: Session) -> list[str]:

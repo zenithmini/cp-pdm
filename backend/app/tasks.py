@@ -61,6 +61,9 @@ def deliverable_reminders_task() -> dict:
         stats.update(maintenance.run_auto(db))
         stats.update(maintenance.send_reminders(db))
         stats.update(rollout.daily(db))
+        from app.services import perf
+
+        stats.update(perf.purge(db))  # P73：慢請求只保留 30 天
         db.commit()
         return stats
 

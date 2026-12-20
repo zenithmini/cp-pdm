@@ -13,8 +13,8 @@ from collections import defaultdict
 from datetime import timedelta
 from types import SimpleNamespace
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.models import (
     BomLine,
@@ -274,6 +274,37 @@ def usage_map(db: Session, rows: list[dict] | None = None, project_id: int | Non
             a["projects"].add(r["project_id"])
         a["quantity"] += r["quantity"]
     return {k: {"uses": len(v["parents"]), "projects": len(v["projects"]), "quantity": round(v["quantity"], 4)} for k, v in acc.items()}
+
+
+def usage_for(db: Session, item_numbers: set[str] | None = None, part_ids: set[int] | None = None) -> dict:
+    """只計算指定料號／外購件的使用統計（清單分頁用）。結果與 usage_map 相同，但不掃描全部 BOM。"""
+    item_numbers = {n for n in (item_numbers or set()) if n}
+    part_ids = set(part_ids or set())
+    if not item_numbers and not part_ids:
+        return {}
+    newer = aliased(DocumentVersion)
+    conds = []
+    child_numbers: dict[int, str] = {}
+    if item_numbers:
+        child_numbers = dict(db.execute(select(Document.id, Document.doc_number).where(Document.doc_number.in_(item_numbers))).all())
+        if child_numbers:
+            conds.append(BomLine.child_document_id.in_(list(child_numbers)))
+    if part_ids:
+        conds.append(BomLine.child_part_id.in_(list(part_ids)))
+    if not conds:
+        return {}
+    stmt = (
+        select(BomLine.child_document_id, BomLine.child_part_id, BomLine.quantity, Document.id, Document.doc_number, Document.project_id)
+        .join(DocumentVersion, BomLine.version_id == DocumentVersion.id)
+        .join(Document, DocumentVersion.document_id == Document.id)
+        .where(or_(*conds), Document.state != DocState.obsolete,
+               ~select(newer.id).where(newer.document_id == DocumentVersion.document_id, newer.id > DocumentVersion.id).exists())
+    )
+    rows = []
+    for doc_id, part_id, qty, pid, pnum, proj in db.execute(stmt).all():
+        key = ("item", child_numbers.get(doc_id) or f"#{doc_id}") if doc_id else ("part", part_id)
+        rows.append({"parent_id": pid, "parent": pnum or f"#{pid}", "project_id": proj, "key": key, "quantity": qty or 0})
+    return usage_map(db, rows)
 
 
 EMPTY_USAGE = {"uses": 0, "projects": 0, "quantity": 0}

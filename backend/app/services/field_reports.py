@@ -502,6 +502,23 @@ def _source(r: FieldReport) -> str:
     return "內部同仁" if r.reporter_user_id else "未填公司"
 
 
+def _old_report_ids(db: Session, ids: list[int]) -> set[int]:
+    """_is_old 的批次版：回報當下已有更新發行版的回報 id。"""
+    from sqlalchemy.orm import aliased
+
+    mine, newer = aliased(DocumentVersion), aliased(DocumentVersion)
+    out: set[int] = set()
+    for i in range(0, len(ids), 1000):
+        chunk = ids[i : i + 1000]
+        newer_exists = select(newer.id).where(
+            newer.document_id == FieldReport.document_id, newer.id != FieldReport.version_id,
+            newer.released_at > mine.released_at, newer.released_at <= FieldReport.created_at,
+        ).exists()
+        out |= set(db.scalars(select(FieldReport.id).join(mine, mine.id == FieldReport.version_id)
+                              .where(FieldReport.id.in_(chunk), mine.released_at.is_not(None), newer_exists)).all())
+    return out
+
+
 def _is_old(r: FieldReport) -> bool:
     """回報當下是否已經有更新的發行版（現場拿舊圖）。"""
     from app.services.reports import _aware
@@ -520,21 +537,40 @@ def report_stats(db: Session, start, end, project_id: int | None = None, top: in
     from sqlalchemy.orm import selectinload
 
     from app.models import Project
-    from app.services.reports import NO_PROJECT, _in_range, _round, _utc_bounds, local, months
+    from app.models import number_with_revision
+    from app.services.reports import NO_PROJECT, _in_range, _round, _utc_bounds, latest_revisions, local, months
 
     lo, hi = _utc_bounds(start, end)
     now = utcnow()
     stmt = select(FieldReport).options(
-        selectinload(FieldReport.document).selectinload(Document.versions),
+        selectinload(FieldReport.document),
         selectinload(FieldReport.version),
         selectinload(FieldReport.photos),
         selectinload(FieldReport.assignee),
         selectinload(FieldReport.ecr),
     )
+    # P73：只載入期間內建立、期間內結案，或目前未結的回報
+    from datetime import timedelta
+
+    from sqlalchemy import or_
+
+    pad = timedelta(days=1)
+    stmt = stmt.where(or_(FieldReport.created_at.between(lo - pad, hi + pad), FieldReport.resolved_at.between(lo - pad, hi + pad),
+                          FieldReport.status.in_(list(OPEN))))
+    if project_id is not None:  # P73：先在資料庫依專案篩選
+        proj = Document.project_id == project_id if project_id else Document.project_id.is_(None)
+        stmt = stmt.where(FieldReport.document_id.in_(select(Document.id).where(proj)))
     rows = db.scalars(stmt).all()
     if project_id is not None:
         rows = [r for r in rows if (r.document.project_id or NO_PROJECT) == project_id]
     period = [r for r in rows if _in_range(r.created_at, lo, hi)]
+    # P73：「舊圖」與文件目前圖號用 SQL 一次算好，不載入每份文件的全部版本
+    old_ids = _old_report_ids(db, [r.id for r in rows])
+    revs = latest_revisions(db, list({r.document_id for r in period}))
+
+    def _is_old(r: FieldReport) -> bool:
+        return r.id in old_ids
+
     closed = [r for r in period if r.status in ("resolved", "converted")]
     total = len(period)
     resolve_days = [_days(r.created_at, r.resolved_at) for r in closed if r.resolved_at]
@@ -555,7 +591,8 @@ def report_stats(db: Session, start, end, project_id: int | None = None, top: in
     docs: dict[int, dict] = {}
     for r in period:
         d = docs.setdefault(r.document_id, {
-            "id": r.document_id, "doc_number": r.document.full_number or r.document.doc_number or "", "title": r.document.title,
+            "id": r.document_id, "doc_number": number_with_revision(r.document, revs.get(r.document_id, "")) or r.document.doc_number or "",
+            "title": r.document.title,
             "count": 0, "open": 0, "converted": 0, "old_version": 0,
         })
         d["count"] += 1
@@ -633,10 +670,11 @@ def report_stats(db: Session, start, end, project_id: int | None = None, top: in
             for r in open_rows
         ],
         "_rows": period,  # 匯出明細用，API 回傳前移除
+        "_old_ids": old_ids,
     }
 
 
-def detail_rows(period: list[FieldReport]) -> list[list]:
+def detail_rows(period: list[FieldReport], old_ids: set[int] | None = None) -> list[list]:
     """Excel「現場回報明細」。"""
     from app.services.reports import _round, local
 
@@ -644,7 +682,8 @@ def detail_rows(period: list[FieldReport]) -> list[list]:
     for r in sorted(period, key=lambda r: r.id):
         out.append([
             r.number, local(r.created_at).strftime("%Y-%m-%d %H:%M"), r.version.full_number or r.document.doc_number or "", r.document.title,
-            r.version.revision, "是" if _is_old(r) else "", CATEGORIES.get(r.category, r.category), r.description,
+            r.version.revision, "是" if (r.id in old_ids if old_ids is not None else _is_old(r)) else "",
+            CATEGORIES.get(r.category, r.category), r.description,
             r.reporter_name, _source(r), STATUS_LABEL.get(r.status, r.status), r.assignee.display_name if r.assignee else "",
             _round(_days(r.created_at, r.first_response_at)), _round(_days(r.created_at, r.resolved_at)) if r.status in ("resolved", "converted") else None,
             r.ecr.number if r.ecr else "",

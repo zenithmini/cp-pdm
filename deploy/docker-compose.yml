@@ -16,6 +16,8 @@ x-backend-env: &backend-env
   # 舊圖匯入精靈（P67）：NAS 圖面資料夾唯讀掛載在 /import（主機路徑見 .env 的 PDM_IMPORT_DIR）
   PDM_IMPORT_ROOT: /import
   PDM_TASK_MODE: celery
+  # 超過幾毫秒的請求記為慢請求（P73，系統狀態 → 慢請求）
+  PDM_SLOW_REQUEST_MS: ${PDM_SLOW_REQUEST_MS:-1000}
   PDM_REDIS_URL: redis://redis:6379/0
   # 文件編號與版次（版次是圖號末兩碼：RSH320AB0003 = 03 版）
   PDM_DOC_NUMBER_PATTERN: ${PDM_DOC_NUMBER_PATTERN:-}

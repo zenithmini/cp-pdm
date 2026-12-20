@@ -530,15 +530,20 @@ def for_user(db: Session, user: User, limit: int = 10) -> tuple[int, int, list[d
     return len(out), sum(i["overdue"] for i in out), out[:limit]
 
 
-def project_stats(db: Session) -> dict[int, dict]:
-    """各專案的交付統計 {project_id: {total, done, overdue, ratio}}。"""
+def project_stats(db: Session, project_id: int | None = None) -> dict[int, dict]:
+    """各專案的交付統計 {project_id: {total, done, overdue, ratio}}；給 project_id 時只算那個專案。"""
     now = today()
-    items = load(db)
+    items = load(db, project_id=project_id)
     link_documents(db, items)
-    groups: dict[int, list[dict]] = defaultdict(list)
+    # P73：只算狀態，不組整筆輸出（結果與 summary() 相同）
+    acc: dict[int, dict] = defaultdict(lambda: {"total": 0, "done": 0, "overdue": 0})
     for d in items:
-        groups[d.project_id].append(item_out(d, now))
-    return {pid: {k: s[k] for k in ("total", "done", "overdue", "ratio")} for pid, s in ((p, summary(v)) for p, v in groups.items())}
+        st = status_of(d, now)
+        a = acc[d.project_id]
+        a["total"] += st["status"] != "waived"
+        a["done"] += st["status"] == "done"
+        a["overdue"] += st["overdue"]
+    return {pid: {**a, "ratio": round(a["done"] / a["total"], 3) if a["total"] else None} for pid, a in acc.items()}
 
 
 def report_stats(db: Session, start: date, end: date, project_id: int | None = None) -> dict:

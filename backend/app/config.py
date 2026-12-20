@@ -93,6 +93,7 @@ class Settings(BaseSettings):
     ldap_engineer_group: str = ""
     ldap_viewer_group: str = ""
     ldap_nested_groups: bool = True  # 群組裡的群組也算
+    slow_request_ms: int = 1000  # 超過幾毫秒的 API 請求記為慢請求（P73，0 = 全部記錄，只建議短時間除錯用）
     deliverable_remind_days: int = 3  # 交付項目到期前幾天提醒負責人（P16）
     deliverable_remind_hour: int = 8  # 每天幾點送交付提醒（需要背景 Worker 以 -B 啟動）
     ldap_sync_hour: int = 3  # 每天幾點同步人員與群組（需要背景 Worker）

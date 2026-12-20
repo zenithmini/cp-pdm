@@ -145,12 +145,15 @@ def _last(db: Session, doc: Document) -> PeriodicReview | None:
     ).first()
 
 
-def status(db: Session, doc: Document, cfg: dict | None = None, now: date | None = None) -> str:
+_UNSET = object()
+
+
+def status(db: Session, doc: Document, cfg: dict | None = None, now: date | None = None, last=_UNSET) -> str:
     cfg = cfg or get_config(db)
     if not applies(doc) or not cfg["enabled"] or doc.state == DocState.obsolete:
         return "none"
     if doc.state in (DocState.in_work, DocState.in_review) and doc.latest_released_version:
-        last = _last(db, doc)
+        last = _last(db, doc) if last is _UNSET else last
         if last and last.result == "revise":
             return "revising"
     if doc.review_due is None:
@@ -167,13 +170,31 @@ def _user(u: User | None) -> dict | None:
     return {"id": u.id, "username": u.username, "display_name": u.display_name} if u else None
 
 
-def info(db: Session, doc: Document, cfg: dict | None = None) -> dict | None:
+def info_many(db: Session, docs: list[Document], cfg: dict | None = None) -> dict[int, dict | None]:
+    """info 的批次版（文件清單用）：最後一次複審與負責人一次查出，查詢數不隨筆數增加。"""
+    targets = [d for d in docs if applies(d)]
+    out: dict[int, dict | None] = {d.id: None for d in docs}
+    if not targets:
+        return out
+    cfg = cfg or get_config(db)
+    ids = [d.id for d in targets]
+    latest = select(func.max(PeriodicReview.id)).where(PeriodicReview.document_id.in_(ids)).group_by(PeriodicReview.document_id)
+    lasts = {r.document_id: r for r in db.scalars(select(PeriodicReview).where(PeriodicReview.id.in_(latest))).all()}
+    owner_ids = {d.review_owner_id for d in targets if d.review_owner_id} | {d.created_by_id for d in targets}
+    if owner_ids:
+        db.scalars(select(User).where(User.id.in_(owner_ids))).all()  # 放進 identity map，之後的關聯不再查詢
+    for d in targets:
+        out[d.id] = info(db, d, cfg, last=lasts.get(d.id))
+    return out
+
+
+def info(db: Session, doc: Document, cfg: dict | None = None, last=_UNSET) -> dict | None:
     if not applies(doc):
         return None
     cfg = cfg or get_config(db)
     months, source = months_for(db, doc, cfg)
-    st = status(db, doc, cfg)
-    last = _last(db, doc)
+    last = _last(db, doc) if last is _UNSET else last
+    st = status(db, doc, cfg, last=last)
     return {
         "status": st,
         "status_label": STATUS_LABEL[st],
