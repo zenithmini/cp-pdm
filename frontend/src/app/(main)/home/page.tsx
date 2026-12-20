@@ -89,6 +89,10 @@ export default function HomePage() {
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),
+    ...(c.signoff_pending ? [{ key: "signoff_pending", title: "上線簽核待簽", value: c.signoff_pending, href: "/rollout?tab=signoff" }] : []),
+    ...(c.import_plans_due
+      ? [{ key: "import_plans_due", title: "舊圖匯入計畫到期", value: c.import_plans_due, href: "/rollout?tab=plans" }]
+      : []),
     ...(c.gates_to_sign ? [{ key: "gates_to_sign", title: "待我簽核的設計閘門", value: c.gates_to_sign, href: "/gates" }] : []),
     ...(c.gate_conditions ? [{ key: "gate_conditions", title: "我的閘門附帶條件", value: c.gate_conditions, href: "/gates" }] : []),
     ...(c.numbers_expiring
