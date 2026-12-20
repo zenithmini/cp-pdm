@@ -2307,6 +2307,11 @@ class Machine(Base):
     config_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 組態依哪個時間點的發行版
     options: Mapped[list] = mapped_column(JSON, default=list)  # P48：選到的選項（option_values.id）
     options_snapshot: Mapped[list] = mapped_column(JSON, default=list)  # 凍結時的配置快照（群組與選項的 code、名稱）
+    # P77 保固：驗收日、個別覆寫的到期日與原因、已提醒的日期
+    accepted_on: Mapped[date | None] = mapped_column(Date)
+    warranty_until: Mapped[date | None] = mapped_column(Date)
+    warranty_note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    warranty_reminded_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -3668,7 +3673,7 @@ class AssemblyRecord(Base):
     """P75 組裝紀錄：一台機台照一份指導書組裝；開始時凍結步驟與檢查項，指導書之後改版不影響。"""
 
     __tablename__ = "assembly_records"
-    __table_args__ = (UniqueConstraint("machine_id", "document_id", "kind", name="uq_assembly_records_machine_doc_kind"),)
+    __table_args__ = (UniqueConstraint("machine_id", "document_id", "kind", "slot", name="uq_assembly_records_machine_doc_kind_slot"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
@@ -3676,6 +3681,11 @@ class AssemblyRecord(Base):
     wi_id: Mapped[int | None] = mapped_column(ForeignKey("work_instructions.id", ondelete="SET NULL"), index=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(12), default="assembly", server_default="assembly")  # P76：assembly / final_test
+    # P77 精度校正（kind=calibration）：屬於哪張服務工單；slot = 工單 id（其他紀錄 0），同一台機台可以做多次校正
+    service_order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_orders.id", ondelete="CASCADE", name="fk_assembly_records_service_order_id"), nullable=True, index=True
+    )
+    slot: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(12), default="in_progress", index=True)  # in_progress / completed
     snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     started_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -3778,3 +3788,115 @@ class ShipPackageDownload(Base):
     ip: Mapped[str] = mapped_column(String(64), default="")
 
     package: Mapped[ShipPackage] = relationship(back_populates="downloads")
+
+
+# ---------------------------------------------------------------- P77 機台服務履歷與保固
+
+
+class WarrantyPolicy(Base):
+    """機種的預設保固：月數與起算點（出貨日或驗收日）。沒有設定的機種用系統預設。"""
+
+    __tablename__ = "warranty_policies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True, index=True)
+    months: Mapped[int] = mapped_column(Integer, default=12)
+    basis: Mapped[str] = mapped_column(String(10), default="shipped")  # shipped / accepted
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document] = relationship()
+
+
+class ServiceOrder(Base):
+    """服務工單：維修、保養、精度校正、改裝、巡檢。"""
+
+    __tablename__ = "service_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(12), default="repair", index=True)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open / in_progress / done / cancelled
+    field_report_id: Mapped[int | None] = mapped_column(ForeignKey("field_reports.id", ondelete="SET NULL"), nullable=True, index=True)
+    reported_on: Mapped[date | None] = mapped_column(Date)
+    problem: Mapped[str] = mapped_column(Text, default="")
+    cause: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(Text, default="")
+    in_warranty: Mapped[bool] = mapped_column(default=False)
+    warranty_reason: Mapped[str] = mapped_column(Text, default="")
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    scheduled_on: Mapped[date | None] = mapped_column(Date, index=True)
+    overdue_notified_on: Mapped[date | None] = mapped_column(Date)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    labor_hours: Mapped[float | None] = mapped_column(Float)
+    customer_signer: Mapped[str] = mapped_column(String(100), default="")
+    signature_key: Mapped[str] = mapped_column(String(255), default="")
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    quote_id: Mapped[int | None] = mapped_column(ForeignKey("spare_quotes.id", ondelete="SET NULL"), nullable=True)
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    field_report: Mapped[FieldReport | None] = relationship()
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assignee_id])
+    completed_by: Mapped[User | None] = relationship(foreign_keys=[completed_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    quote: Mapped[SpareQuote | None] = relationship()
+    parts: Mapped[list["ServicePart"]] = relationship(
+        back_populates="order", order_by="ServicePart.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+    photos: Mapped[list["ServicePhoto"]] = relationship(
+        back_populates="order", order_by="ServicePhoto.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ServicePart(Base):
+    """工單更換的零件：從機台組態選列（換新版次或替代外購件），或新增的零件。完成工單時寫入組態。"""
+
+    __tablename__ = "service_parts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("service_orders.id", ondelete="CASCADE"), index=True)
+    config_line_id: Mapped[int | None] = mapped_column(ForeignKey("machine_config_lines.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(10), default="document")  # document / part
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"), nullable=True, index=True)
+    old_revision: Mapped[str | None] = mapped_column(String(8))
+    new_revision: Mapped[str | None] = mapped_column(String(8))
+    old_part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"), nullable=True)
+    old_number: Mapped[str] = mapped_column(String(64), default="")
+    quantity: Mapped[float] = mapped_column(Float, default=1)
+    chargeable: Mapped[bool] = mapped_column(default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    applied: Mapped[bool] = mapped_column(default=False)
+    retrofit_ids: Mapped[list] = mapped_column(JSON, default=list)  # 完成時自動標為已改裝的 machine_retrofits
+
+    order: Mapped[ServiceOrder] = relationship(back_populates="parts")
+    config_line: Mapped[MachineConfigLine | None] = relationship()
+    document: Mapped[Document | None] = relationship(foreign_keys=[document_id])
+    part: Mapped[PurchasedPart | None] = relationship(foreign_keys=[part_id])
+    old_part: Mapped[PurchasedPart | None] = relationship(foreign_keys=[old_part_id])
+
+
+class ServicePhoto(Base):
+    """服務工單照片（處理前後、損壞零件）。"""
+
+    __tablename__ = "service_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("service_orders.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(255))
+    w: Mapped[int] = mapped_column(Integer, default=0)
+    h: Mapped[int] = mapped_column(Integer, default=0)
+    caption: Mapped[str] = mapped_column(String(200), default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    order: Mapped[ServiceOrder] = relationship(back_populates="photos")
+    by: Mapped[User | None] = relationship()

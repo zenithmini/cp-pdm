@@ -38,6 +38,7 @@ DEFAULTS = {"ship_check": "warn"}
 SHIP_CHECK = {"off": "關閉", "warn": "提醒", "block": "擋下"}
 WI_STATUS = {"draft": "草稿", "released": "已發行", "obsolete": "已作廢"}
 WI_KINDS = {"assembly": "組裝", "final_test": "出廠檢驗"}
+REC_KINDS = {**WI_KINDS, "calibration": "精度校正"}  # P77：精度校正紀錄沿用出廠檢驗指導書，屬於服務工單
 REC_STATUS = {"in_progress": "進行中", "completed": "已完成"}
 KINDS = {"torque": "扭力", "measure": "量測", "check": "確認", "text": "記錄"}
 NUMERIC = ("torque", "measure")
@@ -504,18 +505,25 @@ def _released_wi(db: Session, doc_id: int, kind: str) -> WorkInstruction | None:
                      .options(selectinload(WorkInstruction.steps)))
 
 
-def start(db: Session, user: User, machine_id: int, document_id: int, kind: str = "assembly") -> AssemblyRecord:
-    kind = _kind(kind)
+def start(db: Session, user: User, machine_id: int, document_id: int, kind: str = "assembly",
+          service_order_id: int | None = None) -> AssemblyRecord:
+    """開始（或回到已有的）紀錄。精度校正（P77）用出廠檢驗指導書、掛在服務工單上，每張工單各一份。"""
+    calibration = kind == "calibration"
+    if calibration and not service_order_id:
+        fail(422, "精度校正紀錄要從服務工單開始")
+    wi_kind = "final_test" if calibration else _kind(kind)
+    kind = "calibration" if calibration else wi_kind
+    slot = service_order_id if calibration else 0
     m = db.get(Machine, machine_id)
     if not m:
         fail(404, "找不到機台")
     if m.status == "retired":
         fail(409, "已報廢的機台不能開始組裝紀錄")
-    wi = _released_wi(db, document_id, kind)
+    wi = _released_wi(db, document_id, wi_kind)
     if not wi:
-        fail(404, f"這份文件沒有發行中的{WI_KINDS[kind]}指導書")
+        fail(404, f"這份文件沒有發行中的{WI_KINDS[wi_kind]}指導書")
     exist = db.scalar(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.document_id == document_id,
-                                                   AssemblyRecord.kind == kind))
+                                                   AssemblyRecord.kind == kind, AssemblyRecord.slot == slot))
     if exist:
         return exist
     snap = {"wi_id": wi.id, "number": wi.number, "rev": wi.rev, "title": wi.title, "based_on_revision": wi.based_on_revision,
@@ -525,7 +533,7 @@ def start(db: Session, user: User, machine_id: int, document_id: int, kind: str 
             c.pop("spec", None)
             c.pop("kind_label", None)
     r = AssemblyRecord(number=_next_number(db, AssemblyRecord, "AR"), machine_id=m.id, wi_id=wi.id, document_id=document_id, kind=kind,
-                       snapshot=snap, started_by_id=user.id)
+                       slot=slot, service_order_id=service_order_id if calibration else None, snapshot=snap, started_by_id=user.id)
     db.add(r)
     db.flush()
     audit.log(db, user, "assembly_start", "assembly_record", r.id, number=r.number, machine=m.serial, wi=wi.number)
@@ -744,7 +752,8 @@ def record_brief(r: AssemblyRecord) -> dict:
         "id": r.id,
         "number": r.number,
         "kind": r.kind,
-        "kind_label": WI_KINDS.get(r.kind, r.kind),
+        "kind_label": REC_KINDS.get(r.kind, r.kind),
+        "service_order_id": r.service_order_id,
         "status": r.status,
         "status_label": REC_STATUS.get(r.status, r.status),
         "machine": {"id": r.machine.id, "serial": r.machine.serial, "customer": r.machine.customer},
@@ -819,7 +828,7 @@ def machine_status(db: Session, m: Machine) -> dict:
         .options(selectinload(WorkInstruction.document), selectinload(WorkInstruction.steps))
     ).all()} if doc_ids else {}
     recs = {(r.document_id, r.kind): r for r in db.scalars(
-        select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id).options(*_rec_options())
+        select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.slot == 0).options(*_rec_options())
     ).all()}
     keys = [(d, k) for k in WI_KINDS for d in doc_ids if (d, k) in wis]
     keys += [k for k in recs if k not in keys]

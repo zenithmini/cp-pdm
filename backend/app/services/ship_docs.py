@@ -462,7 +462,8 @@ def approve(db: Session, user: User, p: ShipPackage) -> ShipPackage:
     p.zip_key = f"{PREFIX}/{p.id}/{p.number}.zip"
     st.put_bytes(p.pdf_key, pdf, "application/pdf")
     st.put_bytes(p.zip_key, zdata, "application/zip")
-    recs = db.scalars(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.status == "completed")).all()
+    recs = db.scalars(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.status == "completed",
+                                                  AssemblyRecord.slot == 0)).all()
     p.snapshot = {
         "config_frozen_at": _iso(m.config_frozen_at),
         "records": {str(r.id): {"number": r.number, "kind": r.kind, "completed_at": _iso(r.completed_at)} for r in recs},
