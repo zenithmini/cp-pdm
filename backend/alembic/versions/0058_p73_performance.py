@@ -1,7 +1,8 @@
 """P73 大量資料效能：查詢索引、Postgres trigram 搜尋索引、慢請求紀錄。
 
 另外把 calc_runs.tool 從 16 字放寬到 32 字：spindle_stiffness、torsion_stiffness 有 17 字，
-Postgres 會拒絕寫入（sqlite 不檢查長度，所以之前的測試沒發現）。
+Postgres 會拒絕寫入（sqlite 不檢查長度，所以之前的測試沒發現）。go_live_results.source 同理從 10 放寬到 32
+（例行維護寫回上線驗收的來源 maintenance 有 11 字）。
 
 Revision ID: 0058
 Revises: 0057
@@ -66,6 +67,9 @@ def upgrade() -> None:
         op.create_index(name, table, cols)
     with op.batch_alter_table('calc_runs') as b:
         b.alter_column('tool', type_=sa.String(32), existing_type=sa.String(16), existing_nullable=False)
+    with op.batch_alter_table('go_live_results') as b:
+        b.alter_column('source', type_=sa.String(32), existing_type=sa.String(10), existing_nullable=False,
+                       existing_server_default='manual')
     if _pg():
         op.execute('CREATE EXTENSION IF NOT EXISTS pg_trgm')
         for name, table, col in TRGM:
@@ -78,7 +82,7 @@ def downgrade() -> None:
             op.execute(f'DROP INDEX IF EXISTS {name}')
     for name, table, _cols in INDEXES:
         op.drop_index(name, table_name=table)
-    # calc_runs.tool 保持 32 字：縮回 16 會讓已存的 17 字工具名稱無法降版
+    # calc_runs.tool、go_live_results.source 保持 32 字：縮回去會讓已存的較長值無法降版
     op.drop_index('ix_slow_requests_route', table_name='slow_requests')
     op.drop_index('ix_slow_requests_created_at', table_name='slow_requests')
     op.drop_table('slow_requests')

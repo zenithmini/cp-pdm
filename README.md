@@ -1108,7 +1108,7 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
   - 超過 `PDM_SLOW_REQUEST_MS`（預設 1000）的 `/api` 請求記入 `slow_requests`，只存路由樣板，不含編號與查詢字串，保留 30 天，由每日排程清理；
   - 「設定 → 系統狀態」的「慢請求」卡片依功能彙總；系統狀態「回應速度」在 24 小時超過 50 筆時警告；
   - API：`GET /api/system/slow-requests?days=7`（限管理員）。
-- 測試可指向 Postgres：設定 `PDM_TEST_PG_URL=postgresql+psycopg://…/空的測試資料庫` 再執行 pytest，每個測試會清空該資料庫。在 Postgres 上執行時發現 `calc_runs.tool` 只有 16 字，17 字的工具名稱（主軸剛性、扭轉剛性）會寫入失敗，0058 已放寬為 32 字。
+- 測試可指向 Postgres：設定 `PDM_TEST_PG_URL=postgresql+psycopg://…/空的測試資料庫` 再執行 pytest，每個測試會清空該資料庫。在 Postgres 上執行時發現兩個欄位太短，正式環境會寫入失敗：`calc_runs.tool` 只有 16 字，但主軸剛性、扭轉剛性的工具名稱有 17 字；`go_live_results.source` 只有 10 字，但例行維護寫回上線驗收時的來源 maintenance 有 11 字。0058 已把兩個欄位都放寬為 32 字。
 
 **全面上線（P72，限管理員；主管簽核人可簽自己的簽核單）**：
 

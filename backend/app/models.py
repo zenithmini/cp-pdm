@@ -3162,7 +3162,7 @@ class GoLiveResult(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("go_live_items.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(10))
     note: Mapped[str] = mapped_column(Text, default="")
-    source: Mapped[str] = mapped_column(String(10), default="manual")
+    source: Mapped[str] = mapped_column(String(32), default="manual")  # P73：原本 10，maintenance 有 11 字
     attachment_key: Mapped[str] = mapped_column(String(255), default="")
     attachment_name: Mapped[str] = mapped_column(String(255), default="")
     attachment_type: Mapped[str] = mapped_column(String(100), default="")
