@@ -102,7 +102,7 @@ def check_queue() -> dict:
         return _item("queue", "背景工作", "error", f"連不到 Redis：{e}", "確認 redis 容器正常運作")
     if not replies:
         return _item("queue", "背景工作", "error", "沒有背景 Worker 回應，縮圖、索引、Email 不會處理", "docker compose ps 確認 worker 容器在執行")
-    return _item("queue", "背景工作", "ok", f"{len(replies)} 個背景 Worker 在線")
+    return _item("queue", "背景工作", "ok", f"{len(replies)} 個背景 Worker 連線中")
 
 
 def check_email() -> dict:
@@ -121,7 +121,7 @@ def check_backup(db: Session, now: datetime | None = None) -> dict:
         return _item("backup", "備份", "warn", "還沒有收到任何備份紀錄", "確認 backup 容器在執行，或手動執行一次備份", detail={})
     detail = {k: st.get(k) for k in ("last_run_at", "last_success_at", "ok", "db_size", "files", "file_bytes", "error", "target")}
     if not st.get("ok"):
-        return _item("backup", "備份", "error", f"最近一次備份失敗：{st.get('error') or '未知原因'}", "查看 backup 容器日誌（docker compose logs backup）", detail=detail)
+        return _item("backup", "備份", "error", f"最近一次備份失敗：{st.get('error') or '未知原因'}", "查看 backup 容器記錄（docker compose logs backup）", detail=detail)
     if not last_ok or now - last_ok > timedelta(hours=BACKUP_MAX_AGE_HOURS):
         return _item("backup", "備份", "error", f"超過 {BACKUP_MAX_AGE_HOURS} 小時沒有成功備份", "確認 backup 容器與 NAS 掛載", detail=detail)
     size = (st.get("db_size") or 0) / 1024**2
@@ -143,7 +143,7 @@ def check_cad(db: Session) -> dict:
         return _item("cad", "CAD Worker", "error", "所有 Worker 超過 5 分鐘沒有回應", "確認 Windows 主機與排程工作")
     failed = st["counts"]["failed"]
     return _item(
-        "cad", "CAD Worker", "warn" if failed else "ok", f"{len(online)} 台在線，等待 {waiting} 件，失敗 {failed} 件", "到「CAD Worker」頁重試失敗工作" if failed else ""
+        "cad", "CAD Worker", "warn" if failed else "ok", f"{len(online)} 台連線中，等待 {waiting} 件，失敗 {failed} 件", "到「CAD Worker」頁重試失敗工作" if failed else ""
     )
 
 
@@ -295,5 +295,5 @@ def record_backup(db: Session, report: dict) -> dict:
     audit.log(db, None, "backup", "system", None, ok=ok, error=value["error"], db_size=value["db_size"], files=value["files"])
     if not ok:
         admins = db.scalars(select(User).where(User.role == Role.admin, User.is_active.is_(True))).all()
-        notify(db, admins, "PDM 備份失敗", f"每日備份失敗：{value['error']}\n請查看 backup 容器日誌（docker compose logs backup）。", "/system")
+        notify(db, admins, "PDM 備份失敗", f"每日備份失敗：{value['error']}\n請查看 backup 容器記錄（docker compose logs backup）。", "/system")
     return value

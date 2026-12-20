@@ -1,4 +1,4 @@
-"""車間平板看圖（P74）。登入後即可使用（含查詢者）；設定限管理員修改。"""
+"""現場平板看圖（P74）。登入後即可使用（含查詢者）；設定限管理員修改。"""
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel

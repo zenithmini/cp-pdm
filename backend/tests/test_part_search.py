@@ -198,7 +198,7 @@ def test_geometry_search(client, admin, make_user):
     res = ok(client.post("/api/part-search/geometry", headers=eng, json={"doc_id": c["id"], "material": "S45C"}))
     assert [i["document_id"] for i in res["items"]] == [b["id"]]
 
-    # 2. 上傳 STL（不保存）
+    # 2. 上傳 STL（不儲存）
     files = {"file": ("q.stl", stl_binary(rotate(cylinder(10, 150), 71)))}
     res = ok(client.post("/api/part-search/geometry-file", headers=eng, files=files, data={"filters": json.dumps({"size_min": 120})}))
     assert res["items"][0]["document_id"] == a["id"] and res["items"][0]["score"] > 0.95 and len(res["items"]) == 2

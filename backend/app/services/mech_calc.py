@@ -610,7 +610,7 @@ def _key(x: dict, cfg: dict, c: _Ctx) -> dict:
     lmin = f / ((h - t1) * p_allow) + (b if end == "round" else 0)
     c.out("l_min", "建議最短鍵長", lmin, "mm", "依容許面壓反算", 1)
     if length > 1.5 * d:
-        c.notes.append("鍵長超過 1.5 倍軸徑時負荷分布不均，建議改用兩支鍵或花鍵")
+        c.notes.append("鍵長超過 1.5 倍軸徑時負荷分布不均，建議改用兩支鍵或栓槽軸")
     return {"d": d, "length": length, "torque": torque, "end": end, "hub": hub, "key_yield": ky}
 
 

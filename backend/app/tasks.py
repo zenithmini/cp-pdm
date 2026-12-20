@@ -77,7 +77,7 @@ def ldap_sync_task() -> dict:
         try:
             stats = ldap_auth.sync_all(db)
         except ldap_auth.LdapUnavailable as e:
-            db.commit()  # 保存失敗紀錄
+            db.commit()  # 儲存失敗紀錄
             return {"ok": False, "error": str(e)}
         db.commit()
         return {"ok": True, **stats}

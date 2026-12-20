@@ -64,7 +64,7 @@ class LdapTestIn(BaseModel):
 
 @router.post("/api/system/test-ldap")
 def test_ldap(db: DB, _: Admin, body: LdapTestIn):
-    """設定 AD 時排查：服務帳號、找不找得到人、所屬群組與會拿到的角色。"""
+    """設定 AD 時檢查：服務帳號、找不找得到人、所屬群組與會拿到的角色。"""
     from app.services import ldap_auth
 
     if not ldap_auth.enabled():

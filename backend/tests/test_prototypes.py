@@ -60,7 +60,7 @@ def test_build_freeze_and_issue_flow(client, admin, make_user):
     assert client.post(f"/api/prototypes/{b1['id']}/issues", headers=eng, json={"title": "x", "bom_path": "9"}).status_code == 422
     assert client.post(f"/api/prototypes/{b1['id']}/issues", headers=eng, json={"title": "x", "severity": "D"}).status_code == 422
     i1 = ok(client.post(f"/api/prototypes/{b1['id']}/issues", headers=eng, json={
-        "title": "軸套與軸承座干涉", "description": "裝配時軸套外徑頂到軸承座", "category": "interference", "severity": "A",
+        "title": "軸套與軸承座干涉", "description": "組裝時軸套外徑頂到軸承座", "category": "interference", "severity": "A",
         "bom_path": "1.2", "assignee_id": u2["id"], "due_date": "2027-03-01"}), 201)
     year = prototypes.today().year
     assert i1["number"] == f"PI-{year}-0001" and i1["document"]["id"] == d["bush"]["id"] and i1["document_version_label"] == "00"

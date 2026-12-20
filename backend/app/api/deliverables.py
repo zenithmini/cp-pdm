@@ -69,7 +69,7 @@ def get_project(db: DB, _: CurrentUser, project_id: int):
 def stats(db: DB, _: CurrentUser):
     """各專案的交付統計（專案列表用）。"""
     data = deliverables.project_stats(db)
-    db.commit()  # 保存自動連結
+    db.commit()  # 儲存自動連結
     return {str(k): v for k, v in data.items()}
 
 

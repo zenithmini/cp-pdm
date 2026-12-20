@@ -192,7 +192,7 @@ def export_geometry(db: DB, user: CurrentUser, body: GeometryIn):
 
 @router.post("/part-search/geometry-file")
 async def search_geometry_file(db: DB, _: CurrentUser, file: UploadFile = File(...), filters: str = Form("{}")):
-    """上傳 STL：伺服器即時計算外形特徵，檔案不保存。"""
+    """上傳 STL：伺服器即時計算外形特徵，檔案不儲存。"""
     if not (file.filename or "").lower().endswith(".stl"):
         raise VersioningError(422, "伺服器只計算 STL；STEP 與 glTF 由瀏覽器計算")
     data = await file.read(ps.MAX_STL_UPLOAD + 1)

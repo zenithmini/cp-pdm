@@ -38,7 +38,7 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("auto.env", D, "部署", ".env 權限與密碼", "./verify.sh", ".env 權限 600；沒有 change-me 範例值", "auto", True, ""),
     ("auto.database", D, "部署", "資料庫與資料表版本", "./verify.sh", "連線正常，資料表版本與程式一致", "auto", True, ""),
     ("auto.storage", D, "部署", "檔案儲存讀寫", "./verify.sh", "讀寫測試正常、磁碟剩餘空間足夠", "auto", True, ""),
-    ("auto.queue", D, "部署", "背景工作（縮圖、索引、Email）", "./verify.sh", "至少 1 個背景 Worker 在線，測試工作完成", "auto", True, ""),
+    ("auto.queue", D, "部署", "背景工作（縮圖、索引、Email）", "./verify.sh", "至少 1 個背景 Worker 連線中，測試工作完成", "auto", True, ""),
     ("auto.upload", D, "部署", "上傳、下載與預覽", "./verify.sh 建立測試文件、上傳 PDF、下載比對、取預覽", "下載內容與上傳一致（SHA-256），預覽與縮圖正常", "auto", True, ""),
     ("auto.search", D, "部署", "文件搜尋", "./verify.sh", "以圖號搜尋得到測試文件", "auto", True, ""),
     ("auto.backup_target", D, "備份還原", "NAS 備份位置", "./verify.sh", "備份資料夾已掛載且有 .pdm-backup-target 標記檔", "auto", True, "nas"),
@@ -46,7 +46,7 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("auto.email", D, "通知", "寄測試信", "./verify.sh --email 自己的信箱", "收得到測試信，沒有被當成垃圾信", "auto", True, "smtp"),
     ("auto.ldap", D, "帳號", "AD 服務帳號與群組", "./verify.sh --ldap-user 同仁帳號", "找得到人員，群組與角色正確", "auto", True, "ad"),
     ("auto.erp", D, "BOM／ERP", "ERP webhook 連線", "./verify.sh", "ERP 端收到測試事件並回應 2xx", "auto", True, "erp"),
-    ("auto.cad", D, "CAD", "CAD Worker 在線", "./verify.sh", "至少一台 Worker，最後心跳在 5 分鐘內", "auto", True, "cad"),
+    ("auto.cad", D, "CAD", "CAD Worker 連線中", "./verify.sh", "至少一台 Worker，最後心跳在 5 分鐘內", "auto", True, "cad"),
     # ---------------------------------------------------------------- 部署驗證：人工
     ("deploy.root_cert", D, "部署", "同仁電腦信任 PDM 憑證", "用內部憑證時由 IT 派送根憑證；隨機挑 3 台同仁電腦開 PDM 網址", "網址列有鎖頭、沒有憑證警告", "manual", True, ""),
     ("deploy.admin_password", D, "帳號", "初始管理員已改密碼並填 Email", "登入後右上角名字 →「我的帳號」", "密碼已改、Email 已填；本機管理員密碼由 2 人保管", "manual", True, ""),

@@ -1,6 +1,6 @@
-"""車間平板看圖（P74）：掃描或輸入圖號、料號、機台序號，直接開最新發行版圖面。
+"""現場平板看圖（P74）：掃描或輸入圖號、料號、機台序號，直接開最新發行版圖面。
 
-車間只看發行版：沒有發行版的文件只回狀態，不給工作中的版本。
+現場只看發行版：沒有發行版的文件只回狀態，不給工作中的版本。
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ DEFAULTS = {"offline_limit": 20, "idle_logout_minutes": 0}
 LIMITS = {"offline_limit": (0, 100), "idle_logout_minutes": (0, 480)}
 RECENT = 20
 SOURCES = ("scan", "number", "machine", "recent")
-# 車間先看 2D 工程圖，其次 3D，再來其他文件
+# 現場先看 2D 工程圖，其次 3D，再來其他文件
 PRIORITY = [DocType.drawing_2d, DocType.model_3d, DocType.standard, DocType.form, DocType.catalog, DocType.calculation, DocType.other]
 TYPE_LABEL = {
     "drawing_2d": "2D 工程圖", "model_3d": "3D 模型", "standard": "規範", "form": "表單",
@@ -286,7 +286,7 @@ def record_view(db: Session, user: User, document_id: int, version_id: int, sour
     if not doc or not v or v.document_id != doc.id:
         fail(404, "找不到這份圖面")
     if not v.released_at:
-        fail(409, "車間只能看發行版")
+        fail(409, "現場只能看發行版")
     audit.log(db, user, "shop_view", "document", doc.id, version=v.label, revision=v.revision, version_id=v.id,
               source=source if source in SOURCES else "number")
 

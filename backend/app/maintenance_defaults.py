@@ -9,11 +9,11 @@
 REV = 1
 
 ITEMS = [
-    ("weekly.system", "weekly", "系統狀態全部正常", "打開「設定 → 系統狀態」，確認沒有紅色項目；有黃色項目依提示處理", "資料庫、檔案儲存、背景工作、備份、AD、CAD Worker 都正常", "/system", "system_status"),
-    ("weekly.verify", "weekly", "verify.sh 部署檢查通過", "在主機 deploy 資料夾執行 ./verify.sh；結果會自動寫回上線驗收與這裡", "全部通過或不適用（退出碼 0）", "/go-live", "verify"),
+    ("weekly.system", "weekly", "系統狀態全部正常", "開啟「設定 → 系統狀態」，確認沒有紅色項目；有黃色項目依提示處理", "資料庫、檔案儲存、背景工作、備份、AD、CAD Worker 都正常", "/system", "system_status"),
+    ("weekly.verify", "weekly", "verify.sh 部署檢查通過", "在主機 deploy 資料夾執行 ./verify.sh；結果會自動寫回上線驗收與這裡", "全部通過或不適用（結束代碼 0）", "/go-live", "verify"),
     ("weekly.backup", "weekly", "備份在 26 小時內成功", "「系統狀態」的備份項目；失敗時看 docker compose logs backup", "最近一次備份成功且在 26 小時內", "/system", "backup"),
     ("weekly.ldap", "weekly", "AD 人員同步在 26 小時內", "「系統狀態」的 AD 項目；超過一天沒同步時在「使用者」頁按「立即同步」", "AD 服務帳號正常、最近同步在一天內（未使用 AD 時自動略過）", "/system", "ldap"),
-    ("weekly.cad", "weekly", "CAD Worker 沒有累積失敗工作", "「設定 → CAD Worker」看在線狀態與失敗工作，看原因後重試", "Worker 在線、沒有失敗工作", "/cad-worker", "cad"),
+    ("weekly.cad", "weekly", "CAD Worker 沒有累積失敗工作", "「設定 → CAD Worker」看連線狀態與失敗工作，看原因後重試", "Worker 連線中、沒有失敗工作", "/cad-worker", "cad"),
     ("monthly.disk", "monthly", "主機磁碟空間", "「系統狀態」的磁碟空間；剩餘不到 15% 時清理或擴充", "剩餘空間足夠", "/system", "disk"),
     ("monthly.nas", "monthly", "NAS 備份空間", "登入 NAS 管理介面查看備份資料夾使用量與剩餘空間，記錄數字", "剩餘空間可再存 3 個月以上的備份", "", ""),
     ("monthly.update", "monthly", "更新系統映像", "在主機 deploy 資料夾執行：docker compose pull && docker compose up -d --build；完成後跑一次 ./verify.sh", "更新後 verify.sh 全部通過", "", ""),

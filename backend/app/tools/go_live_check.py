@@ -10,7 +10,7 @@
     --doc-number 圖號     測試文件的圖號（公司編碼規則不允許自動編號時指定）
     --host-results JSON  verify.sh 在主機檢查的結果 [{code, status, note}]
     --no-write           只顯示結果，不寫入上線驗收頁
-退出碼：全部通過或不適用為 0，有不通過為 1，無法登入等無法檢查為 2。
+結束代碼：全部通過或不適用為 0，有不通過為 1，無法登入等無法檢查為 2。
 """
 
 from __future__ import annotations

@@ -30,7 +30,7 @@ from app.services.versioning import VersioningError
 BUILD_STATUS = {"planning": "準備中", "building": "組裝中", "testing": "試車中", "closed": "已結束"}
 CATEGORIES = {
     "interference": "干涉",
-    "assembly": "裝配困難",
+    "assembly": "組裝困難",
     "function": "功能不良",
     "strength": "強度／變形",
     "noise": "噪音振動",

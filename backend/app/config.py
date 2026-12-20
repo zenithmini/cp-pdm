@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     s3_bucket: str = "pdm-files"
     s3_region: str = "us-east-1"
 
-    # 背景工作：celery（Redis）或 inline（上傳後在同一個程序產生縮圖，開發與測試用）
+    # 背景工作：celery（Redis）或 inline（上傳後在同一個處理程序產生縮圖，開發與測試用）
     task_mode: str = "celery"
     redis_url: str = "redis://localhost:6379/0"
 
