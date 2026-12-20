@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
+import ShopSettingsCard from "@/components/ShopSettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
@@ -244,6 +245,7 @@ export default function SystemPage() {
       <MarkupSettingsCard />
       <TitleblockSettingsCard />
       <FieldReportSettingsCard />
+      <ShopSettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />
