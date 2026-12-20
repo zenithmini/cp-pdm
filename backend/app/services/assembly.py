@@ -37,6 +37,7 @@ KEY = "assembly_settings"
 DEFAULTS = {"ship_check": "warn"}
 SHIP_CHECK = {"off": "關閉", "warn": "提醒", "block": "擋下"}
 WI_STATUS = {"draft": "草稿", "released": "已發行", "obsolete": "已作廢"}
+WI_KINDS = {"assembly": "組裝", "final_test": "出廠檢驗"}
 REC_STATUS = {"in_progress": "進行中", "completed": "已完成"}
 KINDS = {"torque": "扭力", "measure": "量測", "check": "確認", "text": "記錄"}
 NUMERIC = ("torque", "measure")
@@ -252,6 +253,8 @@ def wi_brief(wi: WorkInstruction) -> dict:
     return {
         "id": wi.id,
         "number": wi.number,
+        "kind": wi.kind,
+        "kind_label": WI_KINDS.get(wi.kind, wi.kind),
         "rev": wi.rev,
         "title": wi.title,
         "status": wi.status,
@@ -274,17 +277,32 @@ def wi_out(wi: WorkInstruction) -> dict:
             "problems": release_problems([{**s, "checks": s["checks"]} for s in steps]) if wi.status == "draft" else []}
 
 
-def for_document(db: Session, doc_id: int) -> dict:
+def _kind(kind: str | None) -> str:
+    kind = kind or "assembly"
+    if kind not in WI_KINDS:
+        fail(422, "指導書種類要是組裝或出廠檢驗")
+    return kind
+
+
+def for_document(db: Session, doc_id: int, kind: str = "assembly") -> dict:
+    kind = _kind(kind)
     doc = db.get(Document, doc_id)
     if not doc:
         fail(404, "找不到文件")
     rows = db.scalars(
-        select(WorkInstruction).where(WorkInstruction.document_id == doc_id).options(*_wi_options()).order_by(WorkInstruction.rev.desc())
+        select(WorkInstruction).where(WorkInstruction.document_id == doc_id, WorkInstruction.kind == kind)
+        .options(*_wi_options()).order_by(WorkInstruction.rev.desc())
     ).all()
+    others = db.execute(select(WorkInstruction.kind, func.count()).where(WorkInstruction.document_id == doc_id,
+                                                                         WorkInstruction.status != "obsolete")
+                        .group_by(WorkInstruction.kind)).all()
     released = next((w for w in rows if w.status == "released"), None)
     draft = next((w for w in rows if w.status == "draft"), None)
-    n_records = db.scalar(select(func.count()).select_from(AssemblyRecord).where(AssemblyRecord.document_id == doc_id)) or 0
+    n_records = db.scalar(select(func.count()).select_from(AssemblyRecord).where(AssemblyRecord.document_id == doc_id,
+                                                                                 AssemblyRecord.kind == kind)) or 0
     return {
+        "kind": kind,
+        "kinds": {k: n for k, n in others},
         "document": _doc_brief(doc),
         "released": wi_out(released) if released else None,
         "draft": wi_out(draft) if draft else None,
@@ -293,8 +311,10 @@ def for_document(db: Session, doc_id: int) -> dict:
     }
 
 
-def search_wi(db: Session, q: str = "", status: str | None = None, stale: bool = False) -> list[dict]:
+def search_wi(db: Session, q: str = "", status: str | None = None, stale: bool = False, kind: str | None = None) -> list[dict]:
     stmt = select(WorkInstruction).join(WorkInstruction.document).options(*_wi_options()).order_by(WorkInstruction.id.desc())
+    if kind:
+        stmt = stmt.where(WorkInstruction.kind == _kind(kind))
     if status:
         stmt = stmt.where(WorkInstruction.status == status)
     elif not stale:
@@ -307,18 +327,21 @@ def search_wi(db: Session, q: str = "", status: str | None = None, stale: bool =
     return [r for r in rows if r["stale"]] if stale else rows
 
 
-def create_wi(db: Session, user: User, document_id: int, title: str = "") -> WorkInstruction:
+def create_wi(db: Session, user: User, document_id: int, title: str = "", kind: str = "assembly") -> WorkInstruction:
     _check_editor(user)
+    kind = _kind(kind)
     doc = db.get(Document, document_id)
     if not doc:
         fail(404, "找不到文件")
-    if db.scalar(select(WorkInstruction.id).where(WorkInstruction.document_id == doc.id, WorkInstruction.status == "draft")):
-        fail(409, "這份文件已經有作業指導書草稿")
-    if db.scalar(select(WorkInstruction.id).where(WorkInstruction.document_id == doc.id, WorkInstruction.status == "released")):
-        fail(409, "這份文件已經有發行的作業指導書，請用「開新版」修改")
+    same = (WorkInstruction.document_id == doc.id, WorkInstruction.kind == kind)
+    if db.scalar(select(WorkInstruction.id).where(*same, WorkInstruction.status == "draft")):
+        fail(409, f"這份文件已經有{WI_KINDS[kind]}指導書草稿")
+    if db.scalar(select(WorkInstruction.id).where(*same, WorkInstruction.status == "released")):
+        fail(409, f"這份文件已經有發行的{WI_KINDS[kind]}指導書，請用「開新版」修改")
     latest = doc.latest_released_version
-    wi = WorkInstruction(number=_next_number(db, WorkInstruction, "WI"), document=doc, rev=1,
-                         title=(title or "").strip()[:200] or f"{doc.title} 組裝作業指導書",
+    default_title = f"{doc.title} 組裝作業指導書" if kind == "assembly" else f"{doc.title} 出廠檢驗"
+    wi = WorkInstruction(number=_next_number(db, WorkInstruction, "WI"), document=doc, rev=1, kind=kind,
+                         title=(title or "").strip()[:200] or default_title,
                          based_on_revision=latest.revision if latest else None, created_by_id=user.id)
     db.add(wi)
     db.flush()
@@ -397,7 +420,7 @@ def release_wi(db: Session, wi: WorkInstruction, user: User) -> WorkInstruction:
     latest = wi.document.latest_released_version
     if not latest:
         fail(409, "文件還沒有發行版，請先發行文件再發行作業指導書")
-    for old in db.scalars(select(WorkInstruction).where(WorkInstruction.document_id == wi.document_id,
+    for old in db.scalars(select(WorkInstruction).where(WorkInstruction.document_id == wi.document_id, WorkInstruction.kind == wi.kind,
                                                         WorkInstruction.status == "released")).all():
         old.status = "obsolete"
     wi.status = "released"
@@ -413,10 +436,11 @@ def revise_wi(db: Session, wi: WorkInstruction, user: User) -> WorkInstruction:
     _check_editor(user)
     if wi.status != "released":
         fail(409, "只有發行中的作業指導書可以開新版")
-    if db.scalar(select(WorkInstruction.id).where(WorkInstruction.document_id == wi.document_id, WorkInstruction.status == "draft")):
-        fail(409, "這份文件已經有作業指導書草稿")
+    if db.scalar(select(WorkInstruction.id).where(WorkInstruction.document_id == wi.document_id, WorkInstruction.kind == wi.kind,
+                                                  WorkInstruction.status == "draft")):
+        fail(409, f"這份文件已經有{WI_KINDS[wi.kind]}指導書草稿")
     latest = wi.document.latest_released_version
-    new = WorkInstruction(number=wi.number, document_id=wi.document_id, rev=wi.rev + 1, title=wi.title, note=wi.note,
+    new = WorkInstruction(number=wi.number, document_id=wi.document_id, rev=wi.rev + 1, kind=wi.kind, title=wi.title, note=wi.note,
                           based_on_revision=latest.revision if latest else wi.based_on_revision, created_by_id=user.id)
     new.steps = [WorkInstructionStep(seq=s.seq, title=s.title, body=s.body, caution=s.caution, tools=s.tools, parts=s.parts,
                                      image_key=s.image_key, image_w=s.image_w, image_h=s.image_h,
@@ -450,7 +474,7 @@ def on_released(db: Session, doc: Document, user: User) -> None:
         if latest and wi.based_on_revision and latest.revision != wi.based_on_revision:
             notify(db, [wi.created_by, wi.released_by], f"文件已改版，請確認作業指導書 {wi.number}",
                    f"{doc.full_number} {doc.title} 已發行 {latest.revision} 版，作業指導書是依 {wi.based_on_revision} 版撰寫。"
-                   "請確認內容，需要修改請開新版。", f"/documents/{doc.id}?tab=wi", exclude=user)
+                   "請確認內容，需要修改請開新版。", f"/documents/{doc.id}?tab=wi&kind={wi.kind}", exclude=user)
 
 
 # ---------------------------------------------------------------- 組裝紀錄
@@ -474,21 +498,24 @@ def load_record(db: Session, rid: int) -> AssemblyRecord:
     return r
 
 
-def _released_wi(db: Session, doc_id: int) -> WorkInstruction | None:
-    return db.scalar(select(WorkInstruction).where(WorkInstruction.document_id == doc_id, WorkInstruction.status == "released")
+def _released_wi(db: Session, doc_id: int, kind: str) -> WorkInstruction | None:
+    return db.scalar(select(WorkInstruction).where(WorkInstruction.document_id == doc_id, WorkInstruction.kind == kind,
+                                                   WorkInstruction.status == "released")
                      .options(selectinload(WorkInstruction.steps)))
 
 
-def start(db: Session, user: User, machine_id: int, document_id: int) -> AssemblyRecord:
+def start(db: Session, user: User, machine_id: int, document_id: int, kind: str = "assembly") -> AssemblyRecord:
+    kind = _kind(kind)
     m = db.get(Machine, machine_id)
     if not m:
         fail(404, "找不到機台")
     if m.status == "retired":
         fail(409, "已報廢的機台不能開始組裝紀錄")
-    wi = _released_wi(db, document_id)
+    wi = _released_wi(db, document_id, kind)
     if not wi:
-        fail(404, "這份文件沒有發行中的作業指導書")
-    exist = db.scalar(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.document_id == document_id))
+        fail(404, f"這份文件沒有發行中的{WI_KINDS[kind]}指導書")
+    exist = db.scalar(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.document_id == document_id,
+                                                   AssemblyRecord.kind == kind))
     if exist:
         return exist
     snap = {"wi_id": wi.id, "number": wi.number, "rev": wi.rev, "title": wi.title, "based_on_revision": wi.based_on_revision,
@@ -497,7 +524,7 @@ def start(db: Session, user: User, machine_id: int, document_id: int) -> Assembl
         for c in s["checks"]:
             c.pop("spec", None)
             c.pop("kind_label", None)
-    r = AssemblyRecord(number=_next_number(db, AssemblyRecord, "AR"), machine_id=m.id, wi_id=wi.id, document_id=document_id,
+    r = AssemblyRecord(number=_next_number(db, AssemblyRecord, "AR"), machine_id=m.id, wi_id=wi.id, document_id=document_id, kind=kind,
                        snapshot=snap, started_by_id=user.id)
     db.add(r)
     db.flush()
@@ -716,6 +743,8 @@ def record_brief(r: AssemblyRecord) -> dict:
     return {
         "id": r.id,
         "number": r.number,
+        "kind": r.kind,
+        "kind_label": WI_KINDS.get(r.kind, r.kind),
         "status": r.status,
         "status_label": REC_STATUS.get(r.status, r.status),
         "machine": {"id": r.machine.id, "serial": r.machine.serial, "customer": r.machine.customer},
@@ -783,30 +812,33 @@ def _machine_doc_ids(db: Session, m: Machine) -> list[int]:
 
 
 def machine_status(db: Session, m: Machine) -> dict:
+    """應做與已做的紀錄：組裝依 BOM 順序在前，出廠檢驗在後；鍵是（文件, 種類）。"""
     doc_ids = _machine_doc_ids(db, m)
-    wis = {w.document_id: w for w in db.scalars(
+    wis = {(w.document_id, w.kind): w for w in db.scalars(
         select(WorkInstruction).where(WorkInstruction.document_id.in_(doc_ids), WorkInstruction.status == "released")
         .options(selectinload(WorkInstruction.document), selectinload(WorkInstruction.steps))
     ).all()} if doc_ids else {}
-    recs = {r.document_id: r for r in db.scalars(
+    recs = {(r.document_id, r.kind): r for r in db.scalars(
         select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id).options(*_rec_options())
     ).all()}
+    keys = [(d, k) for k in WI_KINDS for d in doc_ids if (d, k) in wis]
+    keys += [k for k in recs if k not in keys]
     items = []
-    for did in [d for d in doc_ids if d in wis] + [d for d in recs if d not in wis or d not in doc_ids]:
-        if any(x["document"]["id"] == did for x in items):
-            continue
-        wi = wis.get(did)
-        r = recs.get(did)
+    for key in keys:
+        wi = wis.get(key)
+        r = recs.get(key)
         doc = wi.document if wi else r.document
         state = "not_started"
         if r:
             state = ("deviation" if r.deviation_note else "completed") if r.status == "completed" else "in_progress"
         items.append({
+            "kind": key[1],
+            "kind_label": WI_KINDS.get(key[1], key[1]),
             "document": _doc_brief(doc),
             "wi": wi_brief(wi) if wi else None,
             "record": record_brief(r) if r else None,
             "state": state,
-            "required": did in doc_ids and wi is not None,
+            "required": key[0] in doc_ids and wi is not None,
         })
     missing = [x for x in items if x["required"] and x["state"] in ("not_started", "in_progress")]
     return {"machine": {"id": m.id, "serial": m.serial, "status": m.status}, "items": items, "missing": len(missing)}
@@ -819,20 +851,22 @@ def ship_problems(db: Session, m: Machine) -> list[str]:
         if not x["required"] or x["state"] not in ("not_started", "in_progress"):
             continue
         label = "未開始" if x["state"] == "not_started" else f"進行中 {x['record']['done']}/{x['record']['step_total']}"
-        out.append(f"{x['document']['full_number']} {x['document']['title']}（{label}）")
+        out.append(f"{x['kind_label']}：{x['document']['full_number']} {x['document']['title']}（{label}）")
     return out
 
 
 def ship_check(db: Session, m: Machine, user: User) -> list[str]:
-    """機台改成已出貨前呼叫：擋下模式缺紀錄丟 409；提醒模式回傳缺少的項目並寫稽核紀錄。"""
+    """機台改成已出貨前呼叫：組裝與出廠檢驗紀錄、出貨文件包（P76）。擋下模式有缺項丟 409；提醒模式回傳缺項並寫稽核紀錄。"""
+    from app.services import ship_docs
+
     mode = get_config(db)["ship_check"]
     if mode == "off":
         return []
-    problems = ship_problems(db, m)
+    problems = ship_problems(db, m) + ship_docs.ship_problems(db, m)
     if not problems:
         return []
     if mode == "block":
-        fail(409, f"還有 {len(problems)} 份組裝紀錄沒完成，不能改成已出貨：" + "；".join(problems[:10]))
+        fail(409, f"還有 {len(problems)} 項出貨前要完成的項目，不能改成已出貨：" + "；".join(problems[:10]))
     audit.log(db, user, "assembly_ship_warning", "machine", m.id, serial=m.serial, missing=problems[:50])
     return problems
 
@@ -893,13 +927,13 @@ def export_machine(db: Session, m: Machine) -> bytes:
                       .order_by(AssemblyRecord.id)).all()
     wb = Workbook()
     state = {"not_started": "未開始", "in_progress": "進行中", "completed": "已完成", "deviation": "特採放行"}
-    _sheet(wb, "組裝紀錄總表", ["文件", "名稱", "作業指導書", "紀錄", "狀態", "步驟", "NG", "完成人", "完成時間"], [
-        [x["document"]["full_number"], x["document"]["title"], x["wi"]["number"] if x["wi"] else "",
+    _sheet(wb, "組裝紀錄總表", ["種類", "文件", "名稱", "作業指導書", "紀錄", "狀態", "步驟", "NG", "完成人", "完成時間"], [
+        [x["kind_label"], x["document"]["full_number"], x["document"]["title"], x["wi"]["number"] if x["wi"] else "",
          x["record"]["number"] if x["record"] else "", state[x["state"]],
          f"{x['record']['done']}/{x['record']['step_total']}" if x["record"] else "", x["record"]["fail"] if x["record"] else "",
          x["record"]["completed_by"] if x["record"] else "", (x["record"]["completed_at"] or "")[:16].replace("T", " ") if x["record"] else ""]
         for x in st["items"]
-    ], [20, 24, 14, 14, 10, 8, 6, 10, 16], first=True)
+    ], [10, 20, 24, 14, 14, 10, 8, 6, 10, 16], first=True)
     _sheet(wb, "檢查紀錄", HEAD, [row for r in recs for row in _record_rows(r)], WIDTHS)
     buf = io.BytesIO()
     wb.save(buf)

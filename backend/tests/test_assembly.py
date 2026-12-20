@@ -233,6 +233,7 @@ def test_machine_status_and_ship_check(client, admin, make_user):
     make_wi(client, admin, sub["id"])
     make_wi(client, admin, top["id"], [{"title": "總組裝", "checks": [{"key": "ok", "label": "試運轉", "kind": "check"}]}])
     m = machine(client, admin, top)
+    ok(client.put("/api/ship-docs/settings", headers=admin, json={"require_package": False}))  # 文件包另在 test_ship_docs 測
 
     st = ok(client.get(f"{A}/machines/RT-2027-001", headers=op))
     assert [x["document"]["id"] for x in st["items"]] == [top["id"], sub["id"]] and st["missing"] == 2
@@ -250,13 +251,13 @@ def test_machine_status_and_ship_check(client, admin, make_user):
     ok(client.put(f"{A}/settings", headers=admin, json={"ship_check": "block"}))
     m2 = machine(client, admin, top, "RT-2027-002")
     r = client.put(f"/api/machines/{m2['id']}", headers=admin, json={"status": "shipped"})
-    assert r.status_code == 409 and "2 份組裝紀錄沒完成" in r.json()["detail"]
+    assert r.status_code == 409 and "還有 2 項" in r.json()["detail"]
     rec = ok(client.post(f"{A}/records", headers=op, json={"machine_id": m2["id"], "document_id": top["id"]}), 201)
     ok(entry(client, op, rec["id"], 1, "ok", result="pass"))
     ok(client.post(f"{A}/records/{rec['id']}/steps/1/done", headers=op))
     ok(client.post(f"{A}/records/{rec['id']}/complete", headers=op, json={}))
     r = client.put(f"/api/machines/{m2['id']}", headers=admin, json={"status": "shipped"})
-    assert r.status_code == 409 and "1 份" in r.json()["detail"] and "蝸桿組" in r.json()["detail"]
+    assert r.status_code == 409 and "還有 1 項" in r.json()["detail"] and "蝸桿組" in r.json()["detail"]
     st = ok(client.get(f"{A}/machines/RT-2027-002", headers=op))
     assert [x["state"] for x in st["items"]] == ["completed", "not_started"]
 
@@ -267,7 +268,7 @@ def test_machine_status_and_ship_check(client, admin, make_user):
 
     r = client.get(f"{A}/machines/RT-2027-002/export.xlsx", headers=op)
     wb = load_workbook(io.BytesIO(r.content))
-    assert [row[4] for row in wb["組裝紀錄總表"].iter_rows(values_only=True)][1:] == ["已完成", "未開始"]
+    assert [row[5] for row in wb["組裝紀錄總表"].iter_rows(values_only=True)][1:] == ["已完成", "未開始"]
     assert client.get(f"{A}/machines/NOPE", headers=op).status_code == 404
 
 
