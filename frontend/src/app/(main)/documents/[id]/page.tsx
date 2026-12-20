@@ -43,6 +43,7 @@ import DocPaperCopies from "@/components/DocPaperCopies";
 import DocMachines from "@/components/DocMachines";
 import DocOptions from "@/components/DocOptions";
 import DocSpares from "@/components/DocSpares";
+import WorkInstructionTab from "@/components/WorkInstructionTab";
 import CalcPackList from "@/components/CalcPackList";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
@@ -553,6 +554,11 @@ export default function DocumentPage() {
                     key: "spares",
                     label: "備品",
                     children: tab === "spares" ? <DocSpares docId={doc.id} editable={canEdit(user)} /> : null,
+                  },
+                  {
+                    key: "wi",
+                    label: "作業指導書",
+                    children: tab === "wi" ? <WorkInstructionTab docId={doc.id} editable={canEdit(user)} /> : null,
                   },
                   {
                     key: "calc-packs",

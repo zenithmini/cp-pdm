@@ -1311,6 +1311,7 @@ export interface Dashboard {
     feedback_replies?: number;
     /** 我負責或代理、需要處理的例行維護（P71） */
     maintenance_due?: number;
+    assembly_open?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -6740,4 +6741,152 @@ export interface ShopRecent {
 export interface ShopSettings {
   offline_limit: number;
   idle_logout_minutes: number;
+}
+
+// ---------------------------------------------------------------- 組立作業指導書與組裝紀錄（P75）
+
+export type WiCheckKind = "torque" | "measure" | "check" | "text";
+export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄" };
+export interface WiCheck {
+  key: string;
+  label: string;
+  kind: WiCheckKind;
+  /** 規定值（公稱）；upper／lower 是相對公稱的上下公差，留空表示不限 */
+  nominal: number | null;
+  upper: number | null;
+  lower: number | null;
+  unit: string;
+  required: boolean;
+  photo: boolean;
+  spec?: string;
+  kind_label?: string;
+}
+export interface WiStep {
+  seq: number;
+  title: string;
+  body: string;
+  caution: string;
+  tools: string;
+  parts: string;
+  image_key: string;
+  image_url: string | null;
+  image_w: number;
+  image_h: number;
+  checks: WiCheck[];
+}
+export interface WiDocBrief {
+  id: number;
+  doc_number: string;
+  full_number: string;
+  title: string;
+  doc_type: string;
+  released_revision: string | null;
+}
+export type WiStatus = "draft" | "released" | "obsolete";
+export interface WorkInstructionBrief {
+  id: number;
+  number: string;
+  rev: number;
+  title: string;
+  status: WiStatus;
+  status_label: string;
+  document: WiDocBrief;
+  based_on_revision: string | null;
+  stale: boolean;
+  step_count: number;
+  check_count: number;
+  created_by: string;
+  released_by: string;
+  released_at: string | null;
+  updated_at: string | null;
+}
+export interface WorkInstruction extends WorkInstructionBrief {
+  note: string;
+  steps: WiStep[];
+  problems: string[];
+}
+export interface DocumentWorkInstruction {
+  document: WiDocBrief;
+  released: WorkInstruction | null;
+  draft: WorkInstruction | null;
+  history: WorkInstructionBrief[];
+  record_count: number;
+}
+export type AssemblyResult = "pass" | "fail" | "na" | "";
+export interface AssemblyEntry {
+  value: number | null;
+  text: string;
+  result: AssemblyResult;
+  note: string;
+  photo_url: string | null;
+  by: string;
+  at: string | null;
+}
+export interface AssemblyCheck extends WiCheck {
+  entry: AssemblyEntry | null;
+}
+export interface AssemblyStep extends Omit<WiStep, "checks"> {
+  checks: AssemblyCheck[];
+  done: AssemblyEntry | null;
+  missing: string[];
+}
+export interface AssemblyRecordBrief {
+  id: number;
+  number: string;
+  status: "in_progress" | "completed";
+  status_label: string;
+  machine: { id: number; serial: string; customer: string };
+  document: WiDocBrief;
+  wi: { id: number | null; number: string; rev: number; title: string };
+  step_total: number;
+  done: number;
+  fail: number;
+  deviation: boolean;
+  started_by: string;
+  started_at: string | null;
+  completed_by: string;
+  completed_at: string | null;
+}
+export interface AssemblyRecord extends AssemblyRecordBrief {
+  based_on_revision: string | null;
+  steps: AssemblyStep[];
+  deviation_note: string;
+  deviation_by: string;
+}
+export type AssemblyState = "not_started" | "in_progress" | "completed" | "deviation";
+export const ASSEMBLY_STATE: Record<AssemblyState, { label: string; color: string }> = {
+  not_started: { label: "未開始", color: "default" },
+  in_progress: { label: "進行中", color: "processing" },
+  completed: { label: "已完成", color: "success" },
+  deviation: { label: "特採放行", color: "warning" },
+};
+export interface MachineAssemblyItem {
+  document: WiDocBrief;
+  wi: WorkInstructionBrief | null;
+  record: AssemblyRecordBrief | null;
+  state: AssemblyState;
+  required: boolean;
+}
+export interface MachineAssemblyStatus {
+  machine: { id: number; serial: string; status: string };
+  items: MachineAssemblyItem[];
+  missing: number;
+}
+export interface AssemblySettings {
+  ship_check: "off" | "warn" | "block";
+}
+
+/** 檢查項規格範圍（前端即時判定用，與後端 assembly.limits 一致） */
+export function wiLimits(c: Pick<WiCheck, "nominal" | "upper" | "lower">): [number | null, number | null] {
+  if (c.nominal == null) return [null, null];
+  return [c.lower != null ? c.nominal + c.lower : null, c.upper != null ? c.nominal + c.upper : null];
+}
+
+export function wiJudge(c: Pick<WiCheck, "nominal" | "upper" | "lower">, v: number | null | undefined): "pass" | "fail" | null {
+  if (v == null || Number.isNaN(v)) return null;
+  const [lo, hi] = wiLimits(c);
+  const tol = 1e-9 * Math.max(1, Math.abs(v), Math.abs(lo ?? 0), Math.abs(hi ?? 0));
+  if (lo != null && v < lo - tol) return "fail";
+  if (hi != null && v > hi + tol) return "fail";
+  return "pass";
 }

@@ -144,9 +144,10 @@ def detail(db: DB, user: CurrentUser, mid: int):
 
 @router.put("/api/machines/{mid}")
 def update(db: DB, user: Editor, mid: int, body: MachineIn):
-    mc.update(db, mc.load(db, mid), user, body.model_dump(exclude_unset=True))
+    m = mc.update(db, mc.load(db, mid), user, body.model_dump(exclude_unset=True))
+    warnings = list(getattr(m, "ship_warnings", []) or [])
     db.commit()
-    return _detail(db, mid, user)
+    return {**_detail(db, mid, user), "ship_warnings": warnings}
 
 
 @router.put("/api/machines/{mid}/options")

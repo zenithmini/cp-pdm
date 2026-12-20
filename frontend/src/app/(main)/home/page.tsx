@@ -86,6 +86,9 @@ export default function HomePage() {
     ...(c.feedback_replies
       ? [{ key: "feedback_replies", title: "我的回報有新回覆", value: c.feedback_replies, href: "/feedback?scope=mine" }]
       : []),
+    ...(c.assembly_open
+      ? [{ key: "assembly_open", title: "我進行中的組裝紀錄", value: c.assembly_open, href: "/assembly?tab=records" }]
+      : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),

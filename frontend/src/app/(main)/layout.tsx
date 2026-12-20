@@ -2,6 +2,7 @@
 
 import {
   TabletOutlined,
+  OrderedListOutlined,
   CloudUploadOutlined,
   MessageOutlined,
   QuestionCircleOutlined,
@@ -159,6 +160,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "numbers",
     "transmittals",
     "field-reports",
+    "assembly",
     "submittals",
     "paper-copies",
     "lessons",
@@ -387,6 +389,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "shop",
           icon: <TabletOutlined />,
           label: <Link href="/shop">現場平板看圖</Link>,
+        },
+        {
+          key: "assembly",
+          icon: <OrderedListOutlined />,
+          label: <Link href="/assembly">作業指導書／組裝紀錄</Link>,
         },
         {
           key: "timesheets",
