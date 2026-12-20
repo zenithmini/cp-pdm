@@ -92,6 +92,12 @@ export default function HomePage() {
     ...(c.ship_packages_pending
       ? [{ key: "ship_packages_pending", title: "待核准的出貨文件包", value: c.ship_packages_pending, href: "/ship-packages?f=draft" }]
       : []),
+    ...(c.service_assigned
+      ? [{ key: "service_assigned", title: "指派給我的服務工單", value: c.service_assigned, href: "/service" }]
+      : []),
+    ...(c.warranty_expiring
+      ? [{ key: "warranty_expiring", title: "即將到期的保固", value: c.warranty_expiring, href: "/service?tab=warranty" }]
+      : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),

@@ -21,6 +21,7 @@ import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import FieldReportForm from "@/components/FieldReportForm";
+import ServiceOrderView from "@/components/ServiceOrderView";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import {
   api,
@@ -30,6 +31,8 @@ import {
   type AssemblyRecord,
   ASSEMBLY_STATE,
   type MachineAssemblyStatus,
+  SERVICE_STATUS,
+  type ServiceMachineView,
   type WiKind,
   type QrLookup,
   wiJudge,
@@ -468,6 +471,13 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
   const [asm, setAsm] = useState<MachineAssemblyStatus | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [asmErr, setAsmErr] = useState("");
+  const [svc, setSvc] = useState<ServiceMachineView | null>(null);
+
+  useEffect(() => {
+    api<ServiceMachineView>(`/api/service/machines/${encodeURIComponent(serial)}`)
+      .then(setSvc)
+      .catch(() => setSvc(null));
+  }, [serial, online]);
 
   useEffect(() => {
     setM(null);
@@ -568,6 +578,39 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
               </Button>
             </div>
           ))}
+        </div>
+      )}
+      {svc && svc.orders.some((o) => o.status === "open" || o.status === "in_progress") && (
+        <div style={{ marginTop: 16, background: "#fff", borderRadius: 10, padding: 16, border: "1px solid #f0f0f0" }} data-testid="shop-service">
+          <div style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>
+            服務工單
+            <Tag color={svc.warranty.state === "active" || svc.warranty.state === "expiring" ? "green" : "default"} style={{ fontSize: 15, marginLeft: 12 }}>
+              {svc.warranty.state_label}
+              {svc.warranty.end ? ` 到 ${svc.warranty.end}` : ""}
+            </Tag>
+          </div>
+          {svc.orders
+            .filter((o) => o.status === "open" || o.status === "in_progress")
+            .map((o) => (
+              <div key={o.id} data-testid="shop-service-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: "1px solid #f0f0f0" }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 20, fontWeight: 600 }}>
+                    <Tag style={{ fontSize: 15, marginRight: 8 }}>{o.type_label}</Tag>
+                    {o.number}
+                    <Tag color={SERVICE_STATUS[o.status].color} style={{ marginLeft: 8, fontSize: 15 }}>
+                      {o.status_label}
+                    </Tag>
+                  </div>
+                  <div style={{ fontSize: 16, color: "#888" }}>
+                    {o.problem.slice(0, 80)}
+                    {o.assignee && `・${o.assignee.name}`}
+                  </div>
+                </div>
+                <Button type="primary" disabled={!online} style={{ height: 56, fontSize: 19, padding: "0 22px" }} onClick={() => go(`/shop?so=${o.id}`)}>
+                  {o.status === "open" ? "開始" : "繼續"}
+                </Button>
+              </div>
+            ))}
         </div>
       )}
       <div style={{ marginTop: 16 }}>
@@ -874,8 +917,8 @@ function AssemblyView({ recordId, stepSeq, online }: { recordId: number; stepSeq
   return (
     <div style={{ padding: 16, maxWidth: 1200, margin: "0 auto" }} data-testid="shop-asm">
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18 }} onClick={() => go(`/shop?m=${encodeURIComponent(rec.machine.serial)}`)}>
-          機台
+        <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18 }} onClick={() => go(rec.service_order_id ? `/shop?so=${rec.service_order_id}` : `/shop?m=${encodeURIComponent(rec.machine.serial)}`)}>
+          {rec.service_order_id ? "服務工單" : "機台"}
         </Button>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 24, fontWeight: 700 }}>
@@ -1095,6 +1138,7 @@ function Shop() {
   const v = Number(params.get("v")) || null;
   const m = params.get("m");
   const r = Number(params.get("r")) || null;
+  const so = Number(params.get("so")) || null;
 
   return (
     <ConfigProvider theme={{ token: { fontSize: 18, controlHeightLG: 56 } }}>
@@ -1126,6 +1170,8 @@ function Shop() {
         </div>
         {!ready ? (
           <Spin size="large" style={{ display: "block", marginTop: 80 }} />
+        ) : so ? (
+          <ServiceTabletView id={so} />
         ) : r ? (
           <AssemblyView recordId={r} stepSeq={Number(params.get("s")) || null} online={online} />
         ) : d ? (
@@ -1137,6 +1183,20 @@ function Shop() {
         )}
       </div>
     </ConfigProvider>
+  );
+}
+
+// ---------------------------------------------------------------- 服務工單（P77）
+
+function ServiceTabletView({ id }: { id: number }) {
+  const [serial, setSerial] = useState<string | null>(null);
+  return (
+    <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }} data-testid="shop-service-order">
+      <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18, marginBottom: 12 }} onClick={() => go(serial ? `/shop?m=${encodeURIComponent(serial)}` : "/shop")}>
+        返回機台
+      </Button>
+      <ServiceOrderView id={id} tablet onLoaded={(o) => setSerial(o.machine.serial)} />
+    </div>
   );
 }
 

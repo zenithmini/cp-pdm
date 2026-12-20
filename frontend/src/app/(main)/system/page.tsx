@@ -10,6 +10,7 @@ import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import ShopSettingsCard from "@/components/ShopSettingsCard";
 import AssemblySettingsCard from "@/components/AssemblySettingsCard";
 import ShipDocsSettingsCard from "@/components/ShipDocsSettingsCard";
+import ServiceSettingsCard from "@/components/ServiceSettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
@@ -250,6 +251,7 @@ export default function SystemPage() {
       <ShopSettingsCard />
       <AssemblySettingsCard />
       <ShipDocsSettingsCard />
+      <ServiceSettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />

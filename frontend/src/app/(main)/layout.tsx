@@ -2,6 +2,7 @@
 
 import {
   ContainerOutlined,
+  CustomerServiceOutlined,
   TabletOutlined,
   OrderedListOutlined,
   CloudUploadOutlined,
@@ -163,6 +164,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "field-reports",
     "assembly",
     "ship-packages",
+    "service",
     "submittals",
     "paper-copies",
     "lessons",
@@ -401,6 +403,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "ship-packages",
           icon: <ContainerOutlined />,
           label: <Link href="/ship-packages">出貨文件包</Link>,
+        },
+        {
+          key: "service",
+          icon: <CustomerServiceOutlined />,
+          label: <Link href="/service">服務工單</Link>,
         },
         {
           key: "timesheets",

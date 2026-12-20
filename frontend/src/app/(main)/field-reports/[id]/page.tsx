@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckOutlined, DiffOutlined, RollbackOutlined, UserAddOutlined } from "@ant-design/icons";
+import { CheckOutlined, CustomerServiceOutlined, DiffOutlined, RollbackOutlined, UserAddOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Checkbox, Descriptions, Image, Input, Modal, Space, Spin, Tag, Timeline, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
@@ -8,7 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FieldReportMachine from "@/components/FieldReportMachine";
 import LessonFromSource from "@/components/LessonFromSource";
-import { api, FIELD_REPORT_STATUS, type FieldReport } from "@/lib/api";
+import { api, FIELD_REPORT_STATUS, type FieldReport, type ServiceOrder } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 function time(v: string | null | undefined) {
@@ -66,6 +66,23 @@ export default function FieldReportPage() {
     });
   }
 
+  function toService() {
+    modal.confirm({
+      title: "轉成服務工單？",
+      content: `會為機台 ${r?.machine?.serial} 建立維修工單，帶入回報說明與照片；工單完成時會回覆這筆回報。`,
+      okText: "轉服務工單",
+      onOk: async () => {
+        try {
+          const o = await api<ServiceOrder>(`/api/service/orders/from-report/${id}`, { method: "POST", json: {} });
+          message.success(`已建立 ${o.number}`);
+          router.push(`/service/${o.id}`);
+        } catch (e) {
+          message.error((e as Error).message);
+        }
+      },
+    });
+  }
+
   if (!r) return <Spin />;
   const st = FIELD_REPORT_STATUS[r.status];
   const open = r.status === "open" || r.status === "acknowledged";
@@ -93,6 +110,11 @@ export default function FieldReportPage() {
               {open && (
                 <Button icon={<CheckOutlined />} onClick={() => setResolving(true)}>
                   結案
+                </Button>
+              )}
+              {open && r.machine && (
+                <Button icon={<CustomerServiceOutlined />} onClick={toService} data-testid="report-to-service">
+                  轉服務工單
                 </Button>
               )}
               {open && (
