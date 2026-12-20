@@ -1,5 +1,6 @@
 "use client";
 
+import WarrantyPolicyCard from "@/components/WarrantyPolicyCard";
 import { DeleteOutlined, EditOutlined, ImportOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from "antd";
 import Link from "next/link";
@@ -119,6 +120,7 @@ export default function DocSpares({ docId, editable }: { docId: number; editable
   const checked = cands ? cands.filter((c) => !c.defined && picks[key(c)]?.checked).length : 0;
   return (
     <Space direction="vertical" style={{ width: "100%" }} data-testid="doc-spares">
+      <WarrantyPolicyCard docId={docId} editable={editable} />
       <Space style={{ justifyContent: "space-between", width: "100%" }}>
         <Typography.Text type="secondary">
           這個機種出貨後建議客戶準備的備品。機台頁會依每台實際組態（含改裝後的版次）算出數量與價格。

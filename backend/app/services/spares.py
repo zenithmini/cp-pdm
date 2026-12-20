@@ -388,6 +388,25 @@ def create_quote(db: Session, user: User, machine_ids: list[int], customer: str 
     return q
 
 
+def create_quote_from_lines(db: Session, user: User, m: Machine, lines: list[dict], note: str = "") -> SpareQuote:
+    """P77：服務工單保固外的更換零件開報價單。lines：kind、document_id／part_id、number、name、revision、quantity、unit、
+    unit_price、lead_time_days、lifecycle、note。"""
+    if not lines:
+        fail(422, "沒有要計價的零件")
+    q = SpareQuote(customer=(m.customer or "").strip()[:100], machine_ids=[m.id], note=(note or "").strip()[:4000], created_by_id=user.id)
+    for i, x in enumerate(lines, 1):
+        q.lines.append(SpareQuoteLine(
+            seq=i, kind=x["kind"], document_id=x.get("document_id"), part_id=x.get("part_id"), number=x["number"][:64],
+            name=(x.get("name") or "")[:255], revision=x.get("revision") or "", category="", quantity=x["quantity"],
+            unit=x.get("unit") or "PCS", unit_price=x.get("unit_price"), lead_time_days=x.get("lead_time_days"),
+            lifecycle=x.get("lifecycle") or "", machines=m.serial, note=(x.get("note") or "")[:2000]))
+    db.add(q)
+    db.flush()
+    q.number = f"SQ-{q.id:05d}"
+    audit.log(db, user, "spare_quote_create", "spare_quote", q.id, number=q.number, customer=q.customer, machines=[m.serial])
+    return q
+
+
 def _line_out(ln: SpareQuoteLine) -> dict:
     return {
         "id": ln.id, "seq": ln.seq, "kind": ln.kind, "document_id": ln.document_id, "part_id": ln.part_id, "number": ln.number,

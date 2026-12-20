@@ -1313,6 +1313,8 @@ export interface Dashboard {
     maintenance_due?: number;
     assembly_open?: number;
     ship_packages_pending?: number;
+    service_assigned?: number;
+    warranty_expiring?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -6840,7 +6842,8 @@ export interface AssemblyStep extends Omit<WiStep, "checks"> {
 export interface AssemblyRecordBrief {
   id: number;
   number: string;
-  kind: WiKind;
+  kind: WiKind | "calibration";
+  service_order_id?: number | null;
   kind_label: string;
   status: "in_progress" | "completed";
   status_label: string;
@@ -7018,4 +7021,161 @@ export interface ShipPublic {
   expires_on: string | null;
   pages: number;
   contents: { label: string; note: string }[];
+}
+
+// ---------------------------------------------------------------- P77：機台服務履歷與保固
+
+export type WarrantyState = "none" | "active" | "expiring" | "expired";
+export const WARRANTY_COLOR: Record<WarrantyState, string> = { none: "default", active: "success", expiring: "warning", expired: "error" };
+export type WarrantyBasis = "shipped" | "accepted";
+export interface Warranty {
+  start: string | null;
+  end: string | null;
+  months: number;
+  basis: WarrantyBasis;
+  basis_label: string;
+  source: "policy" | "default" | "override";
+  source_label: string;
+  state: WarrantyState;
+  state_label: string;
+  days_left: number | null;
+  note: string;
+  override_note: string;
+  accepted_on: string | null;
+  shipped_on: string | null;
+}
+export interface WarrantyPolicy {
+  model_id: number;
+  defined: boolean;
+  months: number;
+  basis: WarrantyBasis;
+  note: string;
+  default: { months: number; basis: WarrantyBasis };
+}
+export interface ServiceSettings {
+  months: number;
+  basis: WarrantyBasis;
+  remind_days: number;
+  group_id: number | null;
+  group_name?: string | null;
+}
+export interface ServiceMachineBrief {
+  id: number;
+  serial: string;
+  customer: string;
+  status: string;
+  model: { id: number; doc_number: string; title: string };
+}
+export interface WarrantyRow extends Warranty {
+  machine: ServiceMachineBrief;
+}
+export type ServiceType = "repair" | "maintenance" | "calibration" | "retrofit" | "inspection";
+export const SERVICE_TYPES: Record<ServiceType, string> = {
+  repair: "維修",
+  maintenance: "保養",
+  calibration: "精度校正",
+  retrofit: "改裝",
+  inspection: "巡檢",
+};
+export type ServiceStatus = "open" | "in_progress" | "done" | "cancelled";
+export const SERVICE_STATUS: Record<ServiceStatus, { label: string; color: string }> = {
+  open: { label: "待處理", color: "default" },
+  in_progress: { label: "處理中", color: "processing" },
+  done: { label: "已完成", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export interface ServiceOrderBrief {
+  id: number;
+  number: string;
+  type: ServiceType;
+  type_label: string;
+  status: ServiceStatus;
+  status_label: string;
+  machine: ServiceMachineBrief;
+  problem: string;
+  reported_on: string | null;
+  scheduled_on: string | null;
+  in_warranty: boolean;
+  assignee: { id: number; name: string } | null;
+  overdue: boolean;
+  completed_at: string | null;
+  completed_by: string;
+  created_at: string | null;
+  part_count: number;
+  quote: { id: number; number: string } | null;
+  field_report: { id: number; number: string } | null;
+}
+export interface ServicePart {
+  id: number;
+  kind: "document" | "part";
+  config_line_id: number | null;
+  document_id: number | null;
+  part_id: number | null;
+  number: string;
+  name: string;
+  old_number: string;
+  old_revision: string | null;
+  new_revision: string | null;
+  change: string;
+  quantity: number;
+  chargeable: boolean;
+  note: string;
+  applied: boolean;
+  retrofits: number;
+}
+export interface ServiceConfigLine {
+  id: number;
+  level: number;
+  kind: "document" | "part";
+  number: string;
+  name: string;
+  revision: string | null;
+  document_id: number | null;
+  part_id: number | null;
+  quantity: number;
+}
+export interface CalibrationRow {
+  step: string;
+  label: string;
+  spec: string;
+  unit: string;
+  factory: number | null;
+  now: number | null;
+  diff: number | null;
+  result: string;
+}
+export interface ServiceOrder extends ServiceOrderBrief {
+  cause: string;
+  action: string;
+  warranty_reason: string;
+  labor_hours: number | null;
+  started_at: string | null;
+  created_by: string;
+  cancel_reason: string;
+  customer_signer: string;
+  signed_at: string | null;
+  signature_url: string | null;
+  parts: ServicePart[];
+  photos: { id: number; url: string; caption: string; by: string; at: string | null }[];
+  calibration: { record: AssemblyRecordBrief; factory: AssemblyRecordBrief | null; rows: CalibrationRow[] } | null;
+  warranty: Warranty;
+  config: ServiceConfigLine[];
+  frozen: boolean;
+  can_work: boolean;
+  can_edit: boolean;
+  can_reopen: boolean;
+}
+export interface ServiceMachineView {
+  machine: ServiceMachineBrief & { shipped_on: string | null; frozen: boolean };
+  warranty: Warranty;
+  orders: ServiceOrderBrief[];
+  open_reports: { id: number; number: string; description: string; created_at: string | null }[];
+  can_edit: boolean;
+}
+export interface ServiceEvent {
+  at: string;
+  kind: string;
+  title: string;
+  detail: string;
+  link: string | null;
 }
