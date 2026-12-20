@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  TabletOutlined,
   CloudUploadOutlined,
   MessageOutlined,
   QuestionCircleOutlined,
@@ -63,6 +64,7 @@ import {
 } from "@ant-design/icons";
 import { Badge, Button, Layout, Menu, Space, Spin, Typography } from "antd";
 import Link from "next/link";
+import * as shopCache from "@/lib/shopCache";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import FeedbackButton from "@/components/FeedbackButton";
@@ -382,6 +384,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           label: <Link href="/field-reports">現場回報</Link>,
         },
         {
+          key: "shop",
+          icon: <TabletOutlined />,
+          label: <Link href="/shop">現場平板看圖</Link>,
+        },
+        {
           key: "timesheets",
           icon: <FieldTimeOutlined />,
           label: <Link href="/timesheets">設計工時</Link>,
@@ -598,6 +605,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 onClick={async () => {
                   await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
                   auth.clear();
+                  await shopCache.clear();
                   router.replace("/login");
                 }}
               >

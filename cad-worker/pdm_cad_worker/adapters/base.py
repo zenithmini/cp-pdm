@@ -33,7 +33,7 @@ class Adapter:
         raise NotImplementedError
 
     def abort(self) -> None:
-        """工作逾時：強制關閉 CAD 程序。"""
+        """工作逾時：強制關閉 CAD 程式。"""
 
     def close(self) -> None:
         """Worker 結束時關閉 CAD。"""

@@ -418,7 +418,7 @@ export const ACTIONS: Record<string, string> = {
   reuse_preference: "設定優選／限用",
   reuse_merge: "合併重複料號",
   reuse_dismiss: "標記不是重複",
-  reuse_undo: "撤銷重複料號處理",
+  reuse_undo: "復原重複料號處理",
   reuse_settings: "修改共用件設定",
   fmea_copy: "複製 DFMEA",
   fmea_settings: "修改 DFMEA 設定",
@@ -5030,7 +5030,7 @@ export const PROTO_BUILD_STATUS: Record<string, { label: string; color: string }
 };
 export const PROTO_CATEGORIES: Record<string, string> = {
   interference: "干涉",
-  assembly: "裝配困難",
+  assembly: "組裝困難",
   function: "功能不良",
   strength: "強度／變形",
   noise: "噪音振動",
@@ -6652,4 +6652,92 @@ export interface SlowRequestSummary {
   last_24h: number;
   routes: SlowRequestRoute[];
   recent: SlowRequestRow[];
+}
+
+// ---------------------------------------------------------------- 現場平板看圖（P74）
+
+export type ShopVerdict = "latest" | "superseded" | "obsolete" | "unreleased" | "unknown_revision";
+export interface ShopVersion {
+  id: number;
+  revision: string;
+  full_number: string;
+  filename: string;
+  ext: string;
+  released_at: string | null;
+  /** 看圖用的 PDF；null 表示沒有 PDF（例如只有 3D 檔） */
+  pdf_url: string | null;
+  thumbnail_url: string;
+  qr_token: string;
+}
+export interface ShopMatch {
+  document_id: number;
+  doc_number: string;
+  number: string;
+  title: string;
+  doc_type: DocType;
+  doc_type_label: string;
+  state: string;
+  verdict: ShopVerdict;
+  scanned: ShopVersion | null;
+  scanned_revision: string | null;
+  latest: ShopVersion | null;
+  changes: { kind: "review" | "ecr" | "ecn"; label: string; number: string; title: string }[];
+}
+export interface ShopDoc extends ShopMatch {
+  selected: ShopVersion | null;
+}
+export interface ShopLookup {
+  kind: "qr" | "document" | "machine";
+  code: string;
+  serial?: string;
+  matches: ShopMatch[];
+}
+export interface ShopMachineRow {
+  level: number;
+  path: string;
+  find_no: string;
+  kind: "document" | "part" | "unresolved";
+  number: string;
+  name: string;
+  quantity: number;
+  total_quantity: number;
+  unit: string;
+  document_id: number | null;
+  revision: string | null;
+  current_revision: string | null;
+  lag: boolean;
+  obsolete: boolean;
+  version: ShopVersion | null;
+}
+export interface ShopMachine {
+  serial: string;
+  status: string;
+  status_label: string;
+  customer: string;
+  site: string;
+  order_no: string;
+  shipped_on: string | null;
+  config_frozen_at: string | null;
+  config_as_of: string | null;
+  options_label: string;
+  model: { id: number; number: string; title: string };
+  /** frozen：依出貨凍結的組態；latest：尚未凍結，用目前發行版展開 */
+  basis: "frozen" | "latest";
+  rows: ShopMachineRow[];
+  lag_count: number;
+}
+export interface ShopRecent {
+  document_id: number;
+  number: string;
+  title: string;
+  doc_type_label: string;
+  viewed_at: string;
+  viewed_revision: string | null;
+  viewed_version_id: number | null;
+  latest: ShopVersion | null;
+  verdict: ShopVerdict;
+}
+export interface ShopSettings {
+  offline_limit: number;
+  idle_logout_minutes: number;
 }

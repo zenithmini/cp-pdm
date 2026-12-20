@@ -191,7 +191,7 @@ export default function CadWorkerPage() {
             {
               title: "狀態",
               width: 90,
-              render: (_, w) => (workerOnline(w) ? <Tag color="green">在線</Tag> : <Tag color="red">離線</Tag>),
+              render: (_, w) => (workerOnline(w) ? <Tag color="green">連線中</Tag> : <Tag color="red">離線</Tag>),
             },
             { title: "最後心跳", dataIndex: "last_seen", width: 140, render: fmt },
             { title: "版本", dataIndex: "version", width: 90 },

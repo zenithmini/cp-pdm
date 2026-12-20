@@ -234,7 +234,7 @@ def test_to_calc(client, admin, eng):
     doc, _ = _shaft(client, eng)
     run = ok(client.post("/api/mech-calc/runs", headers=eng, json={"tool": "shaft", "title": "主軸", "inputs": SHAFT,
                                                                    "document_id": doc["id"]}))
-    # 新建計算書
+    # 新增計算書
     r = ok(client.post(f"/api/mech-calc/runs/{run['id']}/to-calc", headers=eng, json={"doc_number": "CAL-0101", "title": "主軸計算書"}))
     cid = r["calc_document"]["id"]
     assert r["calc_document"]["full_number"].startswith("CAL-0101") and r["run"]["calc_document"]["id"] == cid

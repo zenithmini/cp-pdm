@@ -358,7 +358,7 @@ def sync_status(db: Session) -> dict:
 
 
 def diagnose(username: str) -> dict:
-    """給管理員設定 AD 時排查：服務帳號能否登入、找不找得到人、群組與角色。"""
+    """給管理員設定 AD 時檢查：服務帳號能否登入、找不找得到人、群組與角色。"""
     out: dict = {"service_bind": False, "found": False}
     conn = service_connection()
     out["service_bind"] = True

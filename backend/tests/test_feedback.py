@@ -33,7 +33,7 @@ def test_create_permissions_notify_and_flow(client, admin, make_user):
     # 自動截圖＋多個附件
     f = submit(client, eng, files=[("screenshot", ("screen.jpg", PNG, "image/jpeg")), ("files", ("b.png", PNG, "image/png")),
                                    ("files", ("spec.pdf", PDF, "application/pdf"))],
-               body="打開 3D 預覽轉圈不停", steps="1. 開文件\n2. 按預覽", page_url="/documents/12", page_title="文件 RSH320", client_info="UA；1440×900")
+               body="開啟 3D 預覽轉圈不停", steps="1. 開文件\n2. 按預覽", page_url="/documents/12", page_title="文件 RSH320", client_info="UA；1440×900")
     assert f["number"] == "FB-0001" and f["status"] == "new" and f["severity_label"] == "一般"
     assert f["due_on"] == (local_today() + timedelta(days=7)).isoformat()
     assert [(x["name"], x["auto"]) for x in f["files"]] == [("screen.jpg", True), ("b.png", False), ("spec.pdf", False)]

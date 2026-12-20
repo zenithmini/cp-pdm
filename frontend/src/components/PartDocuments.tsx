@@ -182,7 +182,7 @@ export default function PartDocuments({ part, editable, onChange }: Props) {
                 }}
                 onRemove={() => setFiles([])}
               >
-                <p>點擊或拖曳檔案到這裡</p>
+                <p>點選或拖曳檔案到這裡</p>
                 <p style={{ color: "#888" }}>會在文件庫建立一份新文件（A.1），並掛到這個外購件</p>
               </Upload.Dragger>
             </Form.Item>

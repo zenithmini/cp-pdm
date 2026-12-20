@@ -2,7 +2,7 @@
 """舊圖匯入（P67）：NAS 命令列工具與網頁匯入精靈共用的規則。
 
 - 分析：檔名 → 類型、圖號（正規表示式第一個群組）、名稱、版次，判斷新文件／新版次／已匯入跳過，不寫入。
-- 匯入：一個檔案一份文件；同圖號主體依版次由舊到新匯入成版本歷史；每個檔案各自提交。
+- 匯入：一個檔案一份文件；同圖號主體依版次由舊到新匯入成版本歷史；每個檔案各自寫入資料庫。
 - 精靈：批次（ImportBatch）＋檔案（ImportRow），可逐筆修正、背景匯入、補做、抽查並寫回上線驗收。
 """
 
@@ -650,7 +650,7 @@ def cancel(db: Session, user: User, b: ImportBatch) -> None:
 
 
 def run(db: Session, bid: int) -> None:
-    """背景匯入：每個檔案各自提交，一個失敗不影響其他檔案；可取消。"""
+    """背景匯入：每個檔案各自寫入資料庫，一個失敗不影響其他檔案；可取消。"""
     b = get_batch(db, bid)
     user = b.created_by or db.scalar(select(User).where(User.role == Role.admin).order_by(User.id))
     rx = compile_regex(b.number_regex)

@@ -152,7 +152,7 @@ export default function ApiKeysPage() {
           </Button>
         }
       >
-        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="完整金鑰只會顯示這一次，請立即複製保存。" />
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="完整金鑰只會顯示這一次，請立即複製並妥善保管。" />
         <Space.Compact style={{ width: "100%" }}>
           <Input readOnly value={created?.key} data-testid="new-api-key" />
           <Button

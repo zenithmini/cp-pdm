@@ -1,0 +1,16 @@
+{
+  "name": "PDM 現場看圖",
+  "short_name": "PDM 現場",
+  "description": "掃描或輸入圖號、料號、機台序號，開啟最新發行版圖面",
+  "start_url": "/shop",
+  "scope": "/shop",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1f5fa8",
+  "lang": "zh-Hant-TW",
+  "icons": [
+    { "src": "/shop-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/shop-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

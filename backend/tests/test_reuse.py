@@ -208,7 +208,7 @@ def test_duplicates_merge_dismiss_and_stats(client, admin, world):
     keys = {(x["a"]["number"], x["b"]["number"]) for x in ok(client.get("/api/reuse/duplicates", headers=eng))}
     assert pair not in keys
 
-    # 不是重複：之後不再列出；撤銷後重新出現
+    # 不是重複：之後不再列出；復原後重新出現
     pb = {"kind": "part", "a_id": brg["id"], "b_id": brg2["id"], "status": "dismissed", "note": "不同供應商"}
     pr = ok(client.post("/api/reuse/duplicates/decide", headers=admin, json=pb))["pair"]
     assert ok(client.get("/api/reuse/duplicates", headers=eng, params={"kind": "part"})) == []

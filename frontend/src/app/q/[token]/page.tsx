@@ -9,6 +9,7 @@ import {
   LoginOutlined,
   NotificationOutlined,
   StopOutlined,
+  TabletOutlined,
   WarningFilled,
 } from "@ant-design/icons";
 import { Alert, Button, Card, Descriptions, List, Result, Space, Spin, Tag, Typography } from "antd";
@@ -180,6 +181,13 @@ export default function QrPage() {
             <Link href={`/documents/${data.document_id}`}>
               <Button block icon={<FileTextOutlined />}>
                 文件頁
+              </Button>
+            </Link>
+          )}
+          {data.document_id && data.latest_version_id && (
+            <Link href={`/shop?d=${data.document_id}&src=scan${data.verdict === "superseded" ? `&old=${data.scanned.revision}` : ""}`}>
+              <Button block icon={<TabletOutlined />}>
+                在現場模式開啟
               </Button>
             </Link>
           )}
