@@ -164,7 +164,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
     from app.services import gates
 
     my_gates = gates.my_counts(db, user)
-    from app.services import feedback, go_live, maintenance
+    from app.services import feedback, go_live, maintenance, rollout
 
     t = workflow.today()
     dels = db.scalars(
@@ -199,6 +199,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "go_live": go_live.pending_for(db, user),
             **feedback.counts_for(db, user),
             **maintenance.counts_for(db, user),
+            **rollout.counts_for(db, user),
         },
         "paper_recall": my_pc,
         "gates_to_sign": my_gates["gates_to_sign"][:limit],

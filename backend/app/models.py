@@ -3505,3 +3505,94 @@ class MaintenanceRun(Base):
 
     task: Mapped[MaintenanceTask] = relationship(back_populates="runs")
     performed_by: Mapped[User | None] = relationship()
+
+
+class ImportPlan(Base):
+    """P72 其他機種匯入計畫：一個機種（NAS 資料夾）一列，連到 P67 匯入批次。"""
+
+    __tablename__ = "import_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    source_path: Mapped[str] = mapped_column(String(500), default="")
+    est_files: Mapped[int] = mapped_column(Integer, default=0)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    owner: Mapped[User | None] = relationship()
+    batch: Mapped["ImportBatch | None"] = relationship()
+
+
+class RolloutSetting(Base):
+    """P72 全面上線的設定（key／value）：cutover＝NAS 唯讀切換日與公告。"""
+
+    __tablename__ = "rollout_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40), unique=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class NasScan(Base):
+    """P72 NAS 唯讀檢查：掃描切換日之後還有沒有新檔寫進 NAS。"""
+
+    __tablename__ = "nas_scans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    cutover: Mapped[date | None] = mapped_column(Date)
+    files: Mapped[int] = mapped_column(Integer, default=0)
+    new_files: Mapped[int] = mapped_column(Integer, default=0)
+    folders: Mapped[dict] = mapped_column(JSON, default=dict)  # 第一層資料夾 → 新檔數
+    samples: Mapped[list] = mapped_column(JSON, default=list)  # [{path, mtime, size}]
+    truncated: Mapped[bool] = mapped_column(default=False, server_default=false())
+    trigger: Mapped[str] = mapped_column(String(10), default="manual")  # manual / auto
+
+
+class GoLiveSignoff(Base):
+    """P72 主管線上簽核上線：一張簽核單附上線驗收快照與報告，全部核准後公告上線日。"""
+
+    __tablename__ = "go_live_signoffs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    go_live_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)  # open / approved / rejected / cancelled
+    note: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    report_key: Mapped[str] = mapped_column(String(255), default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_by: Mapped[User | None] = relationship()
+    signatures: Mapped[list["GoLiveSignature"]] = relationship(
+        back_populates="signoff", cascade="all, delete-orphan", order_by="GoLiveSignature.sort"
+    )
+
+
+class GoLiveSignature(Base):
+    """簽核單上的一位簽核人：pending / approved / rejected。"""
+
+    __tablename__ = "go_live_signatures"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    signoff_id: Mapped[int] = mapped_column(ForeignKey("go_live_signoffs.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    role_label: Mapped[str] = mapped_column(String(100), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+
+    signoff: Mapped[GoLiveSignoff] = relationship(back_populates="signatures")
+    user: Mapped[User | None] = relationship()
