@@ -660,7 +660,7 @@ function CheckStep({ b, reload }: { b: ImportBatch; reload: () => void }) {
         <Button type="primary" onClick={sample} disabled={!canSample || c.sampled >= size} data-testid="import-sample">
           {c.sampled ? "補抽到這個份數" : "隨機抽查"}
         </Button>
-        <Typography.Text type="secondary">逐份打開核對圖號、版次、名稱與檔案內容；錯誤的到文件頁修正後再標成正確</Typography.Text>
+        <Typography.Text type="secondary">逐份開啟核對圖號、版次、名稱與檔案內容；錯誤的到文件頁修正後再標成正確</Typography.Text>
       </Space>
       {c.sampled > 0 && (
         <Alert

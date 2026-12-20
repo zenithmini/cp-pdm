@@ -56,7 +56,7 @@ function useOnline() {
   return online;
 }
 
-/** 車間頁內切換（看圖、機台、首頁）只改網址參數，不向伺服器要頁面資料，離線也能切換。 */
+/** 現場頁內切換（看圖、機台、首頁）只改網址參數，不向伺服器要頁面資料，離線也能切換。 */
 function go(url: string) {
   window.history.pushState(null, "", url);
   window.scrollTo(0, 0);
@@ -638,7 +638,7 @@ function Shop() {
             onClick={() => go("/shop")}
             style={{ background: "none", border: 0, color: "#fff", fontSize: 24, fontWeight: 700, cursor: "pointer", padding: 0 }}
           >
-            PDM 車間看圖
+            PDM 現場看圖
           </button>
           <div style={{ flex: 1 }} />
           <span data-testid="shop-online" style={{ fontSize: 18 }}>

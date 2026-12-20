@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
-  title: "PDM 車間看圖",
+  title: "PDM 現場看圖",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "PDM 車間", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "PDM 現場", statusBarStyle: "default" },
   icons: { apple: "/shop-icon-192.png" },
 };
 

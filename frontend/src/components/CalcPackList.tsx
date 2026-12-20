@@ -59,7 +59,7 @@ function NewPackModal({ open, onClose, modelId }: { open: boolean; onClose: () =
   };
   return (
     <Modal
-      title="新建機種計算包"
+      title="新增機種計算包"
       open={open}
       onOk={save}
       onCancel={onClose}
@@ -119,7 +119,7 @@ export default function CalcPackList({ modelId }: { modelId?: number }) {
         {!modelId && <Input.Search allowClear placeholder="編號、名稱或版本" style={{ width: 220 }} onSearch={setQ} />}
         {canEdit(user) && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)} data-testid="pack-new">
-            新建計算包
+            新增計算包
           </Button>
         )}
       </Space>

@@ -7,4 +7,4 @@
 
 再在 `deploy/.env` 設定 `PDM_TLS=/certs/pdm.crt /certs/pdm.key`，執行 `docker compose up -d caddy`。
 
-這個資料夾裡的憑證與私鑰不會被提交到 git（見 .gitignore）。
+這個資料夾裡的憑證與私鑰不會被加入 git（見 .gitignore）。

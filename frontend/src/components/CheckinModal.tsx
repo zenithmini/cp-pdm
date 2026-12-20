@@ -53,7 +53,7 @@ export default function CheckinModal({ doc, open, onClose, onDone }: { doc: Doc;
             <p className="ant-upload-drag-icon">
               <InboxOutlined />
             </p>
-            <p>點擊或拖曳檔案到這裡</p>
+            <p>點選或拖曳檔案到這裡</p>
           </Upload.Dragger>
         </Form.Item>
         <Form.Item name="comment" label="變更說明" rules={[{ required: true, message: "請說明這次修改了什麼" }]}>

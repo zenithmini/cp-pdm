@@ -57,7 +57,7 @@ interface LdapTest {
   role?: Role | null;
 }
 
-/** AD 設定排查：測試帳號、立即同步 */
+/** AD 設定檢查：測試帳號、立即同步 */
 function LdapTools({ onSynced }: { onSynced: () => void }) {
   const { message } = App.useApp();
   const [username, setUsername] = useState("");

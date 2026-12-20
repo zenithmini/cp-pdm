@@ -332,7 +332,7 @@ function BuildPage() {
               children: toVerify.length ? (
                 <IssueTable rows={toVerify} onOpen={(x) => go({ issue: String(x) })} testid="build-verify" />
               ) : (
-                <Empty description="沒有排到這一台驗證的問題（新建試作時可勾選帶入前一台的對策中、待驗證問題）" />
+                <Empty description="沒有排到這一台驗證的問題（新增試作時可勾選帶入前一台的對策中、待驗證問題）" />
               ),
             },
           ]}

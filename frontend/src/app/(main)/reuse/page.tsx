@@ -455,17 +455,17 @@ function DecisionsTab() {
                     size="small"
                     onClick={() =>
                       Modal.confirm({
-                        title: "撤銷這筆處理？",
+                        title: "復原這筆處理？",
                         content: "這一對會回到重複候選清單；已設定的限用標記不會自動還原，要在料號頁另外修改。",
                         onOk: async () => {
                           await api(`/api/reuse/decisions/${r.id}`, { method: "DELETE" });
-                          message.success("已撤銷");
+                          message.success("已復原");
                           load();
                         },
                       })
                     }
                   >
-                    撤銷
+                    復原
                   </Button>
                 ),
               },
@@ -483,7 +483,7 @@ function ReusePage() {
   return (
     <Card title="標準件與共用件">
       <Typography.Paragraph type="secondary">
-        統計料號用在幾個組立、哪些是共用件，並列出可能重複、可以合併的料號。管理員可以在料號主檔或外購件頁把料號標成「優選」（公司標準、常用件）或「限用」（新設計不要用）；新建料號、申請圖號與
+        統計料號用在幾個組立、哪些是共用件，並列出可能重複、可以合併的料號。管理員可以在料號主檔或外購件頁把料號標成「優選」（公司標準、常用件）或「限用」（新設計不要用）；新增料號、申請圖號與
         BOM 加料時會優先推薦優選件與常用件。
       </Typography.Paragraph>
       <Tabs

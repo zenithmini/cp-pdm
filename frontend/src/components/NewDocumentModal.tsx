@@ -78,7 +78,7 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
             <p className="ant-upload-drag-icon">
               <InboxOutlined />
             </p>
-            <p>點擊或拖曳檔案到這裡</p>
+            <p>點選或拖曳檔案到這裡</p>
             <p style={{ color: "#888" }}>支援 SolidWorks、Inventor、DWG、STEP、STL、glTF、PDF、Office、圖片等</p>
           </Upload.Dragger>
         </Form.Item>

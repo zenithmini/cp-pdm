@@ -1,6 +1,6 @@
 {
-  "name": "PDM 車間看圖",
-  "short_name": "PDM 車間",
+  "name": "PDM 現場看圖",
+  "short_name": "PDM 現場",
   "description": "掃描或輸入圖號、料號、機台序號，開啟最新發行版圖面",
   "start_url": "/shop",
   "scope": "/shop",

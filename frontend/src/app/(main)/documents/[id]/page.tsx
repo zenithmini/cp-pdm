@@ -234,7 +234,7 @@ export default function DocumentPage() {
                 <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setCheckinOpen(true)}>
                   簽入新版
                 </Button>
-                <Popconfirm title="取消簽出？未簽入的修改不會保存在系統中。" onConfirm={() => act("undo-checkout", "已取消簽出")}>
+                <Popconfirm title="取消簽出？未簽入的修改不會儲存在系統中。" onConfirm={() => act("undo-checkout", "已取消簽出")}>
                   <Button icon={<UnlockOutlined />}>取消簽出</Button>
                 </Popconfirm>
               </>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type ShopSettings } from "@/lib/api";
 
-/** 系統頁：車間平板看圖設定（P74）。 */
+/** 系統頁：現場平板看圖設定（P74）。 */
 export default function ShopSettingsCard() {
   const { message } = App.useApp();
   const [cfg, setCfg] = useState<ShopSettings | null>(null);
@@ -22,7 +22,7 @@ export default function ShopSettingsCard() {
     setSaving(true);
     try {
       setCfg(await api<ShopSettings>("/api/shop/settings", { method: "PUT", json: cfg }));
-      message.success("已儲存車間看圖設定");
+      message.success("已儲存現場看圖設定");
     } catch (e) {
       message.error((e as Error).message);
     } finally {
@@ -31,7 +31,7 @@ export default function ShopSettingsCard() {
   }
 
   return (
-    <Card title="車間平板看圖" data-testid="shop-settings" extra={<Link href="/shop">開啟車間模式</Link>}>
+    <Card title="現場平板看圖" data-testid="shop-settings" extra={<Link href="/shop">開啟現場模式</Link>}>
       <Space direction="vertical" size={12}>
         <Typography.Text type="secondary">
           平板開啟 /shop，掃描 QR 碼或輸入圖號、料號、機台序號直接看最新發行版。可在平板瀏覽器「加到主畫面」當成 App 使用。

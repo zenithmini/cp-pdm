@@ -187,7 +187,7 @@ export default function QrPage() {
           {data.document_id && data.latest_version_id && (
             <Link href={`/shop?d=${data.document_id}&src=scan${data.verdict === "superseded" ? `&old=${data.scanned.revision}` : ""}`}>
               <Button block icon={<TabletOutlined />}>
-                在車間模式開啟
+                在現場模式開啟
               </Button>
             </Link>
           )}

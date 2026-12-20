@@ -13,7 +13,7 @@ export function canScan(): boolean {
   return typeof window !== "undefined" && "BarcodeDetector" in window && !!navigator.mediaDevices?.getUserMedia;
 }
 
-/** 車間平板：用後鏡頭掃描圖面上的 QR 碼或條碼（P74）。不支援的裝置改用掃描槍或手動輸入。 */
+/** 現場平板：用後鏡頭掃描圖面上的 QR 碼或條碼（P74）。不支援的裝置改用掃描槍或手動輸入。 */
 export default function ShopScanner({ open, onClose, onCode }: { open: boolean; onClose: () => void; onCode: (code: string) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");

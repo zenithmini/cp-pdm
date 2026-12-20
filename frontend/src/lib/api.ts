@@ -418,7 +418,7 @@ export const ACTIONS: Record<string, string> = {
   reuse_preference: "設定優選／限用",
   reuse_merge: "合併重複料號",
   reuse_dismiss: "標記不是重複",
-  reuse_undo: "撤銷重複料號處理",
+  reuse_undo: "復原重複料號處理",
   reuse_settings: "修改共用件設定",
   fmea_copy: "複製 DFMEA",
   fmea_settings: "修改 DFMEA 設定",
@@ -5030,7 +5030,7 @@ export const PROTO_BUILD_STATUS: Record<string, { label: string; color: string }
 };
 export const PROTO_CATEGORIES: Record<string, string> = {
   interference: "干涉",
-  assembly: "裝配困難",
+  assembly: "組裝困難",
   function: "功能不良",
   strength: "強度／變形",
   noise: "噪音振動",
@@ -6654,7 +6654,7 @@ export interface SlowRequestSummary {
   recent: SlowRequestRow[];
 }
 
-// ---------------------------------------------------------------- 車間平板看圖（P74）
+// ---------------------------------------------------------------- 現場平板看圖（P74）
 
 export type ShopVerdict = "latest" | "superseded" | "obsolete" | "unreleased" | "unknown_revision";
 export interface ShopVersion {
