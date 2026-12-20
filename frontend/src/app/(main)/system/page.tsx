@@ -8,6 +8,7 @@ import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import ShopSettingsCard from "@/components/ShopSettingsCard";
+import AssemblySettingsCard from "@/components/AssemblySettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
@@ -246,6 +247,7 @@ export default function SystemPage() {
       <TitleblockSettingsCard />
       <FieldReportSettingsCard />
       <ShopSettingsCard />
+      <AssemblySettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />

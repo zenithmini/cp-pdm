@@ -16,7 +16,7 @@ import {
   WarningFilled,
   WifiOutlined,
 } from "@ant-design/icons";
-import { Button, ConfigProvider, Drawer, Empty, Input, Result, Space, Spin, Tag, Typography } from "antd";
+import { Button, ConfigProvider, Drawer, Empty, Input, Progress, Result, Space, Spin, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -26,7 +26,12 @@ import {
   api,
   ApiError,
   auth,
+  type AssemblyCheck,
+  type AssemblyRecord,
+  ASSEMBLY_STATE,
+  type MachineAssemblyStatus,
   type QrLookup,
+  wiJudge,
   type ShopDoc,
   type ShopLookup,
   type ShopMachine,
@@ -459,6 +464,9 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
   const [m, setM] = useState<ShopMachine | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [asm, setAsm] = useState<MachineAssemblyStatus | null>(null);
+  const [starting, setStarting] = useState<number | null>(null);
+  const [asmErr, setAsmErr] = useState("");
 
   useEffect(() => {
     setM(null);
@@ -466,7 +474,26 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
     api<ShopMachine>(`/api/shop/machines/${encodeURIComponent(serial)}`)
       .then(setM)
       .catch((e) => setError(isNetworkError(e) ? "目前離線，機台資料需要連線才能查詢。" : e.message));
+    api<MachineAssemblyStatus>(`/api/assembly/machines/${encodeURIComponent(serial)}`)
+      .then(setAsm)
+      .catch(() => setAsm(null));
   }, [serial, online]);
+
+  async function startAssembly(docId: number) {
+    const existing = asm?.items.find((x) => x.document.id === docId)?.record;
+    if (existing) return go(`/shop?r=${existing.id}`);
+    setStarting(docId);
+    setAsmErr("");
+    try {
+      const r = await api<AssemblyRecord>("/api/assembly/records", { method: "POST", json: { serial, document_id: docId } });
+      go(`/shop?r=${r.id}`);
+    } catch (e) {
+      setAsmErr(isNetworkError(e) ? "目前離線，組裝紀錄需要連線才能填寫。" : (e as Error).message);
+    } finally {
+      setStarting(null);
+    }
+  }
+  const wiDocs = new Set((asm?.items ?? []).filter((x) => x.wi).map((x) => x.document.id));
 
   if (error) return <Result status="warning" title={<span style={{ fontSize: 24 }}>{error}</span>} extra={<Button size="large" onClick={() => go("/shop")}>返回</Button>} />;
   if (!m) return <Spin size="large" style={{ display: "block", marginTop: 80 }} />;
@@ -502,6 +529,43 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
           {m.lag_count > 0 && `；${m.lag_count} 項已有新版`}
         </div>
       </div>
+      {asm && asm.items.length > 0 && (
+        <div style={{ marginTop: 16, background: "#fff", borderRadius: 10, padding: 16, border: "1px solid #f0f0f0" }} data-testid="shop-assembly">
+          <div style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>
+            組裝作業
+            <span style={{ fontSize: 17, fontWeight: 400, color: asm.missing ? "#ad4e00" : "#237804", marginLeft: 12 }}>
+              {asm.missing ? `還有 ${asm.missing} 份未完成` : "全部完成"}
+            </span>
+          </div>
+          {asmErr && <div style={{ fontSize: 18, color: "#a8071a", marginBottom: 8 }}>{asmErr}</div>}
+          {asm.items.map((x) => (
+            <div key={x.document.id} data-testid="shop-assembly-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: "1px solid #f0f0f0" }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 20, fontWeight: 600 }}>
+                  {x.document.full_number} {x.document.title}
+                  <Tag color={ASSEMBLY_STATE[x.state].color} style={{ marginLeft: 8, fontSize: 15 }}>
+                    {ASSEMBLY_STATE[x.state].label}
+                  </Tag>
+                </div>
+                <div style={{ fontSize: 16, color: "#888" }}>
+                  {x.wi ? `${x.wi.number} 第 ${x.wi.rev} 版・${x.wi.step_count} 步` : "指導書已不在使用中"}
+                  {x.record && `・進度 ${x.record.done}/${x.record.step_total}`}
+                  {x.record?.fail ? `・NG ${x.record.fail}` : ""}
+                </div>
+              </div>
+              <Button
+                type={x.state === "not_started" || x.state === "in_progress" ? "primary" : "default"}
+                disabled={!online || (!x.record && !x.wi)}
+                loading={starting === x.document.id}
+                style={{ height: 56, fontSize: 19, padding: "0 22px" }}
+                onClick={() => startAssembly(x.document.id)}
+              >
+                {x.state === "not_started" ? "開始" : x.state === "in_progress" ? "繼續" : "查看"}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       <div style={{ marginTop: 16 }}>
         {visible.map((r, i) => {
           const kids = hasKids(r);
@@ -547,6 +611,11 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
                   </span>
                 </div>
               </div>
+              {r.document_id && wiDocs.has(r.document_id) && (
+                <Button style={{ height: 56, fontSize: 19, padding: "0 18px" }} disabled={!online} onClick={() => startAssembly(r.document_id!)}>
+                  組裝
+                </Button>
+              )}
               {r.version ? (
                 <Button
                   type="primary"
@@ -562,6 +631,399 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 組裝作業（P75）
+
+const OKNG = {
+  pass: { label: "OK", color: "#237804", bg: "#f6ffed" },
+  fail: { label: "NG", color: "#a8071a", bg: "#fff1f0" },
+  na: { label: "不適用", color: "#595959", bg: "#f5f5f5" },
+};
+
+function ResultBadge({ result }: { result: "pass" | "fail" | "na" | "" | null }) {
+  if (!result) return null;
+  const x = OKNG[result];
+  return (
+    <span data-testid="asm-result" style={{ fontSize: 26, fontWeight: 800, color: x.color, background: x.bg, border: `2px solid ${x.color}`, borderRadius: 8, padding: "2px 14px" }}>
+      {x.label}
+    </span>
+  );
+}
+
+function CheckCard({ recordId, seq, c, disabled, onSaved }: {
+  recordId: number;
+  seq: number;
+  c: AssemblyCheck;
+  disabled: boolean;
+  onSaved: (r: AssemblyRecord) => void;
+}) {
+  const e = c.entry;
+  const numeric = c.kind === "torque" || c.kind === "measure";
+  const [value, setValue] = useState(e?.value != null ? String(e.value) : "");
+  const [text, setText] = useState(e?.text ?? "");
+  const [note, setNote] = useState(e?.note ?? "");
+  const [pick, setPick] = useState<"pass" | "fail" | "na" | "">(c.kind === "check" ? e?.result ?? "" : "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const file = useRef<HTMLInputElement | null>(null);
+
+  const num = value.trim() === "" ? null : Number(value.replace(",", "."));
+  const predicted = numeric ? wiJudge(c, num) : c.kind === "check" ? pick || null : null;
+  const needNote = predicted === "fail";
+  const dirty = numeric ? num !== (e?.value ?? null) : c.kind === "text" ? text.trim() !== (e?.text ?? "") : pick !== (e?.result ?? "");
+  const noteDirty = note.trim() !== (e?.note ?? "");
+
+  async function save(result?: "pass" | "fail" | "na") {
+    setBusy(true);
+    setErr("");
+    try {
+      const body = { step_seq: seq, key: c.key, value: numeric ? num : null, text, result: result ?? pick, note };
+      onSaved(await api<AssemblyRecord>(`/api/assembly/records/${recordId}/entries`, { method: "POST", json: body }));
+    } catch (x) {
+      setErr(isNetworkError(x) ? "連線中斷，沒有儲存，請連線後再按一次。" : (x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function upload(f: File) {
+    setBusy(true);
+    setErr("");
+    const fd = new FormData();
+    fd.append("step_seq", String(seq));
+    fd.append("key", c.key);
+    fd.append("file", f);
+    try {
+      onSaved(await api<AssemblyRecord>(`/api/assembly/records/${recordId}/photos`, { method: "POST", body: fd }));
+    } catch (x) {
+      setErr(isNetworkError(x) ? "連線中斷，照片沒有上傳。" : (x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div data-testid="asm-check" style={{ background: "#fff", border: `2px solid ${e?.result === "fail" ? "#ff4d4f" : e?.result ? "#95de64" : "#e8e8e8"}`, borderRadius: 12, padding: 16, marginBottom: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>
+            {c.label}
+            {c.required && <span style={{ color: "#ff4d4f", marginLeft: 6 }}>*</span>}
+          </div>
+          <div style={{ fontSize: 18, color: "#595959" }}>
+            {c.kind_label}
+            {c.spec && <span data-testid="asm-spec">・規格 {c.spec}</span>}
+          </div>
+        </div>
+        <ResultBadge result={e?.result ?? null} />
+      </div>
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+        {numeric && (
+          <>
+            <Input
+              data-testid="asm-value"
+              inputMode="decimal"
+              size="large"
+              value={value}
+              disabled={disabled || busy}
+              onChange={(x) => setValue(x.target.value)}
+              onPressEnter={() => num != null && !needNote && save()}
+              suffix={<span style={{ fontSize: 20 }}>{c.unit}</span>}
+              style={{ width: 240, height: 64, fontSize: 30, fontWeight: 600, borderColor: predicted === "fail" ? "#ff4d4f" : predicted === "pass" ? "#52c41a" : undefined }}
+              placeholder="輸入實測值"
+            />
+            {predicted && dirty && <ResultBadge result={predicted} />}
+          </>
+        )}
+        {c.kind === "text" && (
+          <Input size="large" data-testid="asm-text" value={text} disabled={disabled || busy} onChange={(x) => setText(x.target.value)} style={{ width: 360, height: 64, fontSize: 24 }} placeholder="輸入內容" />
+        )}
+        {c.kind === "check" && (
+          <>
+            <Button data-testid="asm-ok" disabled={disabled || busy} onClick={() => (setPick("pass"), save("pass"))} style={{ height: 64, minWidth: 120, fontSize: 24, fontWeight: 700, color: "#237804", borderColor: "#52c41a", background: pick === "pass" ? "#d9f7be" : undefined }}>
+              OK
+            </Button>
+            <Button data-testid="asm-ng" disabled={disabled || busy} onClick={() => setPick("fail")} style={{ height: 64, minWidth: 120, fontSize: 24, fontWeight: 700, color: "#a8071a", borderColor: "#ff4d4f", background: pick === "fail" ? "#ffccc7" : undefined }}>
+              NG
+            </Button>
+          </>
+        )}
+        {c.photo && (
+          <>
+            <input
+              ref={file}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              data-testid="asm-photo-input"
+              style={{ display: "none" }}
+              onChange={(x) => {
+                const f = x.target.files?.[0];
+                if (f) upload(f);
+                x.target.value = "";
+              }}
+            />
+            <Button icon={<CameraOutlined />} disabled={disabled || busy} onClick={() => file.current?.click()} style={{ height: 64, fontSize: 20 }} data-testid="asm-photo">
+              {e?.photo_url ? "重拍" : "拍照"}
+            </Button>
+            {e?.photo_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={e.photo_url} alt="" style={{ height: 64, borderRadius: 6, border: "1px solid #d9d9d9" }} data-testid="asm-photo-thumb" />
+            )}
+            {!e?.photo_url && <span style={{ fontSize: 17, color: "#ad4e00" }}>需要拍照</span>}
+          </>
+        )}
+      </div>
+      {(needNote || note || e?.result === "fail") && (
+        <Input.TextArea
+          data-testid="asm-note"
+          disabled={disabled || busy}
+          value={note}
+          onChange={(x) => setNote(x.target.value)}
+          placeholder="NG 請說明狀況與處理方式（必填）"
+          style={{ marginTop: 12, fontSize: 20 }}
+          autoSize={{ minRows: 2 }}
+        />
+      )}
+      {(c.kind !== "check" || pick === "fail") && (dirty || noteDirty) && (
+        <Button
+          type="primary"
+          data-testid="asm-save"
+          loading={busy}
+          disabled={disabled || (numeric && num == null) || (needNote && !note.trim()) || (numeric && num != null && Number.isNaN(num))}
+          onClick={() => save()}
+          style={{ marginTop: 12, height: 56, fontSize: 20, padding: "0 28px" }}
+        >
+          記錄
+        </Button>
+      )}
+      {e && (
+        <div style={{ fontSize: 15, color: "#888", marginTop: 8 }}>
+          {e.by} {e.at ? dayjs(e.at).format("MM/DD HH:mm") : ""} 記錄
+          {e.value != null && `：${e.value} ${c.unit}`}
+          {e.text && `：${e.text}`}
+        </div>
+      )}
+      {err && <div style={{ fontSize: 18, color: "#a8071a", marginTop: 8 }}>{err}</div>}
+    </div>
+  );
+}
+
+function AssemblyView({ recordId, stepSeq, online }: { recordId: number; stepSeq: number | null; online: boolean }) {
+  const [rec, setRec] = useState<AssemblyRecord | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [deviation, setDeviation] = useState("");
+
+  useEffect(() => {
+    setError("");
+    api<AssemblyRecord>(`/api/assembly/records/${recordId}`)
+      .then(setRec)
+      .catch((e) => setError(isNetworkError(e) ? "目前離線，組裝紀錄需要連線才能填寫。" : e.message));
+  }, [recordId, online]);
+
+  if (error) return <Result status="warning" title={<span style={{ fontSize: 24 }}>{error}</span>} extra={<Button size="large" onClick={() => go("/shop")}>返回</Button>} />;
+  if (!rec) return <Spin size="large" style={{ display: "block", marginTop: 80 }} />;
+
+  const steps = rec.steps;
+  const firstOpen = steps.find((s) => !s.done)?.seq ?? null;
+  const summary = stepSeq === 0 || (stepSeq == null && firstOpen == null);
+  const step = summary ? null : steps.find((s) => s.seq === (stepSeq ?? firstOpen)) ?? steps[0];
+  const idx = step ? steps.indexOf(step) : steps.length;
+  const locked = rec.status !== "in_progress" || !online;
+  const to = (seq: number) => go(`/shop?r=${rec.id}&s=${seq}`);
+  const saved = (r: AssemblyRecord) => {
+    setRec(r);
+    setMsg("");
+  };
+
+  async function finish() {
+    if (!step) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await api<AssemblyRecord>(`/api/assembly/records/${rec!.id}/steps/${step.seq}/done`, { method: "POST" });
+      setRec(r);
+      const next = r.steps.find((s) => s.seq > step.seq && !s.done) ?? r.steps.find((s) => !s.done);
+      go(next ? `/shop?r=${r.id}&s=${next.seq}` : `/shop?r=${r.id}&s=0`);
+    } catch (e) {
+      setMsg(isNetworkError(e) ? "連線中斷，請連線後再按一次。" : (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function complete() {
+    setBusy(true);
+    setMsg("");
+    try {
+      setRec(await api<AssemblyRecord>(`/api/assembly/records/${rec!.id}/complete`, { method: "POST", json: { deviation_note: deviation } }));
+    } catch (e) {
+      setMsg(isNetworkError(e) ? "連線中斷，請連線後再按一次。" : (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ padding: 16, maxWidth: 1200, margin: "0 auto" }} data-testid="shop-asm">
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18 }} onClick={() => go(`/shop?m=${encodeURIComponent(rec.machine.serial)}`)}>
+          機台
+        </Button>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: 24, fontWeight: 700 }}>
+            {rec.document.full_number} {rec.document.title}
+          </div>
+          <div style={{ fontSize: 17, color: "#595959" }}>
+            機台 {rec.machine.serial}・{rec.number}・{rec.wi.number} 第 {rec.wi.rev} 版
+          </div>
+        </div>
+        <Progress type="circle" size={64} percent={Math.round((100 * rec.done) / Math.max(1, rec.step_total))} format={() => `${rec.done}/${rec.step_total}`} />
+      </div>
+      {!online && (
+        <Banner color="#434343" bg="#f0f0f0" icon={<DisconnectOutlined />}>
+          離線中：組裝紀錄要連線才能填寫，避免資料遺失
+        </Banner>
+      )}
+      {rec.status === "completed" && (
+        <Banner color="#237804" bg="#f6ffed" icon={<CheckCircleFilled />}>
+          組裝紀錄已完成（{rec.completed_by} {dayjs(rec.completed_at).format("MM/DD HH:mm")}）{rec.deviation && `・特採放行：${rec.deviation_note}`}
+        </Banner>
+      )}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }} data-testid="asm-steps">
+        {steps.map((s) => {
+          const fail = s.checks.some((c) => c.entry?.result === "fail");
+          const cur = step?.seq === s.seq;
+          return (
+            <button
+              key={s.seq}
+              type="button"
+              onClick={() => to(s.seq)}
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 28,
+                fontSize: 22,
+                fontWeight: 700,
+                cursor: "pointer",
+                border: cur ? "3px solid #1f5fa8" : "1px solid #d9d9d9",
+                color: s.done ? "#fff" : "#262626",
+                background: s.done ? (fail ? "#ff4d4f" : "#52c41a") : "#fff",
+              }}
+              aria-label={`步驟 ${s.seq}`}
+            >
+              {s.seq}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => go(`/shop?r=${rec.id}&s=0`)}
+          style={{ height: 56, borderRadius: 28, fontSize: 18, padding: "0 18px", cursor: "pointer", border: summary ? "3px solid #1f5fa8" : "1px solid #d9d9d9", background: "#fff" }}
+        >
+          摘要
+        </button>
+      </div>
+
+      {step ? (
+        <>
+          <div style={{ background: "#fff", borderRadius: 12, padding: 16, border: "1px solid #f0f0f0", marginBottom: 12 }}>
+            <div style={{ fontSize: 28, fontWeight: 800 }} data-testid="asm-step-title">
+              步驟 {step.seq}／{steps.length}　{step.title}
+            </div>
+            {step.caution && (
+              <div style={{ background: "#fff1f0", color: "#a8071a", border: "2px solid #ff4d4f", borderRadius: 8, padding: 12, fontSize: 22, fontWeight: 700, margin: "12px 0" }}>
+                <WarningFilled /> {step.caution}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              {step.image_url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={step.image_url} alt={step.title} style={{ maxWidth: "min(560px, 100%)", maxHeight: 420, objectFit: "contain", borderRadius: 8, background: "#fafafa" }} />
+              )}
+              <div style={{ flex: 1, minWidth: 280, fontSize: 21 }}>
+                {step.body && <div style={{ whiteSpace: "pre-wrap", marginBottom: 8 }}>{step.body}</div>}
+                {step.tools && <div><b>工具／治具：</b>{step.tools}</div>}
+                {step.parts && <div><b>零件：</b>{step.parts}</div>}
+              </div>
+            </div>
+          </div>
+          {step.checks.map((c) => (
+            <CheckCard key={`${rec.id}-${step.seq}-${c.key}-${c.entry?.at ?? ""}`} recordId={rec.id} seq={step.seq} c={c} disabled={locked} onSaved={saved} />
+          ))}
+          {step.done && (
+            <div style={{ fontSize: 18, color: "#237804", marginBottom: 8 }} data-testid="asm-step-done">
+              <CheckCircleFilled /> {step.done.by} {dayjs(step.done.at).format("MM/DD HH:mm")} 完成這一步
+            </div>
+          )}
+          {msg && <div style={{ fontSize: 20, color: "#a8071a", marginBottom: 8 }} data-testid="asm-msg">{msg}</div>}
+          <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
+            <Button style={{ height: 64, fontSize: BIG, flex: 1 }} disabled={idx === 0} onClick={() => to(steps[idx - 1].seq)}>
+              上一步
+            </Button>
+            {step.done ? (
+              <Button style={{ height: 64, fontSize: BIG, flex: 2 }} onClick={() => (idx + 1 < steps.length ? to(steps[idx + 1].seq) : go(`/shop?r=${rec.id}&s=0`))}>
+                下一步
+              </Button>
+            ) : (
+              <Button type="primary" style={{ height: 64, fontSize: 22, flex: 2 }} loading={busy} disabled={locked} onClick={finish} data-testid="asm-finish-step">
+                完成這一步
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <div style={{ background: "#fff", borderRadius: 12, padding: 16, border: "1px solid #f0f0f0" }} data-testid="asm-summary">
+          <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>摘要</div>
+          {steps.map((s) => (
+            <div key={s.seq} style={{ fontSize: 20, padding: "6px 0", borderTop: "1px solid #f5f5f5" }}>
+              {s.done ? <CheckCircleFilled style={{ color: "#52c41a" }} /> : <ExclamationCircleFilled style={{ color: "#faad14" }} />} 步驟 {s.seq} {s.title}
+              {s.checks
+                .filter((c) => c.entry?.result === "fail")
+                .map((c) => (
+                  <Tag key={c.key} color="red" style={{ marginLeft: 8, fontSize: 15 }}>
+                    NG {c.label}
+                  </Tag>
+                ))}
+            </div>
+          ))}
+          {rec.status === "in_progress" && (
+            <>
+              {rec.done < rec.step_total ? (
+                <div style={{ fontSize: 20, color: "#ad4e00", marginTop: 12 }}>還有 {rec.step_total - rec.done} 個步驟沒完成。</div>
+              ) : rec.fail > 0 ? (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 20, color: "#a8071a" }} data-testid="asm-need-deviation">
+                    <WarningFilled /> 有 {rec.fail} 個 NG 項目，需工程師特採放行才能完成。請通知工程師到電腦或平板上處理。
+                  </div>
+                  <Input.TextArea
+                    value={deviation}
+                    onChange={(e) => setDeviation(e.target.value)}
+                    placeholder="特採原因（工程師填寫）"
+                    style={{ fontSize: 20, marginTop: 8 }}
+                    autoSize={{ minRows: 2 }}
+                    disabled={!online}
+                  />
+                </div>
+              ) : null}
+              {msg && <div style={{ fontSize: 20, color: "#a8071a", marginTop: 8 }} data-testid="asm-msg">{msg}</div>}
+              <Button
+                type="primary"
+                data-testid="asm-complete"
+                style={{ height: 64, fontSize: 22, marginTop: 12, width: "100%" }}
+                loading={busy}
+                disabled={!online || rec.done < rec.step_total}
+                onClick={complete}
+              >
+                {rec.fail > 0 ? "特採放行並完成" : "完成組裝紀錄"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -628,6 +1090,7 @@ function Shop() {
   const d = Number(params.get("d")) || null;
   const v = Number(params.get("v")) || null;
   const m = params.get("m");
+  const r = Number(params.get("r")) || null;
 
   return (
     <ConfigProvider theme={{ token: { fontSize: 18, controlHeightLG: 56 } }}>
@@ -659,6 +1122,8 @@ function Shop() {
         </div>
         {!ready ? (
           <Spin size="large" style={{ display: "block", marginTop: 80 }} />
+        ) : r ? (
+          <AssemblyView recordId={r} stepSeq={Number(params.get("s")) || null} online={online} />
         ) : d ? (
           <DrawingView docId={d} versionId={v} source={params.get("src") || "number"} old={params.get("old")} from={params.get("from")} online={online} settings={settings} />
         ) : m ? (

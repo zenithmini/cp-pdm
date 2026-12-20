@@ -34,7 +34,7 @@ export default function MachineFormModal({
   onClose: () => void;
   onSaved: (m: MachineDetail) => void;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm<Values>();
   const [saving, setSaving] = useState(false);
   const status = Form.useWatch("status", form);
@@ -88,6 +88,18 @@ export default function MachineFormModal({
         ? await api<MachineDetail>(`/api/machines/${machine.id}`, { method: "PUT", json: body })
         : await api<MachineDetail>("/api/machines", { method: "POST", json: body });
       message.success(m.config_frozen_at && !machine?.config_frozen_at ? `已儲存並凍結 ${m.serial} 的組態` : "已儲存");
+      const warn = (m as MachineDetail & { ship_warnings?: string[] }).ship_warnings ?? [];
+      if (warn.length)
+        modal.warning({
+          title: `還有 ${warn.length} 份組裝紀錄沒完成`,
+          content: (
+            <ul style={{ paddingLeft: 18, margin: 0 }} data-testid="ship-warnings">
+              {warn.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          ),
+        });
       onSaved(m);
     } catch (e) {
       message.error((e as Error).message);
