@@ -226,7 +226,7 @@ def update(db: Session, user: User, f: Feedback, data: dict) -> Feedback:
         changes.append(f"嚴重度：{SEVERITIES[f.severity]} → {SEVERITIES[data['severity']]}")
         f.severity = data["severity"]
         if "due_on" not in data and f.status in OPEN:
-            f.due_on = default_due(f.severity, f.created_at.date() if f.created_at else None)
+            f.due_on = default_due(f.severity, _local_date(f.created_at) if f.created_at else None)
     if "due_on" in data and data["due_on"] != f.due_on:
         changes.append(f"期限：{f.due_on or '－'} → {data['due_on'] or '－'}")
         f.due_on = data["due_on"]
@@ -389,6 +389,11 @@ def search(db: Session, user: User, *, scope: str = "mine", status: str = "", se
     return {"total": total, "items": [out(f, user) for f in rows]}
 
 
+def _local_date(d: datetime) -> date:
+    """本週起算日是本地日期，建立與解決時間也要換成本地日期再比（週一清晨 UTC 仍是週日）。"""
+    return _aware(d).astimezone(reports.tz()).date()
+
+
 def stats(db: Session) -> dict:
     rows = db.scalars(select(Feedback)).all()
     t = today()
@@ -403,8 +408,8 @@ def stats(db: Session) -> dict:
         "critical_open": sum(1 for f in rows if f.status in OPEN and f.severity == "critical"),
         "overdue": sum(1 for f in rows if overdue(f, t)),
         "unassigned": sum(1 for f in rows if f.status in OPEN and not f.assignee_id),
-        "week_new": sum(1 for f in rows if f.created_at and _aware(f.created_at).date() >= week_start),
-        "week_resolved": sum(1 for f in resolved if _aware(f.resolved_at).date() >= week_start),
+        "week_new": sum(1 for f in rows if f.created_at and _local_date(f.created_at) >= week_start),
+        "week_resolved": sum(1 for f in resolved if _local_date(f.resolved_at) >= week_start),
         "avg_days": round(sum(days) / len(days), 1) if days else None,
         "week_start": week_start,
     }
@@ -509,7 +514,7 @@ def report_xlsx(db: Session) -> bytes:
     sev_order = {"critical": 0, "normal": 1, "minor": 2}
     sheet("未結案", sorted([f for f in rows if f.status in OPEN], key=lambda f: (sev_order.get(f.severity, 9), f.due_on or date.max)))
     ws_start = s["week_start"]
-    sheet("本週解決", [f for f in rows if f.status in CLOSED and f.resolved_at and _aware(f.resolved_at).date() >= ws_start])
+    sheet("本週解決", [f for f in rows if f.status in CLOSED and f.resolved_at and _local_date(f.resolved_at) >= ws_start])
     sheet("全部", list(rows))
     buf = io.BytesIO()
     wb.save(buf)
