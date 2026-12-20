@@ -40,7 +40,8 @@ function CategoryBars({ items }: { items: FieldReportStats["categories"] }) {
 }
 
 /** 管理報表：現場回報統計（P28）。 */
-export default function FieldReportStatsCard({ fr }: { fr: FieldReportStats }) {
+export default function FieldReportStatsCard({ fr, openTotal }: { fr: FieldReportStats; openTotal?: number }) {
+  const open = openTotal ?? fr.open.length; // P73：畫面只列前幾筆時，總數另外給
   const [trendView, setTrendView] = useState<"chart" | "table">("chart");
   useEffect(() => {
     if (window.location.hash === "#field-reports") document.getElementById("field-reports")?.scrollIntoView({ block: "start" });
@@ -58,7 +59,7 @@ export default function FieldReportStatsCard({ fr }: { fr: FieldReportStats }) {
               <Statistic title="期間回報" value={fr.total} suffix="件" />
             </Col>
             <Col xs={12} md={8} xl={4}>
-              <Statistic title="目前未結" value={fr.open.length} suffix="件" />
+              <Statistic title="目前未結" value={open} suffix="件" />
             </Col>
             <Col xs={12} md={8} xl={4}>
               <Statistic title="轉 ECR 比例" value={pct(fr.converted_ratio)} />
@@ -204,7 +205,7 @@ export default function FieldReportStatsCard({ fr }: { fr: FieldReportStats }) {
           </div>
 
           <div>
-            <Typography.Text strong>目前未結（{fr.open.length}）</Typography.Text>
+            <Typography.Text strong>目前未結（{open}{open > fr.open.length ? `，只列前 ${fr.open.length} 筆，完整內容請匯出 Excel` : ""}）</Typography.Text>
             <Table
               size="small"
               rowKey="id"

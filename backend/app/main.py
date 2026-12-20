@@ -1,3 +1,4 @@
+import gc
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,9 +9,10 @@ from sqlalchemy import func, select
 
 from app.api import access_review, ai, maintenance, rollout, calc_packs, feedback, go_live, help, imports, approval_stamp, qr, field_reports, periodic_review, portal, submittals, paper_copies, lessons, materials, calcs, design_reviews, inspections, tolerance_stacks, self_checks, fmea, reuse, requirements, timesheets, ecn_effectivity, machines, part_eol, spares, model_options, part_search, drawing_std, prototypes, costing, dfm, mech_calc, fits, gates, std_parts, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, impact, titleblock, items, markups, notifications, numbering, parts, projects, reports, reviews, schedule, system, transmittals, users, vendors, visual_compare, watermark, workflows
 from app.config import get_settings, production_problems
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
 from app.security import hash_password
+from app.services import perf
 from app.services.ai import index as _ai_index  # noqa: F401  註冊索引的 session 事件
 from app.services.versioning import VersioningError
 
@@ -70,14 +72,31 @@ def check_production() -> None:
         raise RuntimeError("正式環境設定不安全，系統拒絕啟動：" + "；".join(problems))
 
 
+_gc_frozen = False
+
+
+def freeze_startup_objects() -> None:
+    """P73：把啟動時建立的物件（路由、模型、設定，約 60 萬個）移出垃圾回收的掃描範圍。
+    不做的話，每次完整回收都要掃過它們，請求偶爾會多卡 0.4 秒。每個行程只做一次。"""
+    global _gc_frozen
+    if _gc_frozen:
+        return
+    _gc_frozen = True
+    gc.collect()
+    gc.freeze()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     check_production()
     init_db()
+    freeze_startup_objects()
     yield
 
 
 app = FastAPI(title="PDM 工程資料管理系統", version="0.1.0", lifespan=lifespan)
+perf.install(engine)
+app.add_middleware(perf.TimingMiddleware)  # P73：Server-Timing 標頭與慢請求紀錄
 
 
 @app.exception_handler(VersioningError)

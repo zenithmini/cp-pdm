@@ -59,6 +59,11 @@ function defaultRange(): [Dayjs, Dayjs] {
   return [end.startOf("month").subtract(5, "month"), end];
 }
 
+/** P73：清單只列前幾筆時的說明（完整內容在匯出的 Excel） */
+function capNote(total: number, shown: number) {
+  return total > shown ? `，只列前 ${shown} 筆，完整內容請匯出 Excel` : "";
+}
+
 function days(v: number | null | undefined) {
   return v == null ? "—" : `${v} 天`;
 }
@@ -85,7 +90,10 @@ function ProgressTable({ rows }: { rows: ProjectProgress[] }) {
                 ...STATE_ORDER.map((s) => ({ title: DOC_STATES[s].label, dataIndex: s, width: 80, align: "right" as const })),
               ]}
             />
-            <Typography.Text strong>未發行文件（{r.unreleased.length}{r.unreleased.length >= 200 ? "，只列前 200 筆" : ""}）</Typography.Text>
+            <Typography.Text strong>
+              未發行文件（{r.states.in_work + r.states.in_review}
+              {capNote(r.states.in_work + r.states.in_review, r.unreleased.length)}）
+            </Typography.Text>
             <Table
               size="small"
               rowKey="id"
@@ -197,6 +205,7 @@ export default function ReportsPage() {
 
   const rv = data?.reviews;
   const ch = data?.changes;
+  const total = (key: string, shown: unknown[]) => data?.list_totals?.[key] ?? shown.length;
 
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
@@ -281,7 +290,7 @@ export default function ReportsPage() {
                   </Col>
                 </Row>
                 <Typography.Text strong style={{ display: "block", marginTop: 16 }}>
-                  目前逾期（{data.deliverables.overdue.length} 項，不受期間影響）
+                  目前逾期（{total("deliverables.overdue", data.deliverables.overdue)} 項，不受期間影響{capNote(total("deliverables.overdue", data.deliverables.overdue), data.deliverables.overdue.length)}）
                 </Typography.Text>
                 <Table
                   size="small"
@@ -386,7 +395,7 @@ export default function ReportsPage() {
                   </Col>
                   <Col xs={24} lg={14}>
                     <Typography.Text strong>
-                      目前卡關（等待 ≥ {rv.stuck_days} 天，{rv.stuck.length} 件）
+                      目前卡關（等待 ≥ {rv.stuck_days} 天，{total("reviews.stuck", rv.stuck)} 件{capNote(total("reviews.stuck", rv.stuck), rv.stuck.length)}）
                     </Typography.Text>
                     <Table
                       size="small"
@@ -452,7 +461,7 @@ export default function ReportsPage() {
                       </Col>
                     </Row>
                     <Typography.Text strong style={{ display: "block", marginTop: 16 }}>
-                      未結 ECN（{ch.open_ecns.length}）
+                      未結 ECN（{total("changes.open_ecns", ch.open_ecns)}{capNote(total("changes.open_ecns", ch.open_ecns), ch.open_ecns.length)}）
                     </Typography.Text>
                     <Table
                       size="small"
@@ -470,7 +479,7 @@ export default function ReportsPage() {
                   </Col>
                 </Row>
                 <Typography.Text strong style={{ display: "block", marginTop: 16 }}>
-                  未結 ECR（{ch.open_ecrs.length}）
+                  未結 ECR（{total("changes.open_ecrs", ch.open_ecrs)}{capNote(total("changes.open_ecrs", ch.open_ecrs), ch.open_ecrs.length)}）
                 </Typography.Text>
                 <Table
                   size="small"
@@ -500,7 +509,7 @@ export default function ReportsPage() {
               </Card>
             )}
 
-            {data.field_reports && <FieldReportStatsCard fr={data.field_reports} />}
+            {data.field_reports && <FieldReportStatsCard fr={data.field_reports} openTotal={data.list_totals?.["field_reports.open"]} />}
 
             <Card
               title="每月趨勢"

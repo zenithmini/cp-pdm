@@ -124,14 +124,15 @@ def today() -> date:
 def active_delegations(db: Session, on: date | None = None) -> list[Delegation]:
     on = on or today()
     return list(
-        db.scalars(select(Delegation).where(Delegation.starts_on <= on, Delegation.ends_on >= on)).all()
+        db.scalars(select(Delegation).options(selectinload(Delegation.delegate))
+                   .where(Delegation.starts_on <= on, Delegation.ends_on >= on)).all()
     )
 
 
-def delegates_of(db: Session, user_ids: set[int]) -> dict[int, list[User]]:
-    """目前有效的代理人：{被代理人 id: [代理人…]}，停用的代理人不算。"""
+def delegates_of(db: Session, user_ids: set[int], delegations: list | None = None) -> dict[int, list[User]]:
+    """目前有效的代理人：{被代理人 id: [代理人…]}，停用的代理人不算。delegations：已查好的有效代理（批次時共用）。"""
     out: dict[int, list[User]] = {}
-    for d in active_delegations(db):
+    for d in active_delegations(db) if delegations is None else delegations:
         if d.user_id in user_ids and d.delegate.is_active:
             out.setdefault(d.user_id, []).append(d.delegate)
     return out
@@ -189,7 +190,7 @@ def waiting_principals(step: ReviewStep, request: ReviewRequest) -> list[User]:
     return list(seen.values())
 
 
-def acting_options(db: Session, req: ReviewRequest, user: User) -> list[User]:
+def acting_options(db: Session, req: ReviewRequest, user: User, delegations: list | None = None) -> list[User]:
     """user 現在可以用誰的身分簽：自己（若輪到自己）以及代理的人。自己排第一。"""
     step = req.active_step
     if not step or not user.is_active:
@@ -201,7 +202,7 @@ def acting_options(db: Session, req: ReviewRequest, user: User) -> list[User]:
         return []
     by_id = {u.id: u for u in waiting}
     out = [by_id[user.id]] if user.id in by_id else []
-    delegates = delegates_of(db, set(by_id))
+    delegates = delegates_of(db, set(by_id), delegations)
     out += [by_id[pid] for pid, ds in delegates.items() if pid != user.id and any(d.id == user.id for d in ds)]
     return out
 
@@ -663,14 +664,17 @@ def pending_for(db: Session, user: User) -> list[tuple[ReviewRequest, list[User]
         select(ReviewRequest)
         .where(ReviewRequest.status == ReviewStatus.in_progress)
         .options(
-            selectinload(ReviewRequest.steps).selectinload(ReviewStep.groups),
+            selectinload(ReviewRequest.steps).selectinload(ReviewStep.groups).selectinload(ReviewStepGroup.group)
+            .selectinload(Group.members),
             selectinload(ReviewRequest.steps).selectinload(ReviewStep.decisions),
         )
         .order_by(ReviewRequest.id)
     ).all()
     out = []
+    # P73：有效代理只查一次（原本每張單查一次）
+    delegations = active_delegations(db) if reqs else []
     for req in reqs:
-        options = acting_options(db, req, user)
+        options = acting_options(db, req, user, delegations)
         if options:
             out.append((req, options))
     return out

@@ -1380,6 +1380,8 @@ export interface ReportSummary {
   deliverables: DeliverableReport;
   /** 現場回報統計（P28） */
   field_reports?: FieldReportStats;
+  /** P73：畫面清單被截斷時的完整筆數，鍵為「區塊.清單」，例 changes.open_ecrs */
+  list_totals?: Record<string, number>;
 }
 
 export interface FieldReportDayStat {
@@ -6620,4 +6622,34 @@ export interface SignoffsOverview {
   items: GoLiveSignoff[];
   states: Record<SignoffStatus, string>;
   readiness?: { stages: GoLiveStageSummary[]; failing: GoLiveFailing[] };
+}
+
+// ---------------------------------------------------------------- P73 效能：慢請求
+export interface SlowRequestRoute {
+  method: string;
+  route: string;
+  count: number;
+  p95_ms: number;
+  max_ms: number;
+  avg_queries: number;
+  last_at: string;
+}
+export interface SlowRequestRow {
+  id: number;
+  created_at: string;
+  method: string;
+  route: string;
+  status_code: number;
+  duration_ms: number;
+  queries: number;
+  db_ms: number;
+  user: string | null;
+}
+export interface SlowRequestSummary {
+  threshold_ms: number;
+  days: number;
+  total: number;
+  last_24h: number;
+  routes: SlowRequestRoute[];
+  recent: SlowRequestRow[];
 }

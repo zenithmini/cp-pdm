@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
@@ -30,6 +30,7 @@ from app.models import (
     ReviewRequest,
     ReviewStatus,
     ReviewStep,
+    ReviewStepGroup,
     StepStatus,
     User,
     utcnow,
@@ -149,7 +150,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
         .order_by(DocumentVersion.released_at.desc())
         .limit(limit)
     ).all()
-    unread = len(db.scalars(select(Notification.id).where(Notification.user_id == user.id, Notification.read_at.is_(None))).all())
+    unread = db.scalar(select(func.count()).select_from(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None))) or 0
     from app.services import deliverables, field_reports, numbering, paper_copies, periodic_review, submittals, transmittals
 
     n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
@@ -237,11 +238,22 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
 # ---------------------------------------------------------------- 1. 專案文件進度
 
 
+def latest_revisions(db: Session, doc_ids: list[int]) -> dict[int, str]:
+    """文件 id → 最新版次（分批查詢，避免載入全部版次）。"""
+    out: dict[int, str] = {}
+    for i in range(0, len(doc_ids), 1000):
+        chunk = doc_ids[i:i + 1000]
+        latest = select(func.max(DocumentVersion.id)).where(DocumentVersion.document_id.in_(chunk)).group_by(DocumentVersion.document_id)
+        out.update(dict(db.execute(select(DocumentVersion.document_id, DocumentVersion.revision).where(DocumentVersion.id.in_(latest))).all()))
+    return out
+
+
 def project_progress(db: Session, project_id: int | None = None, list_limit: int = 200) -> list[dict]:
+    """各專案文件數（依狀態、類型）與未發行清單。P73：改在資料庫分組計數，不再載入全部文件與版次。"""
     projects = {p.id: p for p in db.scalars(select(Project).order_by(Project.code)).all()}
-    stmt = select(Document).options(selectinload(Document.versions))
+    scope = []
     if project_id is not None:
-        stmt = stmt.where(Document.project_id == (project_id or None)) if project_id else stmt.where(Document.project_id.is_(None))
+        scope = [Document.project_id == project_id] if project_id else [Document.project_id.is_(None)]
     rows: dict[int, dict] = {}
 
     def row(pid: int) -> dict:
@@ -263,17 +275,31 @@ def project_progress(db: Session, project_id: int | None = None, list_limit: int
             row(pid)
     elif project_id:
         row(project_id)
-    for d in db.scalars(stmt).all():
-        r = row(d.project_id or NO_PROJECT)
-        r["total"] += 1
-        r["states"][d.state.value] += 1
-        t = r["types"].setdefault(d.doc_type.value, dict.fromkeys(DOC_STATES, 0))
-        t[d.state.value] += 1
-        if d.state in (DocState.in_work, DocState.in_review) and len(r["unreleased"]) < list_limit:
-            r["unreleased"].append({**_doc_brief(d), "revision": d.revision, "updated_at": d.updated_at})
+    counts = db.execute(
+        select(Document.project_id, Document.doc_type, Document.state, func.count())
+        .where(*scope).group_by(Document.project_id, Document.doc_type, Document.state)
+    ).all()
+    for pid, dt, st, n in counts:
+        r = row(pid or NO_PROJECT)
+        r["total"] += n
+        r["states"][st.value] += n
+        t = r["types"].setdefault(dt.value, dict.fromkeys(DOC_STATES, 0))
+        t[st.value] += n
+    # 未發行清單：每個專案最久沒更新的 list_limit 份
+    rn = func.row_number().over(partition_by=Document.project_id, order_by=(Document.updated_at, Document.id)).label("rn")
+    ranked = select(Document.id.label("id"), rn).where(Document.state.in_([DocState.in_work, DocState.in_review]), *scope).subquery()
+    docs = db.scalars(select(Document).join(ranked, ranked.c.id == Document.id).where(ranked.c.rn <= list_limit)
+                      .order_by(Document.updated_at, Document.id)).all()
+    revs = latest_revisions(db, [d.id for d in docs])
+    for d in docs:
+        rev = revs.get(d.id, "")
+        number = f"{d.doc_number}{rev}" if d.revision_in_number else (d.doc_number or "")
+        row(d.project_id or NO_PROJECT)["unreleased"].append(
+            {"id": d.id, "number": number, "title": d.title, "doc_type": d.doc_type.value, "state": d.state.value, "revision": rev,
+             "updated_at": d.updated_at})
     from app.services import deliverables
 
-    dstats = deliverables.project_stats(db)
+    dstats = deliverables.project_stats(db, project_id or None)
     out = []
     for r in rows.values():
         r["deliverables"] = dstats.get(r["project_id"])
@@ -293,6 +319,29 @@ def _review_projects(r: ReviewRequest) -> set[int]:
     if r.ecr is not None:
         ids.add(r.ecr.project_id or NO_PROJECT)
     return ids
+
+
+def _proj_cond(col, project_id: int):
+    return col == project_id if project_id else col.is_(None)
+
+
+def _review_ids_in_project(project_id: int):
+    """與 _review_projects 相同規則的 SQL：審核項目文件或 ECR 屬於該專案的審核單 id（P73）。"""
+    return union(
+        select(ReviewItem.request_id).join(Document, ReviewItem.document_id == Document.id).where(_proj_cond(Document.project_id, project_id)),
+        select(ReviewRequest.id).join(ChangeRequest, ReviewRequest.ecr_id == ChangeRequest.id)
+        .where(_proj_cond(ChangeRequest.project_id, project_id)),
+    )
+
+
+def _ecn_ids_in_project(project_id: int):
+    """與 _ecn_project 相同規則的 SQL。"""
+    return union(
+        select(ChangeNoticeItem.ecn_id).join(Document, ChangeNoticeItem.document_id == Document.id)
+        .where(_proj_cond(Document.project_id, project_id)),
+        select(ChangeNotice.id).join(ChangeRequest, ChangeNotice.ecr_id == ChangeRequest.id)
+        .where(_proj_cond(ChangeRequest.project_id, project_id)),
+    )
 
 
 def _match_project(r: ReviewRequest, project_id: int | None) -> bool:
@@ -334,14 +383,19 @@ def step_timings(r: ReviewRequest, now: datetime | None = None) -> list[dict]:
 def review_stats(db: Session, start: date, end: date, project_id: int | None = None, stuck_days: float = 3) -> dict:
     lo, hi = _utc_bounds(start, end)
     now = utcnow()
+    opts = [
+        selectinload(ReviewRequest.steps).selectinload(ReviewStep.decisions),
+        selectinload(ReviewRequest.steps).selectinload(ReviewStep.groups).selectinload(ReviewStepGroup.group),
+        selectinload(ReviewRequest.submitted_by),
+    ]
+    if project_id is not None:  # 依專案篩選才需要審核項目的文件與 ECR
+        opts += [selectinload(ReviewRequest.items).selectinload(ReviewItem.document), selectinload(ReviewRequest.ecr)]
     reqs = db.scalars(
-        select(ReviewRequest).options(
-            selectinload(ReviewRequest.steps).selectinload(ReviewStep.decisions),
-            selectinload(ReviewRequest.steps).selectinload(ReviewStep.groups),
-            selectinload(ReviewRequest.items).selectinload(ReviewItem.document),
-            selectinload(ReviewRequest.ecr),
-            selectinload(ReviewRequest.submitted_by),
-        )
+        select(ReviewRequest).options(*opts)
+        # P73：只載入期間內建立的單與目前進行中的單（卡關），不載入全部歷史
+        .where(or_(ReviewRequest.created_at.between(lo - timedelta(days=1), hi + timedelta(days=1)),
+                   ReviewRequest.status == ReviewStatus.in_progress),
+               *([ReviewRequest.id.in_(_review_ids_in_project(project_id))] if project_id is not None else []))
     ).all()
     reqs = [r for r in reqs if _match_project(r, project_id)]
     period = [r for r in reqs if _in_range(r.created_at, lo, hi)]
@@ -407,7 +461,10 @@ def _ecn_project(n: ChangeNotice) -> set[int]:
 
 def change_stats(db: Session, start: date, end: date, project_id: int | None = None) -> dict:
     lo, hi = _utc_bounds(start, end)
-    ecrs = db.scalars(select(ChangeRequest).options(selectinload(ChangeRequest.raised_by))).all()
+    pad = timedelta(days=1)
+    # P73：只載入期間內建立、期間內結案或目前未結的 ECR／ECN
+    ecrs = db.scalars(select(ChangeRequest).options(selectinload(ChangeRequest.raised_by)).where(
+        or_(ChangeRequest.created_at.between(lo - pad, hi + pad), ChangeRequest.status.not_in([ECRStatus.closed, ECRStatus.rejected])))).all()
     if project_id is not None:
         ecrs = [e for e in ecrs if (e.project_id or NO_PROJECT) == project_id]
     ecns = db.scalars(
@@ -415,7 +472,8 @@ def change_stats(db: Session, start: date, end: date, project_id: int | None = N
             selectinload(ChangeNotice.items).selectinload(ChangeNoticeItem.document),
             selectinload(ChangeNotice.items).selectinload(ChangeNoticeItem.to_version),
             selectinload(ChangeNotice.ecr),
-        )
+        ).where(or_(ChangeNotice.created_at.between(lo - pad, hi + pad), ChangeNotice.closed_at.between(lo - pad, hi + pad),
+                    ChangeNotice.status == ECNStatus.open))
     ).all()
     if project_id is not None:
         ecns = [n for n in ecns if project_id in _ecn_project(n)]
@@ -450,6 +508,18 @@ def change_stats(db: Session, start: date, end: date, project_id: int | None = N
 # ---------------------------------------------------------------- 4. 每月趨勢
 
 
+def _sql_zone(db: Session) -> str | None:
+    """Postgres 且時區名稱有效時回傳時區名稱（給 SQL 的 timezone()），否則 None（改在 Python 計算）。"""
+    if db.get_bind().dialect.name != "postgresql":
+        return None
+    name = get_settings().timezone
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    return name
+
+
 def monthly_trend(db: Session, start: date, end: date, project_id: int | None = None) -> dict:
     lo, hi = _utc_bounds(start, end)
     keys = months(start, end)
@@ -461,51 +531,83 @@ def monthly_trend(db: Session, start: date, end: date, project_id: int | None = 
             if m in series[name]:
                 series[name][m] += 1
 
-    def doc_ok(d: Document) -> bool:
-        return project_id is None or (d.project_id or NO_PROJECT) == project_id
+    def proj_ok(pid: int | None) -> bool:
+        return project_id is None or (pid or NO_PROJECT) == project_id
 
-    for d in db.scalars(select(Document).where(Document.created_at >= lo - timedelta(days=1))).all():
-        if doc_ok(d):
-            add("documents", d.created_at)
-    for v in db.scalars(
-        select(DocumentVersion).where(DocumentVersion.released_at >= lo - timedelta(days=1)).options(selectinload(DocumentVersion.document))
-    ).all():
-        if doc_ok(v.document):
-            add("releases", v.released_at)
-    for r in db.scalars(
-        select(ReviewRequest)
-        .where(ReviewRequest.created_at >= lo - timedelta(days=1))
-        .options(selectinload(ReviewRequest.items).selectinload(ReviewItem.document), selectinload(ReviewRequest.ecr))
-    ).all():
-        if _match_project(r, project_id):
-            add("reviews", r.created_at)
-    for n in db.scalars(
-        select(ChangeNotice).where(ChangeNotice.created_at >= lo - timedelta(days=1)).options(selectinload(ChangeNotice.items), selectinload(ChangeNotice.ecr))
-    ).all():
-        if project_id is None or project_id in _ecn_project(n):
-            add("ecns", n.created_at)
+    pad = timedelta(days=1)
+    zone = _sql_zone(db)
+    if zone:
+        # P73：Postgres 直接在資料庫依當地月份分組計數（10 萬份文件時不必把每一列讀回來）
+        for name, col, stmt in (
+            ("documents", Document.created_at, select(Document.project_id).select_from(Document)),
+            ("releases", DocumentVersion.released_at,
+             select(Document.project_id).select_from(DocumentVersion).join(Document, DocumentVersion.document_id == Document.id)),
+        ):
+            month = func.to_char(func.timezone(zone, col), "YYYY-MM")
+            q = stmt.add_columns(month, func.count()).where(col >= lo, col < hi).group_by(Document.project_id, month)
+            for pid, m, n in db.execute(q).all():
+                if proj_ok(pid) and m in series[name]:
+                    series[name][m] += n
+    else:
+        # 只取需要的欄位，不載入整筆文件與版次
+        for created, pid in db.execute(select(Document.created_at, Document.project_id)
+                                       .where(Document.created_at.between(lo - pad, hi + pad))).all():
+            if proj_ok(pid):
+                add("documents", created)
+        for released, pid in db.execute(
+            select(DocumentVersion.released_at, Document.project_id).join(Document, DocumentVersion.document_id == Document.id)
+            .where(DocumentVersion.released_at.between(lo - pad, hi + pad))
+        ).all():
+            if proj_ok(pid):
+                add("releases", released)
+    # P73：只取建立時間；依專案時用 SQL 篩選，不載入審核單與 ECN 的明細
+    rq = select(ReviewRequest.created_at).where(ReviewRequest.created_at.between(lo - pad, hi + pad))
+    nq = select(ChangeNotice.created_at).where(ChangeNotice.created_at.between(lo - pad, hi + pad))
+    if project_id is not None:
+        rq = rq.where(ReviewRequest.id.in_(_review_ids_in_project(project_id)))
+        nq = nq.where(ChangeNotice.id.in_(_ecn_ids_in_project(project_id)))
+    for (created,) in db.execute(rq).all():
+        add("reviews", created)
+    for (created,) in db.execute(nq).all():
+        add("ecns", created)
     return {"months": keys, "series": {k: [v[m] for m in keys] for k, v in series.items()}}
 
 
-def summary(db: Session, start: date, end: date, project_id: int | None = None, stuck_days: float = 3, with_rows: bool = False) -> dict:
+# 畫面上的清單（P73）：資料多時只回前幾筆，完整內容用「匯出 Excel」
+LIST_PATHS = (("reviews", "stuck"), ("changes", "open_ecrs"), ("changes", "open_ecns"), ("deliverables", "overdue"),
+              ("field_reports", "open"))
+PROJECT_LIST_CAP = 20  # 畫面上每個專案的未發行清單筆數（總數看 states 的 in_work + in_review）
+
+
+def summary(db: Session, start: date, end: date, project_id: int | None = None, stuck_days: float = 3, with_rows: bool = False,
+            list_cap: int | None = None) -> dict:
+    """list_cap：每個清單最多回幾筆（畫面用）；None 為全部（匯出 Excel）。被截斷的清單總數放在 list_totals。"""
     from app.services import field_reports
 
     fr = field_reports.report_stats(db, start, end, project_id)
-    rows = fr.pop("_rows")
+    rows, old_ids = fr.pop("_rows"), fr.pop("_old_ids")
     if with_rows:
-        fr["_rows"] = rows
-    return {
+        fr["_rows"], fr["_old_ids"] = rows, old_ids
+    out = {
         "start": start,
         "end": end,
         "project_id": project_id,
         "timezone": get_settings().timezone,
-        "projects": project_progress(db, project_id),
+        "projects": project_progress(db, project_id, **({"list_limit": PROJECT_LIST_CAP} if list_cap else {})),
         "reviews": review_stats(db, start, end, project_id, stuck_days),
         "changes": change_stats(db, start, end, project_id),
         "trend": monthly_trend(db, start, end, project_id),
         "deliverables": _deliverable_stats(db, start, end, project_id),
         "field_reports": fr,
+        "list_totals": {},
     }
+    if list_cap:
+        for sec, key in LIST_PATHS:
+            items = out[sec].get(key)
+            if isinstance(items, list) and len(items) > list_cap:
+                out["list_totals"][f"{sec}.{key}"] = len(items)
+                out[sec][key] = items[:list_cap]
+    return out
 
 
 def _deliverable_stats(db: Session, start: date, end: date, project_id: int | None) -> dict:
@@ -658,7 +760,7 @@ def export_excel(data: dict, project_label: str) -> bytes:
             wb.create_sheet(),
             "現場回報明細",
             ["單號", "回報時間", "圖號", "名稱", "版次", "舊版", "類別", "說明", "回報者", "來源", "狀態", "處理人", "首次回應天數", "結案天數", "ECR"],
-            field_reports.detail_rows(fr.get("_rows") or []),
+            field_reports.detail_rows(fr.get("_rows") or [], fr.get("_old_ids")),
             [10, 16, 16, 20, 6, 6, 12, 40, 10, 14, 10, 10, 12, 10, 12],
         )
     buf = io.BytesIO()

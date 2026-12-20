@@ -116,7 +116,7 @@ def search(
         db, q=q, part_class_id=part_class_id, vendor_id=vendor_id, status=status, spec=spec_cond, preference=preference, lifecycle=lifecycle,
         offset=offset, limit=limit
     )
-    usage = reuse.usage_map(db) if items else {}
+    usage = reuse.usage_for(db, part_ids={p.id for p in items}) if items else {}
     return PartPage(total=total, items=[PartOut.build(p, uses=usage.get(reuse.part_key(p), reuse.EMPTY_USAGE)["uses"]) for p in items])
 
 
@@ -148,7 +148,7 @@ def get_part(db: DB, _: CurrentUser, part_id: int):
 def _detail(db, part_id: int) -> PartOut:
     """明細（含文件與 ERP 同步狀態）。"""
     p = _load(db, part_id)
-    out = PartOut.build(p, with_documents=True, uses=reuse.usage_map(db).get(reuse.part_key(p), reuse.EMPTY_USAGE)["uses"])
+    out = PartOut.build(p, with_documents=True, uses=reuse.usage_for(db, part_ids={p.id}).get(reuse.part_key(p), reuse.EMPTY_USAGE)["uses"])
     out.erp = items.erp_state(items.latest_events(db, "part", [part_id]).get(part_id))
     return out
 

@@ -28,6 +28,9 @@ def _params(start: date | None, end: date | None) -> tuple[date, date]:
     return start, end
 
 
+LIST_CAP = 100  # P73：畫面清單最多 100 筆，完整內容請匯出 Excel
+
+
 @router.get("/api/reports/summary")
 def summary(
     db: DB,
@@ -38,7 +41,7 @@ def summary(
     stuck_days: float = Query(3, ge=0, le=365),
 ):
     start, end = _params(start, end)
-    return reports.summary(db, start, end, project_id, stuck_days)
+    return reports.summary(db, start, end, project_id, stuck_days, list_cap=LIST_CAP)
 
 
 @router.get("/api/reports/export.xlsx")

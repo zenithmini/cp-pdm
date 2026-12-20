@@ -2,13 +2,21 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel
 
 from app.deps import DB, Admin
 from app.services import audit, system
 
 router = APIRouter(tags=["system"])
+
+
+@router.get("/api/system/slow-requests")
+def slow_requests(db: DB, _: Admin, days: int = Query(7, ge=1, le=30)):
+    """P73：最近 days 天超過門檻的請求，依路由彙總，附最近 50 筆。"""
+    from app.services import perf
+
+    return perf.summary(db, days)
 
 
 @router.get("/api/system/status")

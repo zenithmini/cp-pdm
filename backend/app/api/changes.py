@@ -138,6 +138,13 @@ def list_ecn(db: DB, _: CurrentUser, status: ECNStatus | None = None, q: str | N
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(ChangeNotice.number.ilike(like) | ChangeNotice.title.ilike(like))
+    from sqlalchemy.orm import selectinload
+
+    from app.models import ChangeNoticeItem
+
+    # P73：清單會用到的關聯一次載入，查詢數不隨筆數增加
+    stmt = stmt.options(selectinload(ChangeNotice.ecr), selectinload(ChangeNotice.created_by),
+                        selectinload(ChangeNotice.items).selectinload(ChangeNoticeItem.dispositions))
     return [ECNBrief.build(n) for n in db.scalars(stmt.order_by(ChangeNotice.id.desc()).limit(limit))]
 
 

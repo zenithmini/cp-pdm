@@ -7,12 +7,12 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select, union
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
-from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, PartDocument, Project, TitleblockCheck
+from app.models import AuditLog, Category, CheckOut, DocState, DocType, Document, DocumentVersion, FileObject, PartDocument, Project, TitleblockCheck
 from app.schemas import AuditOut, CheckOutIn, DocumentOut, DocumentPage, DocumentUpdate, RestoreIn, VersionOut
 from app.services import approval_stamp, audit, versioning, workflow
 from app.services import content as content_svc
@@ -102,6 +102,24 @@ def _after_commit(db, v: DocumentVersion) -> None:
     drawing_std.after_upload(db, v)
 
 
+def list_options() -> list:
+    """文件清單一次載入 DocumentOut／VersionOut 會用到的關聯，避免每列再查詢（P73）。"""
+    v = selectinload(Document.versions)
+    return [
+        v.selectinload(DocumentVersion.file).selectinload(FileObject.renditions),
+        v.selectinload(DocumentVersion.created_by),
+        v.selectinload(DocumentVersion.released_by),
+        v.selectinload(DocumentVersion.ecn),
+        v.selectinload(DocumentVersion.cad_jobs),
+        v.selectinload(DocumentVersion.titleblock),
+        selectinload(Document.checkout).selectinload(CheckOut.user),
+        selectinload(Document.project),
+        selectinload(Document.category),
+        selectinload(Document.created_by),
+        selectinload(Document.review_owner),
+    ]
+
+
 @router.get("", response_model=DocumentPage)
 def search_documents(
     db: DB,
@@ -122,22 +140,22 @@ def search_documents(
     if q:
         q = q.strip()
         like = f"%{q}%"
-        filename_hit = select(DocumentVersion.id).where(
-            DocumentVersion.document_id == Document.id, DocumentVersion.filename.ilike(like)
-        )
-        conds = [
-            Document.doc_number.ilike(like),
-            Document.title.ilike(like),
-            Document.description.ilike(like),
-            filename_hit.exists(),
+        # 每個條件各自查出文件 id 再 UNION（P73）：Postgres 每段都能走 trigram 索引，
+        # 寫成一個 OR 時規劃器常改成整表掃描
+        doc_ids = select(Document.id)
+        parts = [
+            doc_ids.where(Document.doc_number.ilike(like)),
+            doc_ids.where(Document.title.ilike(like)),
+            doc_ids.where(Document.description.ilike(like)),
+            select(DocumentVersion.document_id).where(DocumentVersion.filename.ilike(like)),
         ]
         # 輸入完整圖號 RSH320AB0003 也找得到（資料庫存的是主體 RSH320AB00）
         w = versioning.revision_width()
         if versioning.is_numeric_scheme() and len(q) > w and q[-w:].isdigit():
-            conds.append(and_(Document.revision_in_number.is_(True), Document.doc_number.ilike(q[:-w])))
+            parts.append(doc_ids.where(Document.revision_in_number.is_(True), Document.doc_number.ilike(q[:-w])))
         if content:
-            conds.append(Document.id.in_(content_svc.content_match_doc_ids(q)))
-        stmt = stmt.where(or_(*conds))
+            parts.append(content_svc.content_match_doc_ids(q))
+        stmt = stmt.where(Document.id.in_(union(*parts)))
     if doc_type:
         stmt = stmt.where(Document.doc_type == doc_type)
     if project_id:
@@ -165,14 +183,7 @@ def search_documents(
         stmt = stmt.where(Document.id.in_(hit))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     docs = db.scalars(
-        stmt.options(
-            selectinload(Document.versions).selectinload(DocumentVersion.file),
-            selectinload(Document.versions).selectinload(DocumentVersion.created_by),
-            selectinload(Document.checkout).selectinload(CheckOut.user),
-            selectinload(Document.project),
-            selectinload(Document.category),
-            selectinload(Document.created_by),
-        )
+        stmt.options(*list_options())
         .order_by(Document.updated_at.desc(), Document.id.desc())
         .offset(offset)
         .limit(limit)
@@ -180,9 +191,9 @@ def search_documents(
     items = [DocumentOut.build(d) for d in docs]
     from app.services import periodic_review
 
-    pr_cfg = periodic_review.get_config(db)
+    pr = periodic_review.info_many(db, list(docs))
     for d, out in zip(docs, items):
-        out.periodic_review = periodic_review.info(db, d, pr_cfg)
+        out.periodic_review = pr.get(d.id)
     if q and content:
         hits = content_svc.content_hits(db, [d.id for d in docs], q)
         for it in items:

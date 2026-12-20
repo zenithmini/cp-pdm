@@ -225,6 +225,18 @@ def check_security() -> dict:
     return _item("security", "執行模式", "ok", "正式環境（已檢查密碼與金鑰）")
 
 
+def check_performance(db: Session) -> dict:
+    from app.services import perf
+
+    n = perf.count_since(db)
+    ms = perf.threshold_ms()
+    detail = {"last_24h": n, "threshold_ms": ms}
+    if n > perf.WARN_PER_DAY:
+        return _item("performance", "回應速度", "warn", f"最近 24 小時有 {n} 個請求超過 {ms} 毫秒",
+                     "到「系統狀態」的「慢請求」看是哪些功能，必要時參考效能測試報告調整", detail=detail)
+    return _item("performance", "回應速度", "ok", f"最近 24 小時超過 {ms} 毫秒的請求：{n} 個", detail=detail)
+
+
 def status(db: Session) -> dict:
     items = [
         check_database(db),
@@ -239,6 +251,7 @@ def status(db: Session) -> dict:
         check_watermark(db),
         check_ldap(db),
         check_security(),
+        check_performance(db),
     ]
     items = [i for i in items if i]
     worst = "error" if any(i["status"] == "error" for i in items) else "warn" if any(i["status"] == "warn" for i in items) else "ok"

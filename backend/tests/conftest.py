@@ -2,9 +2,10 @@ import os
 import tempfile
 
 # 必須在匯入 app 之前設定：測試用 SQLite、本機檔案儲存、同步產生縮圖
+# PDM_TEST_PG_URL 指向空的 Postgres 測試資料庫時改用 Postgres（P73，驗證 trigram 索引與查詢改寫；每個測試會清空資料庫）
 _tmp = tempfile.mkdtemp(prefix="pdm-test-")
 os.environ.update(
-    PDM_DATABASE_URL=f"sqlite:///{_tmp}/test.db",
+    PDM_DATABASE_URL=os.environ.get("PDM_TEST_PG_URL") or f"sqlite:///{_tmp}/test.db",
     PDM_STORAGE_BACKEND="local",
     PDM_LOCAL_STORAGE_DIR=f"{_tmp}/files",
     PDM_TASK_MODE="inline",
