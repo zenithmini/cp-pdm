@@ -1309,6 +1309,8 @@ export interface Dashboard {
     go_live?: number;
     feedback?: number;
     feedback_replies?: number;
+    /** 我負責或代理、需要處理的例行維護（P71） */
+    maintenance_due?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -6001,7 +6003,7 @@ export interface GoLiveResult {
   status: GoLiveStatus;
   status_label: string;
   note: string;
-  source: "manual" | "auto" | "import" | "accounts";
+  source: "manual" | "auto" | "import" | "accounts" | "maintenance";
   attachment: { name: string; type: string } | null;
   tester: { id: number; name: string } | null;
   created_at: string | null;
@@ -6480,4 +6482,53 @@ export interface HandoverResult {
   groups: string[];
   delegated: boolean;
   disabled: boolean;
+}
+
+// ---------- P71 例行維護 ----------
+export type MaintFrequency = "weekly" | "monthly" | "quarterly" | "yearly";
+export type MaintState = "overdue" | "auto_failed" | "due_soon" | "ok" | "unscheduled" | "inactive";
+export interface MaintRun {
+  id: number;
+  due_on: string | null;
+  status: "done" | "issue" | "skipped";
+  status_label: string;
+  note: string;
+  source: "manual" | "auto";
+  attachment: { name: string; type: string } | null;
+  performed_by: { id: number; name: string } | null;
+  created_at: string | null;
+}
+export interface MaintTask {
+  id: number;
+  code: string;
+  title: string;
+  frequency: MaintFrequency;
+  frequency_label: string;
+  steps: string;
+  expected: string;
+  link: string;
+  auto_check: string;
+  auto_label: string;
+  assignee: { id: number; name: string } | null;
+  backup: { id: number; name: string } | null;
+  next_due: string | null;
+  days_left: number | null;
+  remind_days: number;
+  active: boolean;
+  sort: number;
+  builtin: boolean;
+  edited: boolean;
+  state: MaintState;
+  auto_message: string;
+  last: MaintRun | null;
+  runs: number;
+  history?: MaintRun[];
+}
+export interface MaintOverview {
+  items: MaintTask[];
+  summary: { overdue: number; due_soon: number; auto_failed: number; unassigned: number; done_this_month: number; auto_this_month: number };
+  frequencies: Record<MaintFrequency, string>;
+  auto_checks: Record<string, string>;
+  today: string;
+  is_admin: boolean;
 }
