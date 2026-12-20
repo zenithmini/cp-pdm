@@ -1311,6 +1311,8 @@ export interface Dashboard {
     feedback_replies?: number;
     /** 我負責或代理、需要處理的例行維護（P71） */
     maintenance_due?: number;
+    import_plans_due?: number;
+    signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
     periodic_review?: number;
     /** 待我審查的廠商送審（P30） */
@@ -6003,7 +6005,7 @@ export interface GoLiveResult {
   status: GoLiveStatus;
   status_label: string;
   note: string;
-  source: "manual" | "auto" | "import" | "accounts" | "maintenance";
+  source: "manual" | "auto" | "import" | "accounts" | "maintenance" | "rollout";
   attachment: { name: string; type: string } | null;
   tester: { id: number; name: string } | null;
   created_at: string | null;
@@ -6531,4 +6533,91 @@ export interface MaintOverview {
   auto_checks: Record<string, string>;
   today: string;
   is_admin: boolean;
+}
+
+// ---------------------------------------------------------------- P72 全面上線
+export type PlanState = "not_started" | "importing" | "checking" | "problem" | "done";
+export interface ImportBatchCounts {
+  files: number;
+  done: number;
+  pending: number;
+  error: number;
+  todo: number;
+  sampled: number;
+  checked: number;
+  wrong: number;
+}
+export interface ImportPlan {
+  id: number;
+  name: string;
+  source_path: string;
+  est_files: number;
+  note: string;
+  owner: { id: number; name: string } | null;
+  due_on: string | null;
+  sort: number;
+  active: boolean;
+  state: PlanState;
+  overdue: boolean;
+  due_soon: boolean;
+  batch: { id: number; name: string; status: string; counts: ImportBatchCounts } | null;
+}
+export interface ImportPlansOverview {
+  items: ImportPlan[];
+  summary: { total: number; done: number; overdue: number; files: number; est_files: number };
+  states: Record<PlanState, string>;
+}
+export interface PlanSuggestion {
+  name: string;
+  source_path: string;
+  files: number;
+  size: number;
+  truncated: boolean;
+}
+export interface NasScan {
+  id: number;
+  scanned_at: string;
+  cutover: string | null;
+  files: number;
+  new_files: number;
+  folders: Record<string, number>;
+  samples: { path: string; mtime: string; size: number }[];
+  truncated: boolean;
+  trigger: "manual" | "auto";
+}
+export interface NasOverview {
+  cutover: { date: string | null; message: string; announced_at: string | null; announced_by: string | null; announced_to: number };
+  default_message: string;
+  available: boolean;
+  active_users: number;
+  checks: { key: string; label: string; ok: boolean; detail: string }[];
+  scans: NasScan[];
+}
+export interface GoLiveFailing {
+  id: number;
+  stage: GoLiveStage;
+  module: string;
+  title: string;
+  note: string;
+}
+export type SignoffStatus = "open" | "approved" | "rejected" | "cancelled";
+export interface GoLiveSignoff {
+  id: number;
+  title: string;
+  go_live_on: string | null;
+  status: SignoffStatus;
+  note: string;
+  snapshot: { taken_at?: string; stages?: GoLiveStageSummary[]; failing?: GoLiveFailing[]; blocking?: number };
+  created_by: { id: number; name: string } | null;
+  created_at: string | null;
+  closed_at: string | null;
+  has_report: boolean;
+  signatures: { id: number; user: { id: number; name: string } | null; role_label: string; status: "pending" | "approved" | "rejected"; comment: string; signed_at: string | null }[];
+  approved: number;
+  can_sign: boolean;
+}
+export interface SignoffsOverview {
+  items: GoLiveSignoff[];
+  states: Record<SignoffStatus, string>;
+  readiness?: { stages: GoLiveStageSummary[]; failing: GoLiveFailing[] };
 }

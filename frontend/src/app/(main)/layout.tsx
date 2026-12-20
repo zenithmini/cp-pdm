@@ -51,6 +51,7 @@ import {
   UserSwitchOutlined,
   SendOutlined,
   NotificationOutlined,
+  RocketOutlined,
   ScheduleOutlined,
   CopyOutlined,
   CommentOutlined,
@@ -191,6 +192,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "imports",
     "access-review",
     "maintenance",
+    "rollout",
     "feedback",
     "help",
     "account",
@@ -533,6 +535,11 @@ function Shell({ children }: { children: React.ReactNode }) {
                 key: "go-live",
                 icon: <FlagOutlined />,
                 label: <Link href="/go-live">上線驗收</Link>,
+              },
+              {
+                key: "rollout",
+                icon: <RocketOutlined />,
+                label: <Link href="/rollout">全面上線</Link>,
               },
               {
                 key: "maintenance",

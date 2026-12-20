@@ -90,12 +90,12 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     # ---------------------------------------------------------------- 全面上線前
     ("rollout.accounts", R, "帳號", "全部門帳號與權限", "AD 群組加入全部門；設定審核群組與流程；到 設定 → 帳號權限檢查 執行異常檢查並按「寫入上線驗收」；匯出各部門權限表請部門主管簽名", "每位同仁角色正確；審核流程與現行簽核一致；異常檢查沒有錯誤；各部門權限表已簽回", "manual", True, ""),
     ("rollout.workflows", R, "審核發行", "審核流程與群組設定", "「群組／職務」「審核流程」依各類文件設定", "各類文件送審時走到正確的人", "manual", True, ""),
-    ("rollout.import", R, "資料匯入", "其餘 NAS 舊圖匯入", "分批匯入其他機種，每批抽查", "匯入完成、抽查正確", "manual", True, ""),
+    ("rollout.import", R, "資料匯入", "其餘 NAS 舊圖匯入", "到 設定 → 全面上線 →「匯入計畫」按「掃描 NAS 建議」排定每個機種的負責人與預定日，逐一建立批次匯入並抽查，完成後按「寫入上線驗收」", "每個機種都匯入完成、抽查全部正確", "manual", True, ""),
     ("rollout.training", R, "營運", "教育訓練", "各角色先讀說明中心（右上角問號或側欄「說明中心」）的文章，管理員在「說明中心 → 閱讀情形」確認；再為工程師、審核者、現場各辦一場實機操作", "每位同仁該讀的說明都已讀；簽到表；同仁會基本操作", "manual", True, ""),
-    ("rollout.nas_policy", R, "營運", "NAS 改為唯讀", "公告上線日起新圖一律進 PDM；NAS 舊資料夾改唯讀", "沒有人再存新圖到 NAS", "manual", True, ""),
+    ("rollout.nas_policy", R, "營運", "NAS 改為唯讀", "到 設定 → 全面上線 →「NAS 唯讀」設定切換日並發送公告；IT 把 NAS 舊資料夾改唯讀；切換日之後按「立即掃描」（每天也會自動掃描），再按「寫入上線驗收」", "已公告；切換日之後 NAS 沒有新檔寫入", "manual", True, ""),
     ("rollout.backup_restore", R, "備份還原", "上線前再做一次還原演練", "同部署階段的還原演練，用正式資料", "成功並記錄花費時間", "manual", True, "nas"),
     ("rollout.monitoring", R, "營運", "例行檢查排定負責人", "到 設定 → 例行維護 按「載入預設項目」，每項指派負責人與代理人，再按「寫入上線驗收」", "每項例行維護都有負責人、沒有逾期；自動檢查項目正常完成", "manual", True, ""),
-    ("rollout.signoff", R, "營運", "主管簽核上線", "匯出驗收報告 Excel，主管確認", "簽核完成，公告上線日", "manual", True, ""),
+    ("rollout.signoff", R, "營運", "主管簽核上線", "到 設定 → 全面上線 →「主管簽核」發起簽核並加入各部門主管，主管在系統內核准或退回", "所有主管核准，系統自動公告上線日", "manual", True, ""),
 ]
 
 
@@ -314,7 +314,7 @@ def can_record(user: User, it: GoLiveItem) -> bool:
 
 def add_result(db: Session, user: User, it: GoLiveItem, status: str, note: str = "",
                attachment: tuple[str, str, bytes] | None = None, source: str = "manual") -> GoLiveResult:
-    if not can_record(user, it):
+    if source == "manual" and not can_record(user, it):  # 系統功能寫回（例如主管簽核）不受負責人限制
         raise HTTPException(403, "只有負責人或管理員可以填寫這個項目的結果")
     if status not in STATUSES:
         raise HTTPException(422, "結果只能是通過、不通過或不適用")
