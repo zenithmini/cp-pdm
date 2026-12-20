@@ -51,7 +51,8 @@ function Instructions() {
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
         locale={{ emptyText: "還沒有作業指導書。到組立文件的「作業指導書」分頁建立。" }}
         columns={[
-          { title: "編號", width: 130, render: (_, w) => <Link href={`/documents/${w.document.id}?tab=wi`}>{w.number}</Link> },
+          { title: "編號", width: 130, render: (_, w) => <Link href={`/documents/${w.document.id}?tab=wi&kind=${w.kind}`}>{w.number}</Link> },
+          { title: "種類", width: 90, render: (_, w) => <Tag color={w.kind === "final_test" ? "purple" : "blue"}>{w.kind_label}</Tag> },
           { title: "版", dataIndex: "rev", width: 50 },
           { title: "名稱", dataIndex: "title" },
           { title: "文件", width: 220, render: (_, w) => `${w.document.full_number} ${w.document.title}` },
@@ -116,6 +117,7 @@ function Records() {
         columns={[
           { title: "紀錄", width: 130, render: (_, r) => <Link href={`/assembly/records/${r.id}`}>{r.number}</Link> },
           { title: "機台", width: 130, render: (_, r) => <Link href={`/machines/${r.machine.id}`}>{r.machine.serial}</Link> },
+          { title: "種類", width: 90, render: (_, r) => <Tag color={r.kind === "final_test" ? "purple" : "blue"}>{r.kind_label}</Tag> },
           { title: "文件", render: (_, r) => `${r.document.full_number} ${r.document.title}` },
           { title: "指導書", width: 140, render: (_, r) => `${r.wi.number} 第 ${r.wi.rev} 版` },
           {

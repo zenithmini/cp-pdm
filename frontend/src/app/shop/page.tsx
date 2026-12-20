@@ -30,6 +30,7 @@ import {
   type AssemblyRecord,
   ASSEMBLY_STATE,
   type MachineAssemblyStatus,
+  type WiKind,
   type QrLookup,
   wiJudge,
   type ShopDoc,
@@ -465,7 +466,7 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [asm, setAsm] = useState<MachineAssemblyStatus | null>(null);
-  const [starting, setStarting] = useState<number | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
   const [asmErr, setAsmErr] = useState("");
 
   useEffect(() => {
@@ -479,13 +480,13 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
       .catch(() => setAsm(null));
   }, [serial, online]);
 
-  async function startAssembly(docId: number) {
-    const existing = asm?.items.find((x) => x.document.id === docId)?.record;
+  async function startAssembly(docId: number, kind: WiKind = "assembly") {
+    const existing = asm?.items.find((x) => x.document.id === docId && x.kind === kind)?.record;
     if (existing) return go(`/shop?r=${existing.id}`);
-    setStarting(docId);
+    setStarting(`${docId}-${kind}`);
     setAsmErr("");
     try {
-      const r = await api<AssemblyRecord>("/api/assembly/records", { method: "POST", json: { serial, document_id: docId } });
+      const r = await api<AssemblyRecord>("/api/assembly/records", { method: "POST", json: { serial, document_id: docId, kind } });
       go(`/shop?r=${r.id}`);
     } catch (e) {
       setAsmErr(isNetworkError(e) ? "目前離線，組裝紀錄需要連線才能填寫。" : (e as Error).message);
@@ -493,7 +494,7 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
       setStarting(null);
     }
   }
-  const wiDocs = new Set((asm?.items ?? []).filter((x) => x.wi).map((x) => x.document.id));
+  const wiDocs = new Set((asm?.items ?? []).filter((x) => x.wi && x.kind === "assembly").map((x) => x.document.id));
 
   if (error) return <Result status="warning" title={<span style={{ fontSize: 24 }}>{error}</span>} extra={<Button size="large" onClick={() => go("/shop")}>返回</Button>} />;
   if (!m) return <Spin size="large" style={{ display: "block", marginTop: 80 }} />;
@@ -532,16 +533,19 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
       {asm && asm.items.length > 0 && (
         <div style={{ marginTop: 16, background: "#fff", borderRadius: 10, padding: 16, border: "1px solid #f0f0f0" }} data-testid="shop-assembly">
           <div style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>
-            組裝作業
+            組裝與出廠檢驗
             <span style={{ fontSize: 17, fontWeight: 400, color: asm.missing ? "#ad4e00" : "#237804", marginLeft: 12 }}>
               {asm.missing ? `還有 ${asm.missing} 份未完成` : "全部完成"}
             </span>
           </div>
           {asmErr && <div style={{ fontSize: 18, color: "#a8071a", marginBottom: 8 }}>{asmErr}</div>}
           {asm.items.map((x) => (
-            <div key={x.document.id} data-testid="shop-assembly-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: "1px solid #f0f0f0" }}>
+            <div key={`${x.document.id}-${x.kind}`} data-testid="shop-assembly-item" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: "1px solid #f0f0f0" }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 20, fontWeight: 600 }}>
+                  <Tag color={x.kind === "final_test" ? "purple" : "blue"} style={{ fontSize: 15, marginRight: 8 }}>
+                    {x.kind_label}
+                  </Tag>
                   {x.document.full_number} {x.document.title}
                   <Tag color={ASSEMBLY_STATE[x.state].color} style={{ marginLeft: 8, fontSize: 15 }}>
                     {ASSEMBLY_STATE[x.state].label}
@@ -556,9 +560,9 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
               <Button
                 type={x.state === "not_started" || x.state === "in_progress" ? "primary" : "default"}
                 disabled={!online || (!x.record && !x.wi)}
-                loading={starting === x.document.id}
+                loading={starting === `${x.document.id}-${x.kind}`}
                 style={{ height: 56, fontSize: 19, padding: "0 22px" }}
-                onClick={() => startAssembly(x.document.id)}
+                onClick={() => startAssembly(x.document.id, x.kind)}
               >
                 {x.state === "not_started" ? "開始" : x.state === "in_progress" ? "繼續" : "查看"}
               </Button>

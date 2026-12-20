@@ -89,6 +89,9 @@ export default function HomePage() {
     ...(c.assembly_open
       ? [{ key: "assembly_open", title: "我進行中的組裝紀錄", value: c.assembly_open, href: "/assembly?tab=records" }]
       : []),
+    ...(c.ship_packages_pending
+      ? [{ key: "ship_packages_pending", title: "待核准的出貨文件包", value: c.ship_packages_pending, href: "/ship-packages?f=draft" }]
+      : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),

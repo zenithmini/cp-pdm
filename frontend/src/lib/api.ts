@@ -1312,6 +1312,7 @@ export interface Dashboard {
     /** 我負責或代理、需要處理的例行維護（P71） */
     maintenance_due?: number;
     assembly_open?: number;
+    ship_packages_pending?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -6783,11 +6784,15 @@ export interface WiDocBrief {
   released_revision: string | null;
 }
 export type WiStatus = "draft" | "released" | "obsolete";
+export type WiKind = "assembly" | "final_test";
+export const WI_KINDS: Record<WiKind, string> = { assembly: "組裝", final_test: "出廠檢驗" };
 export interface WorkInstructionBrief {
   id: number;
   number: string;
   rev: number;
   title: string;
+  kind: WiKind;
+  kind_label: string;
   status: WiStatus;
   status_label: string;
   document: WiDocBrief;
@@ -6811,6 +6816,8 @@ export interface DocumentWorkInstruction {
   draft: WorkInstruction | null;
   history: WorkInstructionBrief[];
   record_count: number;
+  kind: WiKind;
+  kinds: Partial<Record<WiKind, number>>;
 }
 export type AssemblyResult = "pass" | "fail" | "na" | "";
 export interface AssemblyEntry {
@@ -6833,6 +6840,8 @@ export interface AssemblyStep extends Omit<WiStep, "checks"> {
 export interface AssemblyRecordBrief {
   id: number;
   number: string;
+  kind: WiKind;
+  kind_label: string;
   status: "in_progress" | "completed";
   status_label: string;
   machine: { id: number; serial: string; customer: string };
@@ -6861,6 +6870,8 @@ export const ASSEMBLY_STATE: Record<AssemblyState, { label: string; color: strin
   deviation: { label: "特採放行", color: "warning" },
 };
 export interface MachineAssemblyItem {
+  kind: WiKind;
+  kind_label: string;
   document: WiDocBrief;
   wi: WorkInstructionBrief | null;
   record: AssemblyRecordBrief | null;
@@ -6889,4 +6900,122 @@ export function wiJudge(c: Pick<WiCheck, "nominal" | "upper" | "lower">, v: numb
   if (lo != null && v < lo - tol) return "fail";
   if (hi != null && v > hi + tol) return "fail";
   return "pass";
+}
+
+// ---------------------------------------------------------------- P76 出貨文件包
+
+export type ShipRevMode = "machine" | "latest";
+export const SHIP_REV_MODES: Record<ShipRevMode, string> = { machine: "照機台組態版次", latest: "最新發行版" };
+export interface ShipDocDef {
+  id: number;
+  document: WiDocBrief;
+  label: string;
+  revision_mode: ShipRevMode;
+  revision_mode_label: string;
+  sort: number;
+}
+export interface ShipDocDefs {
+  model: WiDocBrief;
+  items: ShipDocDef[];
+  models: WiDocBrief[];
+}
+export type ShipSectionStatus = "ok" | "warn" | "missing" | "incomplete";
+export const SHIP_SECTION_STATUS: Record<ShipSectionStatus, { label: string; color: string }> = {
+  ok: { label: "完成", color: "success" },
+  warn: { label: "提醒", color: "warning" },
+  missing: { label: "缺少", color: "error" },
+  incomplete: { label: "未完成", color: "error" },
+};
+export interface ShipDocItem {
+  def_id: number;
+  label: string;
+  document: WiDocBrief;
+  revision_mode: ShipRevMode;
+  version: { id: number; revision: string; full_number: string; filename: string } | null;
+  status: "ok" | "missing";
+  note: string;
+}
+export interface ShipRecordItem {
+  document: WiDocBrief;
+  state: AssemblyState;
+  required: boolean;
+  record: Pick<AssemblyRecordBrief, "id" | "number" | "status" | "done" | "step_total" | "fail" | "deviation" | "completed_by" | "completed_at"> | null;
+}
+export interface ShipSection {
+  key: "cert" | "config" | "final_test" | "assembly" | "docs" | "spares";
+  label: string;
+  status: ShipSectionStatus;
+  status_label: string;
+  note: string;
+  items?: (ShipDocItem | ShipRecordItem)[];
+  count?: number;
+}
+export interface ShipPreview {
+  sections: ShipSection[];
+  problems: string[];
+  ready: boolean;
+}
+export type ShipPackageStatus = "draft" | "approved" | "cancelled";
+export const SHIP_PACKAGE_STATUS: Record<ShipPackageStatus, { label: string; color: string }> = {
+  draft: { label: "待核准", color: "processing" },
+  approved: { label: "已核准", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export interface ShipPackageBrief {
+  id: number;
+  number: string;
+  status: ShipPackageStatus;
+  status_label: string;
+  machine: {
+    id: number;
+    serial: string;
+    customer: string;
+    status: string;
+    shipped_on: string | null;
+    model: { id: number; doc_number: string; title: string };
+  };
+  approved_by: string;
+  approved_at: string | null;
+  created_by: string;
+  created_at: string | null;
+  pdf_pages: number;
+  cancel_reason: string;
+  link: { state: "none" | "active" | "expired"; url: string | null; expires_on: string | null };
+  downloads: number;
+  changes: string[];
+}
+export interface ShipPackage extends ShipPackageBrief {
+  cert_note: string;
+  contents: { label: string; note: string }[];
+  download_log: { at: string; kind: "pdf" | "zip"; ip: string }[];
+}
+export interface ShipMachineView {
+  machine: { id: number; serial: string; status: string; frozen: boolean };
+  preview: ShipPreview;
+  package: ShipPackage | null;
+  history: ShipPackageBrief[];
+  can_edit: boolean;
+  can_approve: boolean;
+  settings: { require_package: boolean; link_days: number };
+}
+export interface ShipDocsSettings {
+  require_package: boolean;
+  qa_group_id: number | null;
+  qa_group_name?: string | null;
+  link_days: number;
+  watermark: boolean;
+  watermark_text: string;
+  cert_note: string;
+}
+export interface ShipPublic {
+  company: string;
+  number: string;
+  serial: string;
+  model: string;
+  customer: string;
+  shipped_on: string | null;
+  approved_at: string | null;
+  expires_on: string | null;
+  pages: number;
+  contents: { label: string; note: string }[];
 }

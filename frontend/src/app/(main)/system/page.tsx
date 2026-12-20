@@ -9,6 +9,7 @@ import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
 import ShopSettingsCard from "@/components/ShopSettingsCard";
 import AssemblySettingsCard from "@/components/AssemblySettingsCard";
+import ShipDocsSettingsCard from "@/components/ShipDocsSettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
@@ -248,6 +249,7 @@ export default function SystemPage() {
       <FieldReportSettingsCard />
       <ShopSettingsCard />
       <AssemblySettingsCard />
+      <ShipDocsSettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />

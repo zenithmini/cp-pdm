@@ -18,7 +18,7 @@ export default function MachineAssembly({ serial }: { serial: string }) {
   const items = data?.items ?? [];
   return (
     <Card
-      title={`組裝紀錄（${items.length - (data?.missing ?? 0)}/${items.length}）`}
+      title={`組裝與出廠檢驗紀錄（${items.length - (data?.missing ?? 0)}/${items.length}）`}
       data-testid="machine-assembly"
       extra={
         <Button size="small" icon={<DownloadOutlined />} href={authUrl(`/api/assembly/machines/${encodeURIComponent(serial)}/export.xlsx`)}>
@@ -27,14 +27,23 @@ export default function MachineAssembly({ serial }: { serial: string }) {
       }
     >
       <Table<MachineAssemblyItem>
-        rowKey={(x) => x.document.id}
+        rowKey={(x) => `${x.document.id}-${x.kind}`}
         size="small"
         pagination={false}
         loading={!data}
         dataSource={items}
         locale={{ emptyText: "這台機台的 BOM 還沒有發行的作業指導書" }}
         columns={[
-          { title: "文件", width: 150, render: (_, x) => <Link href={`/documents/${x.document.id}?tab=wi`}>{x.document.full_number}</Link> },
+          {
+            title: "種類",
+            width: 90,
+            render: (_, x) => <Tag color={x.kind === "final_test" ? "purple" : "blue"}>{x.kind_label}</Tag>,
+          },
+          {
+            title: "文件",
+            width: 150,
+            render: (_, x) => <Link href={`/documents/${x.document.id}?tab=wi&kind=${x.kind}`}>{x.document.full_number}</Link>,
+          },
           { title: "名稱", render: (_, x) => x.document.title },
           { title: "作業指導書", width: 150, render: (_, x) => (x.wi ? `${x.wi.number} 第 ${x.wi.rev} 版` : "—") },
           { title: "狀態", width: 100, render: (_, x) => <Tag color={ASSEMBLY_STATE[x.state].color}>{ASSEMBLY_STATE[x.state].label}</Tag> },

@@ -30,12 +30,14 @@ class SettingsIn(BaseModel):
 class WiIn(BaseModel):
     document_id: int
     title: str = ""
+    kind: str = "assembly"
 
 
 class StartIn(BaseModel):
     machine_id: int | None = None
     serial: str = ""
     document_id: int
+    kind: str = "assembly"
 
 
 class EntryIn(BaseModel):
@@ -74,13 +76,13 @@ def put_settings(db: DB, user: Admin, body: SettingsIn):
 
 
 @router.get(f"{P}/instructions")
-def list_instructions(db: DB, user: CurrentUser, q: str = "", status: str | None = None, stale: bool = False):
-    return asm.search_wi(db, q, status, stale)
+def list_instructions(db: DB, user: CurrentUser, q: str = "", status: str | None = None, stale: bool = False, kind: str | None = None):
+    return asm.search_wi(db, q, status, stale, kind)
 
 
 @router.post(f"{P}/instructions", status_code=201)
 def create_instruction(db: DB, user: Editor, body: WiIn):
-    wi = asm.create_wi(db, user, body.document_id, body.title)
+    wi = asm.create_wi(db, user, body.document_id, body.title, body.kind)
     db.commit()
     return asm.wi_out(asm.load_wi(db, wi.id))
 
@@ -127,8 +129,8 @@ def obsolete_instruction(db: DB, user: Editor, wi_id: int):
 
 
 @router.get("/api/documents/{doc_id}/work-instruction")
-def document_instruction(db: DB, user: CurrentUser, doc_id: int):
-    return asm.for_document(db, doc_id)
+def document_instruction(db: DB, user: CurrentUser, doc_id: int, kind: str = "assembly"):
+    return asm.for_document(db, doc_id, kind)
 
 
 # ---------------------------------------------------------------- 組裝紀錄
@@ -148,7 +150,7 @@ def start_record(db: DB, user: CurrentUser, body: StartIn):
         if not m:
             raise HTTPException(404, f"找不到機台序號 {body.serial}")
         mid = m.id
-    r = asm.start(db, user, mid, body.document_id)
+    r = asm.start(db, user, mid, body.document_id, body.kind)
     db.commit()
     return asm.record_out(asm.load_record(db, r.id))
 

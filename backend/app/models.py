@@ -3624,6 +3624,7 @@ class WorkInstruction(Base):
     number: Mapped[str] = mapped_column(String(20), index=True)  # 同一份文件各版共用編號
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     rev: Mapped[int] = mapped_column(Integer, default=1)
+    kind: Mapped[str] = mapped_column(String(12), default="assembly", server_default="assembly")  # P76：assembly / final_test
     title: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / released / obsolete
     based_on_revision: Mapped[str | None] = mapped_column(String(8))
@@ -3667,13 +3668,14 @@ class AssemblyRecord(Base):
     """P75 組裝紀錄：一台機台照一份指導書組裝；開始時凍結步驟與檢查項，指導書之後改版不影響。"""
 
     __tablename__ = "assembly_records"
-    __table_args__ = (UniqueConstraint("machine_id", "document_id", name="uq_assembly_records_machine_doc"),)
+    __table_args__ = (UniqueConstraint("machine_id", "document_id", "kind", name="uq_assembly_records_machine_doc_kind"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
     wi_id: Mapped[int | None] = mapped_column(ForeignKey("work_instructions.id", ondelete="SET NULL"), index=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="assembly", server_default="assembly")  # P76：assembly / final_test
     status: Mapped[str] = mapped_column(String(12), default="in_progress", index=True)  # in_progress / completed
     snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
     started_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -3714,3 +3716,65 @@ class AssemblyEntry(Base):
 
     record: Mapped[AssemblyRecord] = relationship(back_populates="entries")
     by: Mapped[User | None] = relationship()
+
+
+class ShipDocDef(Base):
+    """P76 機種的隨機文件清單：出貨文件包要附哪些文件（使用手冊、外形圖、迴路圖…）。"""
+
+    __tablename__ = "ship_doc_defs"
+    __table_args__ = (UniqueConstraint("model_document_id", "document_id", name="uq_ship_doc_defs_model_doc"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    label: Mapped[str] = mapped_column(String(100), default="")
+    revision_mode: Mapped[str] = mapped_column(String(10), default="machine")  # machine：照機台組態版次 / latest：最新發行版
+
+    model_document: Mapped[Document] = relationship(foreign_keys=[model_document_id])
+    document: Mapped[Document] = relationship(foreign_keys=[document_id])
+
+
+class ShipPackage(Base):
+    """P76 出貨文件包：每台機台一份（作廢後可重做），品保核准時凍結內容並產生合併 PDF 與 zip。"""
+
+    __tablename__ = "ship_packages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / approved / cancelled
+    cert_note: Mapped[str] = mapped_column(Text, default="")
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pdf_key: Mapped[str] = mapped_column(String(255), default="")
+    zip_key: Mapped[str] = mapped_column(String(255), default="")
+    pdf_pages: Mapped[int] = mapped_column(Integer, default=0)
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    token: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
+    token_expires_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    downloads: Mapped[list["ShipPackageDownload"]] = relationship(
+        back_populates="package", order_by="ShipPackageDownload.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ShipPackageDownload(Base):
+    """客戶用免登入連結下載出貨文件包的紀錄。"""
+
+    __tablename__ = "ship_package_downloads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    package_id: Mapped[int] = mapped_column(ForeignKey("ship_packages.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    kind: Mapped[str] = mapped_column(String(8), default="pdf")  # pdf / zip
+    ip: Mapped[str] = mapped_column(String(64), default="")
+
+    package: Mapped[ShipPackage] = relationship(back_populates="downloads")
