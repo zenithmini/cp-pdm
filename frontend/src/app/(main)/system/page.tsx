@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ROLES, type Role } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 import FieldReportSettingsCard from "@/components/FieldReportSettingsCard";
+import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
 import CalcSettingsCard from "@/components/CalcSettingsCard";
@@ -239,6 +240,7 @@ export default function SystemPage() {
         />
       </Card>
       {data.items.some((i) => i.key === "ldap" && !i.message.startsWith("未啟用")) && <LdapTools onSynced={load} />}
+      <SlowRequestsCard />
       <MarkupSettingsCard />
       <TitleblockSettingsCard />
       <FieldReportSettingsCard />
