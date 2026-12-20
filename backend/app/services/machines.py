@@ -308,6 +308,11 @@ def update(db: Session, m: Machine, user: User, data: dict, source: str = "web")
             fail(403, "組態已凍結的機台只有管理員可以修改配置")
         if not reason:
             fail(422, "修改已凍結機台的配置請寫原因")
+    m.ship_warnings = []
+    if v.get("status") == "shipped" and m.status != "shipped" and source == "web":
+        from app.services import assembly
+
+        m.ship_warnings = assembly.ship_check(db, m, user)  # P75：擋下模式缺組裝紀錄會丟 409
     old_options = model_options.snapshot_text(m.options_snapshot)
     for k, val in v.items():
         setattr(m, k, val)

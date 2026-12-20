@@ -3612,3 +3612,105 @@ class SlowRequest(Base):
     queries: Mapped[int] = mapped_column(Integer, default=0)
     db_ms: Mapped[int] = mapped_column(Integer, default=0)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class WorkInstruction(Base):
+    """P75 組立作業指導書：掛在一份文件（組立或零件）上，有版次；同一份文件同時只有一份發行版。"""
+
+    __tablename__ = "work_instructions"
+    __table_args__ = (UniqueConstraint("number", "rev", name="uq_work_instructions_number_rev"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), index=True)  # 同一份文件各版共用編號
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / released / obsolete
+    based_on_revision: Mapped[str | None] = mapped_column(String(8))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
+    steps: Mapped[list["WorkInstructionStep"]] = relationship(
+        back_populates="instruction", order_by="WorkInstructionStep.seq", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class WorkInstructionStep(Base):
+    """指導書的一個步驟：說明、注意事項、工具與治具、零件、一張圖、要確認的檢查項（JSON）。"""
+
+    __tablename__ = "work_instruction_steps"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    wi_id: Mapped[int] = mapped_column(ForeignKey("work_instructions.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    caution: Mapped[str] = mapped_column(Text, default="")
+    tools: Mapped[str] = mapped_column(Text, default="")
+    parts: Mapped[str] = mapped_column(Text, default="")
+    image_key: Mapped[str] = mapped_column(String(255), default="")
+    image_w: Mapped[int] = mapped_column(Integer, default=0)
+    image_h: Mapped[int] = mapped_column(Integer, default=0)
+    checks: Mapped[list] = mapped_column(JSON, default=list)  # [{key,label,kind,nominal,upper,lower,unit,required,photo}]
+
+    instruction: Mapped[WorkInstruction] = relationship(back_populates="steps")
+
+
+class AssemblyRecord(Base):
+    """P75 組裝紀錄：一台機台照一份指導書組裝；開始時凍結步驟與檢查項，指導書之後改版不影響。"""
+
+    __tablename__ = "assembly_records"
+    __table_args__ = (UniqueConstraint("machine_id", "document_id", name="uq_assembly_records_machine_doc"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    wi_id: Mapped[int | None] = mapped_column(ForeignKey("work_instructions.id", ondelete="SET NULL"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="in_progress", index=True)  # in_progress / completed
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    started_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deviation_note: Mapped[str] = mapped_column(Text, default="")
+    deviation_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    machine: Mapped[Machine] = relationship()
+    instruction: Mapped[WorkInstruction | None] = relationship()
+    document: Mapped[Document] = relationship()
+    started_by: Mapped[User | None] = relationship(foreign_keys=[started_by_id])
+    completed_by: Mapped[User | None] = relationship(foreign_keys=[completed_by_id])
+    deviation_by: Mapped[User | None] = relationship(foreign_keys=[deviation_by_id])
+    entries: Mapped[list["AssemblyEntry"]] = relationship(
+        back_populates="record", order_by="AssemblyEntry.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class AssemblyEntry(Base):
+    """組裝紀錄的一筆填寫：某步驟某檢查項的數值／文字／判定／照片；check_key = "_done" 是該步驟完成簽名。"""
+
+    __tablename__ = "assembly_entries"
+    __table_args__ = (UniqueConstraint("record_id", "step_seq", "check_key", name="uq_assembly_entries_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    record_id: Mapped[int] = mapped_column(ForeignKey("assembly_records.id", ondelete="CASCADE"), index=True)
+    step_seq: Mapped[int] = mapped_column(Integer)
+    check_key: Mapped[str] = mapped_column(String(40))
+    value: Mapped[float | None] = mapped_column(Float)
+    text: Mapped[str] = mapped_column(Text, default="")
+    result: Mapped[str] = mapped_column(String(8), default="")  # pass / fail / na
+    photo_key: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    record: Mapped[AssemblyRecord] = relationship(back_populates="entries")
+    by: Mapped[User | None] = relationship()
