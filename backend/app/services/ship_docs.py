@@ -30,7 +30,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import assembly, audit, bom
+from app.services import assembly, audit, bom, i18n
 from app.services.versioning import VersioningError
 
 KEY = "ship_docs_settings"
@@ -42,6 +42,7 @@ DEFAULTS = {
     "watermark": True,
     "watermark_text": "客戶隨機文件",
     "cert_note": DEFAULT_CERT,
+    "require_translations": True,  # P84：外語機台的品名要有確認過的譯名才能核准
 }
 STATUS = {"draft": "待核准", "approved": "已核准", "cancelled": "已作廢"}
 REV_MODES = {"machine": "照機台組態版次", "latest": "最新發行版"}
@@ -78,6 +79,7 @@ def get_config(db: Session) -> dict:
         "watermark": bool(v["watermark"]),
         "watermark_text": str(v["watermark_text"] or "")[:40],
         "cert_note": str(v["cert_note"] or "")[:2000],
+        "require_translations": bool(v["require_translations"]),
     }
 
 
@@ -99,6 +101,7 @@ def save_config(db: Session, value: dict, user: User) -> dict:
         "watermark": bool(value.get("watermark")),
         "watermark_text": text[:40],
         "cert_note": str(value.get("cert_note") or "").strip()[:2000],
+        "require_translations": bool(value.get("require_translations")),
     }
     row = db.get(SystemSetting, KEY) or SystemSetting(key=KEY)
     row.value = cfg
@@ -152,7 +155,7 @@ def defs(db: Session, model_id: int) -> list[ShipDocDef]:
 
 def def_out(d: ShipDocDef) -> dict:
     return {"id": d.id, "document": assembly._doc_brief(d.document), "label": d.label, "revision_mode": d.revision_mode,
-            "revision_mode_label": REV_MODES.get(d.revision_mode, d.revision_mode), "sort": d.sort}
+            "revision_mode_label": REV_MODES.get(d.revision_mode, d.revision_mode), "sort": d.sort, "lang": d.lang or ""}
 
 
 def defs_out(db: Session, model: Document) -> dict:
@@ -163,7 +166,7 @@ def defs_out(db: Session, model: Document) -> dict:
 
 
 def put_defs(db: Session, user: User, model: Document, items: list[dict]) -> list[ShipDocDef]:
-    """整份取代：[{document_id, label, revision_mode}]，順序即排序。"""
+    """整份取代：[{document_id, label, revision_mode, lang}]，順序即排序；lang 空白表示所有語言都附。"""
     _check_editor(user)
     if len(items) > MAX_DEFS:
         fail(422, f"隨機文件最多 {MAX_DEFS} 份")
@@ -181,15 +184,18 @@ def put_defs(db: Session, user: User, model: Document, items: list[dict]) -> lis
         if mode not in REV_MODES:
             fail(422, "版次方式要是照機台組態或最新發行版")
         label = str(it.get("label") or "").strip()[:100]
-        clean.append((doc, label or doc.title, mode))
+        lang = it.get("lang") or ""
+        if lang and lang not in i18n.LANGS:
+            fail(422, "語言只能是空白（全部）、zh-TW、en、zh-CN")
+        clean.append((doc, label or doc.title, mode, lang))
     old = {d.document_id: d for d in db.scalars(select(ShipDocDef).where(ShipDocDef.model_document_id == model.id)).all()}
     for did, d in old.items():
         if did not in seen:
             db.delete(d)
     db.flush()
-    for sort, (doc, label, mode) in enumerate(clean):
+    for sort, (doc, label, mode, lang) in enumerate(clean):
         d = old.get(doc.id) or ShipDocDef(model_document_id=model.id, document_id=doc.id)
-        d.sort, d.label, d.revision_mode = sort, label, mode
+        d.sort, d.label, d.revision_mode, d.lang = sort, label, mode, lang
         db.add(d)
     audit.log(db, user, "ship_doc_defs", "document", model.id, count=len(clean))
     db.flush()
@@ -280,7 +286,8 @@ def preview(db: Session, m: Machine) -> dict:
                                                     "completed_by", "completed_at")} if x["record"] else None}
             for x in items]))
     revs = _config_revs(m)
-    docs = [_resolve_doc(d, revs) for d in defs(db, m.model_document_id)]
+    lang = machine_lang(m)
+    docs = [_resolve_doc(d, revs) for d in defs(db, m.model_document_id) if not d.lang or d.lang == lang]
     bad = [x for x in docs if x["status"] != "ok"]
     if not docs:
         sections.append(_section("docs", "隨機文件", "warn", "機種還沒設定隨機文件清單", items=[]))
@@ -293,8 +300,28 @@ def preview(db: Session, m: Machine) -> dict:
                                  count=len(sp["lines"])))
     else:
         sections.append(_section("spares", "備品清單", "missing", "機台還沒凍結組態，無法產生備品清單", count=0))
+    if lang != "zh-TW":
+        sections.append(_translation_section(db, m, lang))
     problems = [f"{s['label']}：{s['note']}" for s in sections if s["status"] in BLOCKING]
-    return {"sections": sections, "problems": problems, "ready": not problems}
+    return {"sections": sections, "problems": problems, "ready": not problems, "lang": lang, "bilingual": bool(m.doc_bilingual),
+            "lang_label": i18n.LANGS[lang]}
+
+
+def machine_lang(m: Machine) -> str:
+    return m.doc_lang if m.doc_lang in i18n.LANGS else "zh-TW"
+
+
+def _translation_section(db: Session, m: Machine, lang: str) -> dict:
+    """外語機台：出貨組態與備品的品名要有確認過的譯名（簡中自動轉換不算缺）。"""
+    g = i18n.machine_gaps(db, m, lang)
+    todo = g["missing"] + g["suggested"]
+    label = f"品名翻譯（{i18n.LANGS[lang]}{'＋中文雙語' if m.doc_bilingual else ''}）"
+    extra = {"lang": lang, "missing": g["missing"], "suggested": g["suggested"], "total": g["total"], "samples": g["samples"],
+             "link": f"/translations?lang={lang}&scope=machine:{m.serial}&status=todo"}
+    if not todo:
+        return _section("translation", label, "ok", f"{g['total']} 個品名都有譯名", **extra)
+    note = f"{g['missing']} 個缺譯名、{g['suggested']} 個 AI 建議未確認"
+    return _section("translation", label, "missing" if get_config(db)["require_translations"] else "warn", note, **extra)
 
 
 # ---------------------------------------------------------------- 文件包
@@ -324,6 +351,10 @@ def changes(db: Session, p: ShipPackage) -> list[str]:
     snap = p.snapshot or {}
     m = p.machine
     out = []
+    if "lang" in snap and (snap.get("lang") != machine_lang(m) or bool(snap.get("bilingual")) != bool(m.doc_bilingual)):
+        out.append("機台的出貨文件語言已變更")
+    elif snap.get("names") and snap["names"] != _names_hash(db, m):
+        out.append("品名譯名已變更")
     if snap.get("config_frozen_at") != _iso(m.config_frozen_at):
         out.append("機台組態已重新凍結" if m.config_frozen_at else "機台組態已解除凍結")
     recs = snap.get("records") or {}
@@ -338,6 +369,15 @@ def changes(db: Session, p: ShipPackage) -> list[str]:
             elif _iso(r.completed_at) != info.get("completed_at"):
                 out.append(f"紀錄 {r.number} 已重新完成")
     return out
+
+
+def _names_hash(db: Session, m: Machine) -> str:
+    import hashlib
+
+    lang = machine_lang(m)
+    if lang == "zh-TW":
+        return ""
+    return hashlib.sha1("\n".join(i18n.machine_gaps(db, m, lang)["fingerprint"]).encode()).hexdigest()
 
 
 def link_state(p: ShipPackage) -> str:
@@ -372,6 +412,8 @@ def package_brief(db: Session, p: ShipPackage, with_changes: bool = True) -> dic
         "link": {"state": link_state(p), "url": link_url(p), "expires_on": _iso_d(p.token_expires_on)},
         "downloads": len(p.downloads),
         "changes": changes(db, p) if with_changes else [],
+        "lang": (p.snapshot or {}).get("lang") or "zh-TW",
+        "bilingual": bool((p.snapshot or {}).get("bilingual")),
     }
 
 
@@ -468,6 +510,9 @@ def approve(db: Session, user: User, p: ShipPackage) -> ShipPackage:
         "config_frozen_at": _iso(m.config_frozen_at),
         "records": {str(r.id): {"number": r.number, "kind": r.kind, "completed_at": _iso(r.completed_at)} for r in recs},
         "contents": contents,
+        "lang": machine_lang(m),
+        "bilingual": bool(m.doc_bilingual),
+        "names": _names_hash(db, m),
         "docs": [{"document_id": x["document"]["id"], "version_id": x["version"]["id"], "label": x["label"]}
                  for s in pv["sections"] if s["key"] == "docs" for x in s["items"]],
     }
@@ -542,51 +587,60 @@ def _local(dt) -> str:
     return bom._aware(dt).astimezone(machines._tz()).strftime("%Y-%m-%d %H:%M")
 
 
-def cert_pdf(db: Session, p: ShipPackage, m: Machine, contents: list[dict], company: str) -> bytes:
+def cert_pdf(db: Session, p: ShipPackage, m: Machine, contents: list[dict], company: str, tr: i18n.Translator | None = None) -> bytes:
     from reportlab.lib.units import mm
     from reportlab.platypus import Spacer, Table
 
+    tr = tr or i18n.Translator(db, "zh-TW")
+    L = tr.label
     st = _styles()
-    buf, doc = _doc(f"{m.serial} 合格證", company)
+    buf, doc = _doc(f"{m.serial} {L('合格證')}", company)
     story = []
     if company:
         story.append(_p(company, st["center"]))
-    story += [_p("出廠合格證", st["title"]), Spacer(1, 5 * mm)]
-    opts = "、".join(f"{o.get('group_name', '')}：{o.get('name', '')}" for o in (m.options_snapshot or []) if isinstance(o, dict))
+    story += [_p(L("出廠合格證"), st["title"]), Spacer(1, 5 * mm)]
+    sep = "; " if tr.lang == "en" else "、"
+    opts = sep.join(f"{tr.phrase(o.get('group_name', ''))}：{tr.phrase(o.get('name', ''))}" for o in (m.options_snapshot or [])
+                    if isinstance(o, dict))
+    md = m.model_document
     head = [
-        ["機台序號", m.serial, "文件包編號", p.number],
-        ["機種", f"{m.model_document.full_number} {m.model_document.title}", "客戶", m.customer or "—"],
-        ["訂單編號", m.order_no or "—", "出貨日期", _iso_d(m.shipped_on) or "—"],
-        ["組裝完成", _iso_d(m.built_on) or "—", "組態凍結", _local(m.config_frozen_at) or "—"],
+        [L("機台序號"), m.serial, L("文件包編號"), p.number],
+        [L("機種"), f"{md.full_number} {tr.name('document', md.id, md.title)}", L("客戶"), m.customer or "—"],
+        [L("訂單編號"), m.order_no or "—", L("出貨日期"), _iso_d(m.shipped_on) or "—"],
+        [L("組裝完成"), _iso_d(m.built_on) or "—", L("組態凍結"), _local(m.config_frozen_at) or "—"],
     ]
     data = [[_p(c, st["base"]) for c in r] for r in head]
-    story.append(Table(data, colWidths=[24 * mm, 66 * mm, 24 * mm, 68 * mm], style=_grid(False, (0, 2))))
+    story.append(Table(data, colWidths=[28 * mm, 62 * mm, 28 * mm, 64 * mm], style=_grid(False, (0, 2))))
     if opts:
-        story += [Spacer(1, 3 * mm), _p(f"選配：{opts}", st["base"])]
-    story += [Spacer(1, 6 * mm), _p("合格聲明", st["h2"]), _p(p.cert_note or DEFAULT_CERT, st["base"]), Spacer(1, 6 * mm),
-              _p("文件內容", st["h2"])]
-    story.append(_table([["項次", "內容", "說明"]] + [[n, c["label"], c.get("note", "")] for n, c in enumerate(contents, 1)],
+        story += [Spacer(1, 3 * mm), _p(f"{L('選配')}：{opts}", st["base"])]
+    note = p.cert_note or DEFAULT_CERT
+    note = tr.label(note) if note in i18n.LABELS else tr.phrase(note, sep="\n")
+    story += [Spacer(1, 6 * mm), _p(L("合格聲明"), st["h2"]), _p(note, st["base"]), Spacer(1, 6 * mm), _p(L("文件內容"), st["h2"])]
+    story.append(_table([[L("項次"), L("內容"), L("說明")]] + [[n, c["label"], c.get("note", "")] for n, c in enumerate(contents, 1)],
                         [12, 80, 90], st))
     story.append(Spacer(1, 10 * mm))
-    sign = [["品保核准", _name(p.approved_by), "核准日期", _local(p.approved_at)[:10]]]
-    story.append(Table([[_p(c, st["base"]) for c in r] for r in sign], colWidths=[24 * mm, 66 * mm, 24 * mm, 68 * mm],
+    sign = [[L("品保核准"), _name(p.approved_by), L("核准日期"), _local(p.approved_at)[:10]]]
+    story.append(Table([[_p(c, st["base"]) for c in r] for r in sign], colWidths=[28 * mm, 62 * mm, 28 * mm, 64 * mm],
                        rowHeights=[16 * mm], style=_grid(False, (0, 2))))
     doc.build(story)
     return buf.getvalue()
 
 
-def config_pdf(m: Machine, company: str) -> bytes:
+def config_pdf(m: Machine, company: str, tr: i18n.Translator | None = None) -> bytes:
     from reportlab.lib.units import mm
     from reportlab.platypus import Spacer
 
+    tr = tr or i18n.Translator(None, "zh-TW")
+    L = tr.label
     st = _styles()
-    buf, doc = _doc(f"{m.serial} 出貨組態清單", company)
-    rows = [["階層", "項次", "圖號／料號", "版次", "名稱", "數量", "總數", "單位"]]
+    buf, doc = _doc(f"{m.serial} {L('出貨組態清單')}", company)
+    rows = [[L("階層"), L("項次"), L("圖號／料號"), L("版次"), L("名稱"), L("數量"), L("總數"), L("單位")]]
     for ln in m.config_lines:
-        rows.append([ln.level, ln.find_no, ("　" * min(ln.level, 6)) + ln.number, ln.revision or "", ln.name,
-                     _n(ln.quantity), _n(ln.total_quantity), ln.unit])
-    story = [_p(f"出貨組態清單　{m.serial}", st["h2"]), _p(f"凍結時間：{_local(m.config_frozen_at)}", st["small"]), Spacer(1, 3 * mm),
-             _table(rows, [10, 12, 48, 10, 62, 12, 14, 14], st)]
+        ref = ln.document_id if ln.kind == "document" else ln.part_id if ln.kind == "part" else None
+        rows.append([ln.level, ln.find_no, ("　" * min(ln.level, 6)) + ln.number, ln.revision or "", tr.name(ln.kind, ref, ln.name, "\n"),
+                     _n(ln.quantity), _n(ln.total_quantity), tr.phrase(ln.unit)])
+    story = [_p(f"{L('出貨組態清單')}　{m.serial}", st["h2"]), _p(f"{L('凍結時間')}：{_local(m.config_frozen_at)}", st["small"]),
+             Spacer(1, 3 * mm), _table(rows, [10, 12, 48, 10, 62, 12, 14, 14], st)]
     doc.build(story)
     return buf.getvalue()
 
@@ -597,27 +651,30 @@ def _n(v) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def records_pdf(db: Session, m: Machine, kind: str, company: str) -> bytes:
+def records_pdf(db: Session, m: Machine, kind: str, company: str, tr: i18n.Translator | None = None) -> bytes:
     """出廠檢驗報告（每項數值）或組裝紀錄摘要（每份紀錄一列加上量測與扭力值）。"""
     from reportlab.lib.units import mm
     from reportlab.platypus import Spacer
 
+    tr = tr or i18n.Translator(db, "zh-TW")
+    L = tr.label
     st = _styles()
-    title = "出廠檢驗報告" if kind == "final_test" else "組裝紀錄摘要"
+    title = L("出廠檢驗報告" if kind == "final_test" else "組裝紀錄摘要")
     buf, doc = _doc(f"{m.serial} {title}", company)
     recs = db.scalars(select(AssemblyRecord).where(AssemblyRecord.machine_id == m.id, AssemblyRecord.kind == kind)
                       .options(*assembly._rec_options()).order_by(AssemblyRecord.id)).all()
     story = [_p(f"{title}　{m.serial}", st["h2"])]
     if kind == "assembly":
-        rows = [["文件", "名稱", "紀錄", "步驟", "NG", "完成人", "完成時間", "特採"]]
+        rows = [[L("文件"), L("名稱"), L("紀錄"), L("步驟"), "NG", L("完成人"), L("完成時間"), L("特採")]]
         for r in recs:
             b = assembly.record_brief(r)
-            rows.append([b["document"]["full_number"], b["document"]["title"], r.number, f"{b['done']}/{b['step_total']}", b["fail"],
-                         b["completed_by"], _local(r.completed_at), "是" if r.deviation_note else ""])
-        story += [_table(rows, [30, 42, 24, 12, 8, 18, 28, 10], st), Spacer(1, 4 * mm), _p("關鍵扭力與量測值", st["h2"])]
+            rows.append([b["document"]["full_number"], tr.name("document", b["document"]["id"], b["document"]["title"], "\n"), r.number,
+                         f"{b['done']}/{b['step_total']}", b["fail"], b["completed_by"], _local(r.completed_at),
+                         L("是") if r.deviation_note else ""])
+        story += [_table(rows, [30, 42, 24, 12, 8, 18, 28, 10], st), Spacer(1, 4 * mm), _p(L("關鍵扭力與量測值"), st["h2"])]
     for r in recs:
         out = assembly.record_out(r)
-        rows = [["步驟", "檢查項", "規格", "實測", "判定", "紀錄人", "時間"]]
+        rows = [[L("步驟"), L("檢查項"), L("規格"), L("實測"), L("判定"), L("紀錄人"), L("時間")]]
         for s in out["steps"]:
             for c in s["checks"]:
                 if kind == "assembly" and c["kind"] not in assembly.NUMERIC:
@@ -626,18 +683,20 @@ def records_pdf(db: Session, m: Machine, kind: str, company: str) -> bytes:
                 val = e.get("value") if e.get("value") is not None else e.get("text") or ""
                 unit = c.get("unit") or ""
                 shown = f"{_n(val) if isinstance(val, float) else val} {unit}".strip()
-                rows.append([f"{s['seq']}. {s['title']}", c["label"], assembly.spec_text(c), shown,
-                             {"pass": "OK", "fail": "NG", "na": "不適用"}.get(e.get("result"), ""), e.get("by") or "", _local_s(e.get("at"))])
+                rows.append([f"{s['seq']}. {tr.phrase(s['title'], sep=chr(10))}", tr.phrase(c["label"], sep="\n"), assembly.spec_text(c), shown,
+                             {"pass": "OK", "fail": "NG", "na": L("不適用")}.get(e.get("result"), ""), e.get("by") or "",
+                             _local_s(e.get("at"))])
         if kind == "assembly" and len(rows) == 1:
             continue
-        story += [Spacer(1, 3 * mm), _p(f"{r.number}　{out['document']['full_number']} {out['document']['title']}"
-                                        f"（{out['wi']['number']} 第 {out['wi']['rev']} 版）", st["base"]),
-                  _p(f"完成：{out['completed_by']} {_local(r.completed_at)}", st["small"]),
+        d = out["document"]
+        story += [Spacer(1, 3 * mm), _p(f"{r.number}　{d['full_number']} {tr.name('document', d.get('id'), d['title'])}"
+                                        f"（{out['wi']['number']} {L('版次')} {out['wi']['rev']}）", st["base"]),
+                  _p(f"{L('完成')}：{out['completed_by']} {_local(r.completed_at)}", st["small"]),
                   _table(rows, [38, 34, 30, 24, 12, 18, 26], st)]
         if r.deviation_note:
-            story.append(_p(f"特採說明（{out['deviation_by']}）：{r.deviation_note}", st["small"]))
+            story.append(_p(f"{L('特採說明')}（{out['deviation_by']}）：{r.deviation_note}", st["small"]))
     if not recs:
-        story.append(_p("沒有紀錄。", st["base"]))
+        story.append(_p(L("沒有紀錄。"), st["base"]))
     doc.build(story)
     return buf.getvalue()
 
@@ -648,16 +707,18 @@ def _local_s(s: str | None) -> str:
     return _local(datetime.fromisoformat(s)) if s else ""
 
 
-def spares_pdf(data: dict, m: Machine, company: str) -> bytes:
+def spares_pdf(data: dict, m: Machine, company: str, tr: i18n.Translator | None = None) -> bytes:
+    tr = tr or i18n.Translator(None, "zh-TW")
+    L = tr.label
     st = _styles()
-    buf, doc = _doc(f"{m.serial} 備品清單", company)
-    rows = [["類別", "圖號／料號", "名稱", "版次", "建議數量", "單位", "更換週期（月）", "說明"]]
+    buf, doc = _doc(f"{m.serial} {L('備品清單')}", company)
+    rows = [[L("類別"), L("圖號／料號"), L("名稱"), L("版次"), L("建議數量"), L("單位"), L("更換週期（月）"), L("說明")]]
     for x in data["lines"]:
-        rows.append([x["category_label"], x["number"], x["name"], x["revision"] or "", _n(x["quantity"]), x["unit"],
-                     x["interval_months"] or "", x["note"]])
-    story = [_p(f"備品清單　{m.serial}", st["h2"]), _table(rows, [16, 32, 50, 10, 16, 12, 18, 28], st)]
+        rows.append([tr.label(x["category_label"]), x["number"], tr.name(x["kind"], x["id"], x["name"], "\n"), x["revision"] or "",
+                     _n(x["quantity"]), tr.phrase(x["unit"]), x["interval_months"] or "", tr.phrase(x["note"], sep="\n")])
+    story = [_p(f"{L('備品清單')}　{m.serial}", st["h2"]), _table(rows, [16, 32, 50, 10, 16, 12, 18, 28], st)]
     if not data["lines"]:
-        story.append(_p("機種沒有設定備品。", st["base"]))
+        story.append(_p(L("機種沒有設定備品。"), st["base"]))
     doc.build(story)
     return buf.getvalue()
 
@@ -680,34 +741,44 @@ def doc_pdf(db: Session, x: dict, cfg: dict, company: str) -> bytes:
 
 
 def build(db: Session, p: ShipPackage, m: Machine, pv: dict, cfg: dict) -> tuple[bytes, int, list[dict], list[tuple[str, bytes]]]:
-    """回傳（合併 PDF, 頁數, 內容清單, [(檔名, 個別 PDF)]）；每部分一個書籤。"""
+    """回傳（合併 PDF, 頁數, 內容清單, [(檔名, 個別 PDF)]）；每部分一個書籤。P84：依機台的出貨文件語言與雙語設定產生。"""
     from pypdf import PdfReader, PdfWriter
 
     from app.services import spares, transmittals
 
     company = transmittals._company(db)
+    lang = machine_lang(m)
+    tr = i18n.Translator(db, lang, bool(m.doc_bilingual))
+    L = tr.label
+
+    def F(zh: str) -> str:  # 檔名只用單一語言
+        return _safe(i18n.label(zh, lang))
+
+    def note(key: str) -> str:  # 外語版的說明只留數字資訊
+        return sec[key]["note"] if lang == "zh-TW" else ""
+
     sec = {s["key"]: s for s in pv["sections"]}
     parts: list[tuple[str, str, bytes, str]] = []  # (書籤, 檔名, 資料, 說明)
-    parts.append(("出貨組態清單", "02_出貨組態清單.pdf", config_pdf(m, company), sec["config"]["note"]))
+    parts.append((L("出貨組態清單"), f"02_{F('出貨組態清單')}.pdf", config_pdf(m, company, tr), note("config")))
     if sec["final_test"]["items"]:
-        parts.append(("出廠檢驗報告", "03_出廠檢驗報告.pdf", records_pdf(db, m, "final_test", company), sec["final_test"]["note"]))
+        parts.append((L("出廠檢驗報告"), f"03_{F('出廠檢驗報告')}.pdf", records_pdf(db, m, "final_test", company, tr), note("final_test")))
     if sec["assembly"]["items"]:
-        parts.append(("組裝紀錄摘要", "04_組裝紀錄摘要.pdf", records_pdf(db, m, "assembly", company), sec["assembly"]["note"]))
+        parts.append((L("組裝紀錄摘要"), f"04_{F('組裝紀錄摘要')}.pdf", records_pdf(db, m, "assembly", company, tr), note("assembly")))
     for n, x in enumerate(sec["docs"]["items"], 1):
-        fname = f"05_隨機文件/{n:02d}_{x['version']['full_number']}_{_safe(x['label'])}.pdf"
+        fname = f"05_{F('隨機文件')}/{n:02d}_{x['version']['full_number']}_{_safe(x['label'])}.pdf"
         parts.append((f"{x['label']}（{x['version']['full_number']}）", fname, doc_pdf(db, x, cfg, company), x["version"]["full_number"]))
     sp = spares.machine_spares(db, m)
-    parts.append(("備品清單", "06_備品清單.pdf", spares_pdf(sp, m, company), sec["spares"]["note"]))
-    contents = [{"label": "合格證", "note": ""}] + [{"label": t, "note": note} for t, _, _, note in parts]
-    cert = cert_pdf(db, p, m, contents, company)
-    parts.insert(0, ("合格證", "01_合格證.pdf", cert, ""))
+    parts.append((L("備品清單"), f"06_{F('備品清單')}.pdf", spares_pdf(sp, m, company, tr), note("spares")))
+    contents = [{"label": L("合格證"), "note": ""}] + [{"label": t, "note": nt} for t, _, _, nt in parts]
+    cert = cert_pdf(db, p, m, contents, company, tr)
+    parts.insert(0, (L("合格證"), f"01_{F('合格證')}.pdf", cert, ""))
     w = PdfWriter()
     page = 0
     for title, _, data, _ in parts:
         reader = PdfReader(io.BytesIO(data))
         w.append(reader, outline_item=title)
         page += len(reader.pages)
-    w.add_metadata({"/Title": f"{m.serial} 出貨文件包 {p.number}", "/Author": company or "PDM"})
+    w.add_metadata({"/Title": f"{m.serial} {L('出貨文件包')} {p.number}", "/Author": company or "PDM"})
     buf = io.BytesIO()
     w.write(buf)
     return buf.getvalue(), page, contents, [(f, d) for _, f, d, _ in parts]
@@ -723,18 +794,25 @@ def build_zip(db: Session, p: ShipPackage, m: Machine, pdf: bytes, parts: list[t
     from app.services import spares
     from app.services.ecn_effectivity import _sheet
 
+    lang = machine_lang(m)
+
+    def F(zh: str) -> str:
+        return _safe(i18n.label(zh, lang))
+
+    L = i18n.Translator(db, lang, bool(m.doc_bilingual)).label
     wb = Workbook()
-    _sheet(wb, "清單", ["項次", "內容", "說明"], [[n, c["label"], c["note"]] for n, c in enumerate(contents, 1)], [6, 40, 50], first=True)
+    _sheet(wb, F("清單"), [L("項次"), L("內容"), L("說明")], [[n, c["label"], c["note"]] for n, c in enumerate(contents, 1)],
+           [6, 40, 50], first=True)
     lst = io.BytesIO()
     wb.save(lst)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(f"{m.serial}_出貨文件包.pdf", pdf)
+        z.writestr(f"{m.serial}_{F('出貨文件包')}.pdf", pdf)
         for fname, data in parts:
-            z.writestr(f"個別文件/{fname}", data)
+            z.writestr(f"{F('個別文件')}/{fname}", data)
         z.writestr("組裝與出廠檢驗紀錄.xlsx", assembly.export_machine(db, m))
-        z.writestr("備品清單.xlsx", spares.export_machine(spares.machine_spares(db, m)))
-        z.writestr("清單.xlsx", lst.getvalue())
+        z.writestr(f"{F('備品清單')}.xlsx", spares.export_machine(spares.machine_spares(db, m), db, lang, bool(m.doc_bilingual)))
+        z.writestr(f"{F('清單')}.xlsx", lst.getvalue())
     return buf.getvalue()
 
 
@@ -745,9 +823,10 @@ def file_of(p: ShipPackage, kind: str) -> tuple[str, str, str]:
     """(storage_key, 檔名, content_type)"""
     if p.status != "approved" or not p.pdf_key:
         fail(409, "文件包核准後才有檔案")
+    name = _safe(i18n.label("出貨文件包", (p.snapshot or {}).get("lang") or "zh-TW"))
     if kind == "zip":
-        return p.zip_key, f"{p.machine.serial}_出貨文件包_{p.number}.zip", "application/zip"
-    return p.pdf_key, f"{p.machine.serial}_出貨文件包_{p.number}.pdf", "application/pdf"
+        return p.zip_key, f"{p.machine.serial}_{name}_{p.number}.zip", "application/zip"
+    return p.pdf_key, f"{p.machine.serial}_{name}_{p.number}.pdf", "application/pdf"
 
 
 def create_link(db: Session, user: User, p: ShipPackage, days: int | None = None) -> ShipPackage:
@@ -791,17 +870,21 @@ def public_out(db: Session, p: ShipPackage) -> dict:
     from app.services import transmittals
 
     m = p.machine
+    lang = (p.snapshot or {}).get("lang") or "zh-TW"
+    md = m.model_document
     return {
         "company": transmittals._company(db),
         "number": p.number,
         "serial": m.serial,
-        "model": m.model_document.title,
+        "model": i18n.Translator(db, lang, bool((p.snapshot or {}).get("bilingual"))).name("document", md.id, md.title),
         "customer": m.customer,
         "shipped_on": _iso_d(m.shipped_on),
         "approved_at": _iso(p.approved_at),
         "expires_on": _iso_d(p.token_expires_on),
         "pages": p.pdf_pages,
         "contents": (p.snapshot or {}).get("contents") or [],
+        "lang": (p.snapshot or {}).get("lang") or "zh-TW",
+        "bilingual": bool((p.snapshot or {}).get("bilingual")),
     }
 
 

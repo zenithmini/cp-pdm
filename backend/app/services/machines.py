@@ -239,6 +239,13 @@ def _clean(db: Session, data: dict, current: Machine | None = None) -> dict:
             out[k] = str(data[k]).strip()[:n]
     if "note" in data and data["note"] is not None:
         out["note"] = str(data["note"]).strip()
+    if "doc_lang" in data and data["doc_lang"] is not None:  # P84：出貨文件語言
+        lang = str(data["doc_lang"]).strip() or "zh-TW"
+        if lang not in ("zh-TW", "en", "zh-CN"):
+            fail(422, "出貨文件語言只能是 zh-TW、en、zh-CN")
+        out["doc_lang"] = lang
+    if "doc_bilingual" in data and data["doc_bilingual"] is not None:
+        out["doc_bilingual"] = bool(data["doc_bilingual"])
     if "status" in data and data["status"] not in (None, ""):
         st = STATUS_ALIAS.get(str(data["status"]).strip().lower(), STATUS_ALIAS.get(str(data["status"]).strip()))
         if not st:
@@ -706,6 +713,7 @@ def machine_out(m: Machine, ecn_items: dict | None = None, retrofits: list | Non
         "built_on": _iso(m.built_on), "shipped_on": _iso(m.shipped_on),
         "config_frozen_at": _iso(m.config_frozen_at), "config_as_of": _iso(m.config_as_of),
         "config_revision": lines[0].revision if lines else None,
+        "doc_lang": m.doc_lang or "zh-TW", "doc_bilingual": bool(m.doc_bilingual),
         "note": m.note, "created_by": (m.created_by.display_name or m.created_by.username) if m.created_by else None,
         "created_at": _iso(m.created_at), "updated_at": _iso(m.updated_at),
         "line_count": len(lines), "lag_lines": lag_lines, "pending_retrofits": pending, "mismatch": mismatch,

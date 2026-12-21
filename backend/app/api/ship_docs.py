@@ -21,12 +21,14 @@ class SettingsIn(BaseModel):
     watermark: bool = True
     watermark_text: str = "客戶隨機文件"
     cert_note: str = ""
+    require_translations: bool = True
 
 
 class DefItem(BaseModel):
     document_id: int
     label: str = ""
     revision_mode: str = "machine"
+    lang: str = ""  # P84：空白＝所有語言
 
 
 class DefsIn(BaseModel):

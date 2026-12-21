@@ -574,22 +574,40 @@ def _save(wb) -> bytes:
     return buf.getvalue()
 
 
-def export_machine(data: dict) -> bytes:
+def _ref(x: dict) -> tuple[str, int | None] | None:
+    if x.get("kind") == "document":
+        return "document", x.get("document_id") or x.get("id")
+    if x.get("kind") == "part":
+        return "part", x.get("part_id") or x.get("id")
+    return None
+
+
+def export_machine(data: dict, db: Session | None = None, lang: str = "zh-TW", bilingual: bool = False) -> bytes:
+    """機台備品清單；P84：lang 為 en／zh-CN 時名稱換成譯名（雙語時多一欄），缺譯名標黃。"""
     from openpyxl import Workbook
 
-    wb = Workbook()
-    _sheet(wb, "備品清單", ["類別", "圖號／料號", "名稱", "版次", "裝用量", "建議數量", "單位", "單價", "金額", "交期（天）", "更換週期（月）",
-                        "提醒", "說明"], [
+    from app.services import i18n
+
+    header = ["類別", "圖號／料號", "名稱", "版次", "裝用量", "建議數量", "單位", "單價", "金額", "交期（天）", "更換週期（月）", "提醒", "說明"]
+    rows = [
         [x["category_label"], x["number"], x["name"], x["revision"] or "", x["installed"], x["quantity"], x["unit"],
          x["unit_price"] if x["unit_price"] is not None else "", x["amount"] if x["amount"] is not None else "",
          x["lead_time_days"] if x["lead_time_days"] is not None else "", x["interval_months"] or "", "；".join(x["warnings"]), x["note"]]
         for x in data["lines"]
-    ], [10, 18, 28, 6, 8, 8, 6, 10, 12, 10, 12, 40, 30], first=True)
+    ]
+    widths = [10, 18, 28, 6, 8, 8, 6, 10, 12, 10, 12, 40, 30]
+    header, rows, widths, yellow = i18n.localize_table(db, lang, bilingual, header, rows, widths, 2,
+                                                       [_ref(x) for x in data["lines"]], label_cols=(0,))
+    wb = Workbook()
+    ws = _sheet(wb, i18n.label("備品清單", lang), header, rows, widths, first=True)
+    i18n.mark_yellow(ws, yellow, 3 if bilingual else 2)
     return _save(wb)
 
 
-def export_quote(db: Session, q: SpareQuote) -> bytes:
+def export_quote(db: Session, q: SpareQuote, lang: str = "zh-TW", bilingual: bool = False) -> bytes:
     from openpyxl import Workbook
+
+    from app.services import i18n
 
     d = quote_out(db, q, detail=True)
     wb = Workbook()
@@ -597,7 +615,14 @@ def export_quote(db: Session, q: SpareQuote) -> bytes:
              x["unit_price"] if x["unit_price"] is not None else "", x["amount"] if x["amount"] is not None else "",
              x["lead_time_days"] if x["lead_time_days"] is not None else "", x["machines"]] for x in d["lines"]]
     rows.append(["", "", "合計", "", "", "", "", "", d["total"], "", ""])
-    _sheet(wb, "報價明細", ["項次", "圖號／料號", "名稱", "版次", "類別", "數量", "單位", f"單價（{q.currency}）", "金額", "交期（天）", "機台"],
-           rows, [6, 18, 28, 6, 10, 8, 6, 12, 12, 10, 30], first=True)
-    _sheet(wb, "提醒", ["圖號／料號", "名稱", "提醒"], [[w["number"], w["name"], w["message"]] for w in d["warnings"]], [18, 28, 60])
+    refs = [_ref(x) for x in d["lines"]] + [None]
+    header = ["項次", "圖號／料號", "名稱", "版次", "類別", "數量", "單位", "單價", "金額", "交期（天）", "機台"]
+    header, rows, widths, yellow = i18n.localize_table(db, lang, bilingual, header, rows, [6, 18, 28, 6, 10, 8, 6, 12, 12, 10, 30], 2,
+                                                       refs, label_cols=(4,))
+    price_col = 8 if bilingual else 7
+    header[price_col] = f"{header[price_col]}（{q.currency}）"
+    ws = _sheet(wb, i18n.label("報價明細", lang), header, rows, widths, first=True)
+    i18n.mark_yellow(ws, yellow, 3 if bilingual else 2)
+    _sheet(wb, i18n.label("提醒", lang), [i18n.label(h, lang) for h in ("圖號／料號", "名稱", "提醒")],
+           [[w["number"], w["name"], w["message"]] for w in d["warnings"]], [18, 28, 60])
     return _save(wb)

@@ -944,19 +944,43 @@ DOC_TYPE_LABEL = {
 }
 
 
-def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = None) -> bytes:
-    """BOM 樹輸出成 Excel。single 只輸出第一階；multi 輸出所有階（項次用 1.2.3 表示階層）。"""
+def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = None, db: Session | None = None,
+                 lang: str = "zh-TW", bilingual: bool = False) -> bytes:
+    """BOM 樹輸出成 Excel。single 只輸出第一階；multi 輸出所有階（項次用 1.2.3 表示階層）。
+    P84：lang 為 en／zh-CN 時表頭與名稱換成譯名（bilingual 時名稱後面多一欄譯名），缺確認譯名的標黃。"""
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
+    from app.services import i18n
+
+    foreign = lang != "zh-TW"
+    bilingual = bilingual and foreign
+    tr = i18n.Translator(db, lang) if foreign else None
+
+    def L(zh: str) -> str:
+        return i18n.label(zh, lang, bilingual) if foreign else zh
+
+    def nm(kind: str, ref: int | None, zh: str) -> tuple[str, bool]:
+        if not foreign:
+            return zh, False
+        t, state = tr.resolve(kind, ref, zh) if ref else (zh, "missing")
+        return (t if state != "missing" else ("" if bilingual else zh)), state == "missing"
+
+    yellow = PatternFill("solid", fgColor=i18n.YELLOW)
     wb = Workbook()
     ws = wb.active
     ws.title = "BOM"
     doc = tree["document"]
-    ws.append([f"BOM：{tree['number']} {doc['title']}", None, None, f"版次 {tree['revision']}", "已發行" if tree["released"] else "未發行"])
+    title = nm("document", doc["id"], doc["title"])[0] if foreign else doc["title"]
+    if bilingual and title and title != doc["title"]:
+        title = f"{title}／{doc['title']}"
+    ws.append([f"BOM：{tree['number']} {title or doc['title']}", None, None, f"{L('版次')} {tree['revision']}",
+               L("已發行") if tree["released"] else L("未發行")])
     ws["A1"].font = Font(bold=True, size=13)
     ws.append([])
-    headers = ["階層", "項次", "圖號／料號", "名稱", "類型", "版次", "狀態", "數量", "累計數量", "單位", "供應商", "備註"]
+    headers = [L(h) for h in ["階層", "項次", "圖號／料號", "名稱", "類型", "版次", "狀態", "數量", "累計數量", "單位", "供應商", "備註"]]
+    if bilingual:
+        headers.insert(4, f"{i18n.label('名稱', lang)} ({i18n.LANGS[lang]})")
     ws.append(headers)
     for c in ws[3]:
         c.font = Font(bold=True)
@@ -973,29 +997,37 @@ def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = No
             kind, state = "未對應", ""
         qty = n["quantity"]
         total = n["total_quantity"]
+        ref = n["document"]["id"] if n["kind"] == "document" else n["part"]["id"] if n["kind"] == "part" else None
+        name, missing = nm(n["kind"], ref, n["name"])
+        names = [n["name"], name] if bilingual else [name]
         ws.append(
             [
                 n["level"],
                 n["path"] if mode == "multi" else (n["find_no"] or n["path"]),
                 n["number"],
-                n["name"],
-                kind,
+                *names,
+                i18n.label(kind, lang) if foreign else kind,
                 n["revision"] or "",
-                state,
+                i18n.label(state, lang) if foreign and state else state,
                 int(qty) if float(qty).is_integer() else qty,
                 int(total) if float(total).is_integer() else total,
                 n["unit"],
                 n["vendor"],
-                n["note"] + (" （循環參照）" if n["cycle"] else ""),
+                n["note"] + ((" " + i18n.label("（循環參照）", lang)) if n["cycle"] else ""),
             ]
         )
         row = ws[ws.max_row]
+        if missing:
+            row[4 if bilingual else 3].fill = yellow
         if mode == "multi" and n["level"] > 1:
             row[2].alignment = Alignment(indent=(n["level"] - 1) * 2)
         if n["kind"] == "unresolved":
             for c in row:
                 c.font = red
-    for col, width in zip("ABCDEFGHIJKL", [6, 10, 22, 30, 10, 6, 8, 8, 10, 6, 16, 24]):
+    widths = [6, 10, 22, 30, 10, 6, 8, 8, 10, 6, 16, 24]
+    if bilingual:
+        widths.insert(4, 34)
+    for col, width in zip("ABCDEFGHIJKLM", widths):
         ws.column_dimensions[col].width = width
     ws.freeze_panes = "A4"
     if files is not None:

@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 from app.api.common import disposition
 from app.deps import DB, CurrentUser, Editor
+from app.models import Machine
+from app.services import i18n
 from app.services import spares as sp
 
 router = APIRouter(tags=["spares"])
@@ -131,10 +133,12 @@ def machine_spares(db: DB, _: CurrentUser, mid: int):
 
 
 @router.get("/api/machines/{mid}/spares.xlsx")
-def machine_spares_xlsx(db: DB, _: CurrentUser, mid: int):
+def machine_spares_xlsx(db: DB, _: CurrentUser, mid: int, lang: str = "", bilingual: bool = False):
     m = sp.load_machine(db, mid)
-    return Response(sp.export_machine(sp.machine_spares(db, m)), media_type=XLSX,
-                    headers={"Content-Disposition": disposition(f"{m.serial}_備品清單.xlsx")})
+    lang, bi = i18n.export_lang(lang, bilingual)
+    suffix = "" if lang == "zh-TW" else f"_{lang}"
+    return Response(sp.export_machine(sp.machine_spares(db, m), db, lang, bi), media_type=XLSX,
+                    headers={"Content-Disposition": disposition(f"{m.serial}_備品清單{suffix}.xlsx")})
 
 
 @router.get("/api/spares/preview")
@@ -185,7 +189,14 @@ def set_status(db: DB, user: Editor, qid: int, body: StatusIn):
 
 
 @router.get("/api/spare-quotes/{qid}/export.xlsx")
-def export_quote(db: DB, _: CurrentUser, qid: int):
+def export_quote(db: DB, _: CurrentUser, qid: int, lang: str | None = None, bilingual: bool | None = None):
+    """lang 沒帶時跟隨報價單第一台機台的出貨文件語言（P84）。"""
     q = sp.load_quote(db, qid)
-    return Response(sp.export_quote(db, q), media_type=XLSX,
-                    headers={"Content-Disposition": disposition(f"{q.number}_{q.customer or '備品報價'}.xlsx")})
+    if lang is None:
+        m = db.get(Machine, q.machine_ids[0]) if q.machine_ids else None
+        lang = m.doc_lang if m else "zh-TW"
+        bilingual = bool(m and m.doc_bilingual) if bilingual is None else bilingual
+    lang, bi = i18n.export_lang(lang, bilingual)
+    suffix = "" if lang == "zh-TW" else f"_{lang}"
+    return Response(sp.export_quote(db, q, lang, bi), media_type=XLSX,
+                    headers={"Content-Disposition": disposition(f"{q.number}_{q.customer or '備品報價'}{suffix}.xlsx")})

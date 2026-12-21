@@ -162,15 +162,20 @@ def from_step(
 
 
 @router.get("/api/documents/{doc_id}/bom/export")
-def export_bom(db: DB, user: CurrentUser, doc_id: int, mode: str = "single", version_id: int | None = None):
+def export_bom(db: DB, user: CurrentUser, doc_id: int, mode: str = "single", version_id: int | None = None, lang: str = "",
+               bilingual: bool = False):
+    from app.services import i18n
+
     if mode not in ("single", "multi"):
         raise HTTPException(422, "mode 只能是 single 或 multi")
+    lang, bi = i18n.export_lang(lang, bilingual)
     doc = _load(db, doc_id)
     tree = bom.expand(db, doc, bom.bom_version(doc, version_id), 0 if mode == "multi" else 1)
-    data = bom.export_excel(tree, mode)
-    audit.log(db, user, "bom_export", "document", doc.id, version=tree["version_label"], mode=mode)
+    data = bom.export_excel(tree, mode, db=db, lang=lang, bilingual=bi)
+    audit.log(db, user, "bom_export", "document", doc.id, version=tree["version_label"], mode=mode, lang=lang)
     db.commit()
-    name = f"{tree['number'] or doc.title}_BOM{'_多階' if mode == 'multi' else ''}.xlsx"
+    suffix = "" if lang == "zh-TW" else f"_{lang}{'_雙語' if bi else ''}"
+    name = f"{tree['number'] or doc.title}_BOM{'_多階' if mode == 'multi' else ''}{suffix}.xlsx"
     return Response(
         data,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
