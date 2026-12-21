@@ -609,6 +609,12 @@ def save_entry(db: Session, r: AssemblyRecord, user: User, data: dict) -> Assemb
     e.note = note
     e.by_id = user.id
     e.at = utcnow()
+    if "gauge_id" in data and c["kind"] in NUMERIC:
+        from app.services import gauges
+
+        db.flush()
+        gauges.on_entry(db, user, r, e, data.get("gauge_id"), str(data.get("override_reason") or ""),
+                        f"步驟 {seq} {c['label'] or KINDS[c['kind']]}")
     _undone(db, r, seq)
     db.flush()
     audit.log(db, user, "assembly_entry", "assembly_record", r.id, step=seq, key=key, before=before,
@@ -743,7 +749,7 @@ def _entry_out(e: AssemblyEntry | None) -> dict | None:
     if not e:
         return None
     return {"value": e.value, "text": e.text, "result": e.result, "note": e.note, "photo_url": image_url(e.photo_key),
-            "by": _name(e.by), "at": _iso(e.at)}
+            "gauge_id": e.gauge_id, "by": _name(e.by), "at": _iso(e.at)}
 
 
 def record_brief(r: AssemblyRecord) -> dict:

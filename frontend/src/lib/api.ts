@@ -1319,6 +1319,9 @@ export interface Dashboard {
     quality_actions?: number;
     quality_to_approve?: number;
     quality_vendor_replied?: number;
+    gauges_due?: number;
+    gauges_borrowed?: number;
+    fixtures_review?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -3281,6 +3284,7 @@ export interface QcItem {
   lower_tol: number | null;
   unit: string;
   instrument: string;
+  gauge_id?: number | null;
   note: string;
   values: (number | string | null)[];
   min?: number | null;
@@ -6695,9 +6699,11 @@ export interface ShopDoc extends ShopMatch {
   selected: ShopVersion | null;
 }
 export interface ShopLookup {
-  kind: "qr" | "document" | "machine";
+  kind: "qr" | "document" | "machine" | "gauge";
   code: string;
   serial?: string;
+  gauge_id?: number;
+  number?: string;
   matches: ShopMatch[];
 }
 export interface ShopMachineRow {
@@ -6832,6 +6838,7 @@ export interface AssemblyEntry {
   result: AssemblyResult;
   note: string;
   photo_url: string | null;
+  gauge_id?: number | null;
   by: string;
   at: string | null;
 }
@@ -7189,7 +7196,7 @@ export interface ServiceEvent {
 export type QiSeverity = "minor" | "major" | "critical";
 export type QiStatus = "open" | "containment" | "analysis" | "action" | "verify" | "pending_approval" | "closed" | "cancelled";
 export type QiStage = "containment" | "corrective" | "preventive";
-export type QiSourceType = "manual" | "assembly_record" | "inspection" | "field_report" | "service_order" | "prototype_issue";
+export type QiSourceType = "manual" | "assembly_record" | "inspection" | "field_report" | "service_order" | "prototype_issue" | "gauge";
 export type QiVendorStatus = "none" | "requested" | "replied" | "accepted" | "rejected";
 export const QI_SEVERITY: Record<QiSeverity, { label: string; color: string }> = {
   critical: { label: "嚴重", color: "red" },
@@ -7405,4 +7412,119 @@ export interface QiPublic {
   reply: QiReply;
   reject_reason: string;
   replied_at: string | null;
+}
+
+// ---------------------------------------------------------------- P79：量具與治具管理
+
+export type GaugeKind = "gauge" | "instrument" | "fixture" | "checking";
+export type GaugeStatus = "active" | "calibrating" | "out_of_service" | "scrapped";
+export type GaugeCalType = "external" | "internal" | "none";
+export type GaugeValidity = "valid" | "due_soon" | "invalid";
+export interface GaugeBrief {
+  id: number;
+  number: string;
+  kind: GaugeKind;
+  kind_label: string;
+  name: string;
+  spec: string;
+  maker: string;
+  model_no: string;
+  serial_no: string;
+  location: string;
+  owner: { id: number; name: string } | null;
+  status: GaugeStatus;
+  status_label: string;
+  cal_type: GaugeCalType;
+  cal_type_label: string;
+  cal_interval_days: number | null;
+  last_cal_on: string | null;
+  next_due_on: string | null;
+  check_interval_days: number | null;
+  last_check_on: string | null;
+  next_check_due_on: string | null;
+  due_on: string | null;
+  days_left: number | null;
+  cal_result: string;
+  validity: GaugeValidity;
+  validity_label: string;
+  validity_reason: string;
+  document: { id: number; full_number: string; title: string } | null;
+  revision: string;
+  needs_review: boolean;
+  is_standard: boolean;
+  borrowed_by: { id: number; name: string } | null;
+  borrowed_at: string | null;
+  due_back_on: string | null;
+  borrow_overdue: boolean;
+}
+export interface GaugePoint {
+  label: string;
+  nominal: number;
+  measured: number;
+  tol: number;
+  error?: number;
+  result?: "pass" | "fail";
+}
+export interface GaugeEvent {
+  id: number;
+  kind: string;
+  kind_label: string;
+  on_date: string | null;
+  result: string;
+  result_label: string;
+  cal_type: string;
+  cal_type_label: string;
+  vendor: string;
+  cert_no: string;
+  cert_url: string | null;
+  cert_name: string;
+  cost: number | null;
+  points: GaugePoint[];
+  standard_ids: number[];
+  standards?: string[];
+  photo_url: string | null;
+  user: string;
+  note: string;
+  by: string;
+  at: string | null;
+}
+export interface GaugeUseRow {
+  id: number;
+  record_type: string;
+  record_id: number;
+  label: string;
+  link: string | null;
+  machine: { id: number; serial: string } | null;
+  document: string;
+  used_on: string | null;
+  status: "valid" | "warn" | "override";
+  override_reason: string;
+}
+export interface GaugeDetail extends GaugeBrief {
+  status_note: string;
+  review_note: string;
+  notes: string;
+  borrow_note: string;
+  created_by: string;
+  created_at: string | null;
+  events: GaugeEvent[];
+  uses: GaugeUseRow[];
+  affected: GaugeUseRow[];
+  can_edit: boolean;
+  can_borrow: boolean;
+  can_return: boolean;
+  expired_action: "block" | "warn";
+}
+export interface GaugeSettings {
+  expired_action: "block" | "warn";
+  due_soon_days: number;
+  group_id: number | null;
+  group_name?: string | null;
+  borrow_days: number;
+}
+export interface GaugeImportResult {
+  created: number;
+  updated: number;
+  rows: number;
+  errors: { row: number; message: string }[];
 }

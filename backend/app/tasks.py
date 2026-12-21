@@ -67,6 +67,9 @@ def deliverable_reminders_task() -> dict:
         from app.services import quality
 
         stats.update(quality.send_reminders(db))  # P78：品質異常與行動項目逾期
+        from app.services import gauges
+
+        stats.update(gauges.send_reminders(db))  # P79：量具校正、治具點檢到期與借用逾期
         from app.services import perf
 
         stats.update(perf.purge(db))  # P73：慢請求只保留 30 天

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import InspectionItemsEditor, { fromDrafts, toDrafts, type QcDraft } from "@/components/InspectionItemsEditor";
+import { useGaugeOverride } from "@/components/Gauges";
 import { InspectionCompleteModal } from "@/components/InspectionModals";
 import LessonFromSource from "@/components/LessonFromSource";
 import QualityFromSource from "@/components/QualityFromSource";
@@ -24,6 +25,7 @@ export default function InspectionPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const withOverride = useGaugeOverride(user.role === "admin");
 
   const apply = useCallback((r: Inspection) => {
     setX(r);
@@ -43,10 +45,12 @@ export default function InspectionPage() {
     if (!x) return null;
     setSaving(true);
     try {
-      const r = await api<Inspection>(`/api/inspections/${x.id}`, {
-        method: "PUT",
-        json: { ...header, items: fromDrafts(rows, header.sample_size) },
-      });
+      const r = await withOverride((reason) =>
+        api<Inspection>(`/api/inspections/${x.id}`, {
+          method: "PUT",
+          json: { ...header, items: fromDrafts(rows, header.sample_size), ...(reason ? { gauge_override_reason: reason } : {}) },
+        }),
+      );
       apply(r);
       message.success("已儲存檢驗資料");
       return r;
@@ -56,7 +60,7 @@ export default function InspectionPage() {
     } finally {
       setSaving(false);
     }
-  }, [x, header, rows, apply, message]);
+  }, [x, header, rows, apply, message, withOverride]);
 
   const sampleSize = header.sample_size || 1;
   const editable = !!x?.can_edit;

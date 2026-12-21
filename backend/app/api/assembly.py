@@ -47,6 +47,8 @@ class EntryIn(BaseModel):
     text: str = ""
     result: str = ""
     note: str = ""
+    gauge_id: int | None = None
+    override_reason: str = ""
 
 
 class CompleteIn(BaseModel):
@@ -168,7 +170,10 @@ def _fresh(db, rid: int) -> dict:
 
 @router.post(f"{P}/records/{{rid}}/entries")
 def save_entry(db: DB, user: CurrentUser, rid: int, body: EntryIn):
-    asm.save_entry(db, asm.load_record(db, rid), user, body.model_dump())
+    data = body.model_dump()
+    if "gauge_id" not in body.model_fields_set:
+        data.pop("gauge_id")
+    asm.save_entry(db, asm.load_record(db, rid), user, data)
     return _fresh(db, rid)
 
 

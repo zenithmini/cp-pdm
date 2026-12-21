@@ -49,7 +49,7 @@ CATEGORIES = {"dimension": "尺寸", "appearance": "外觀", "function": "功能
               "document": "文件", "other": "其他"}
 RESP = {"unknown": "未判定", "internal": "內部", "vendor": "廠商", "customer": "客戶"}
 SOURCES = {"manual": "手動", "assembly_record": "組裝紀錄", "inspection": "檢驗單", "field_report": "現場回報", "service_order": "服務工單",
-           "prototype_issue": "試作問題"}
+           "prototype_issue": "試作問題", "gauge": "量具校正"}
 STATUS = {"open": "D1-D2 問題描述", "containment": "D3 圍堵", "analysis": "D4 原因分析", "action": "D5-D6 對策",
           "verify": "D7 預防再發", "pending_approval": "D8 待核准", "closed": "已結案", "cancelled": "已作廢"}
 FLOW = ["open", "containment", "analysis", "action", "verify", "pending_approval"]
@@ -436,12 +436,18 @@ def source_draft(db: Session, source_type: str, source_id: int) -> tuple[dict, d
                  "severity": {"A": "critical", "B": "major", "C": "minor"}.get(i.severity, "major"), "root_cause": i.root_cause or "",
                  "corrective": i.countermeasure or "", "category": "other", "responsibility": "internal"},
                 {"type": source_type, "id": i.id, "label": i.number, "files": files})
-    fail(422, "來源只能是組裝紀錄、檢驗單、現場回報、服務工單或試作問題")
+    if source_type == "gauge":
+        from app.services import gauges
+
+        return gauges.quality_draft(db, source_id)
+    fail(422, "來源只能是組裝紀錄、檢驗單、現場回報、服務工單、試作問題或量具校正")
 
 
 def existing_for(db: Session, source_type: str, source_id: int) -> QualityIssue | None:
+    # 量具可能多次校正不合格：已結案的不擋下一次
+    done = ("cancelled", "closed") if source_type == "gauge" else ("cancelled",)
     return db.scalar(select(QualityIssue).where(QualityIssue.source_type == source_type, QualityIssue.source_id == source_id,
-                                                QualityIssue.status != "cancelled"))
+                                                QualityIssue.status.not_in(done)).order_by(QualityIssue.id.desc()).limit(1))
 
 
 def create_from_source(db: Session, user: User, source_type: str, source_id: int, data: dict | None = None) -> QualityIssue:
@@ -1025,7 +1031,8 @@ def _source_link(x: QualityIssue) -> str | None:
     if not x.source_id:
         return None
     return {"assembly_record": f"/assembly/records/{x.source_id}", "inspection": f"/inspections/{x.source_id}",
-            "field_report": f"/field-reports/{x.source_id}", "service_order": f"/service/{x.source_id}"}.get(x.source_type)
+            "field_report": f"/field-reports/{x.source_id}", "service_order": f"/service/{x.source_id}",
+            "gauge": f"/gauges/{x.source_id}"}.get(x.source_type)
 
 
 def detail(db: Session, x: QualityIssue, user: User) -> dict:
