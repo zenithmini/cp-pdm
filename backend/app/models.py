@@ -4252,3 +4252,69 @@ class SpcAlarm(Base):
     characteristic: Mapped[SpcCharacteristic] = relationship()
     quality_issue: Mapped["QualityIssue | None"] = relationship()
     by: Mapped[User | None] = relationship()
+
+
+class ControlPlan(Base):
+    """P81 管制計畫：掛在一份文件（零件或組立）上，有版次；同一份文件同時只有一份發行版與一份草稿。"""
+
+    __tablename__ = "control_plans"
+    __table_args__ = (UniqueConstraint("number", "rev", name="uq_control_plans_number_rev"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), index=True)  # 同一份文件各版共用編號
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    phase: Mapped[str] = mapped_column(String(12), default="production")  # prototype / pre_launch / production
+    title: Mapped[str] = mapped_column(String(200), default="")
+    team: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / released / obsolete
+    based_on_revision: Mapped[str | None] = mapped_column(String(8))
+    fmea_id: Mapped[int | None] = mapped_column(ForeignKey("fmeas.id", ondelete="SET NULL"), nullable=True)
+    needs_review: Mapped[bool] = mapped_column(default=False, server_default=false(), index=True)
+    review_reason: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document] = relationship()
+    fmea: Mapped[Fmea | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
+    rows: Mapped[list["ControlPlanRow"]] = relationship(
+        back_populates="plan", order_by="ControlPlanRow.seq", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ControlPlanRow(Base):
+    """管制計畫的一列：一個產品或製程特性的規格、量測方法、量具、抽樣、管制方法與反應計畫。"""
+
+    __tablename__ = "control_plan_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("control_plans.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    process: Mapped[str] = mapped_column(String(200), default="")
+    characteristic: Mapped[str] = mapped_column(String(200), default="")
+    char_type: Mapped[str] = mapped_column(String(10), default="product")  # product / process
+    special: Mapped[str] = mapped_column(String(4), default="")  # "" / CC / SC
+    nominal: Mapped[float | None] = mapped_column(Float)
+    usl: Mapped[float | None] = mapped_column(Float)
+    lsl: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    spec_text: Mapped[str] = mapped_column(String(255), default="")
+    method: Mapped[str] = mapped_column(String(200), default="")
+    gauge_id: Mapped[int | None] = mapped_column(ForeignKey("gauges.id", ondelete="SET NULL"), nullable=True)
+    sample_size: Mapped[str] = mapped_column(String(40), default="")
+    frequency: Mapped[str] = mapped_column(String(80), default="")
+    control_method: Mapped[str] = mapped_column(String(255), default="")
+    reaction_plan: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(12), default="manual")  # inspection / assembly / calibration / fmea / manual
+    match_key: Mapped[str] = mapped_column(String(240), default="")
+    fmea_row_id: Mapped[int | None] = mapped_column(ForeignKey("fmea_rows.id", ondelete="SET NULL"), nullable=True, index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    plan: Mapped[ControlPlan] = relationship(back_populates="rows")
+    gauge: Mapped["Gauge | None"] = relationship()

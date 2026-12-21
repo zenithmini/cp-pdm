@@ -78,7 +78,7 @@ def test_dashboard_is_personal(client, admin, make_user):
         "maintenance_due": 0, "import_plans_due": 0, "signoff_pending": 0, "assembly_open": 0, "ship_packages_pending": 0,
         "service_assigned": 0, "warranty_expiring": 0,
         "quality_mine": 0, "quality_actions": 0, "quality_to_approve": 0, "quality_vendor_replied": 0,
-        "gauges_due": 0, "gauges_borrowed": 0, "fixtures_review": 0, "spc_alarms": 0,
+        "gauges_due": 0, "gauges_borrowed": 0, "fixtures_review": 0, "spc_alarms": 0, "control_plans_review": 0,
     }
     assert eng["checkouts"][0]["number"] == "RSH320AC0000" and eng["checkouts"][0]["days"] == 0
     assert eng["ecrs"][0]["priority"] == "high"

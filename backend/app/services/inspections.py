@@ -243,7 +243,10 @@ def inspection_out(x: Inspection, user: User | None = None, full: bool = True) -
         "summary": s,
     }
     if full:
+        from app.services import control_plans
+
         out["items"] = [item_out(it, x.sample_size) for it in x.items]
+        control_plans.annotate_items(control_plans.session_of(x), d.id, out["items"])  # P81：CC／SC 標記
     if user is not None:
         out["can_edit"] = can_edit(x, user) and x.status == "draft"
         out["can_reopen"] = can_reopen(x, user) and x.status == "completed"
@@ -300,6 +303,13 @@ def last_items(db: Session, doc_id: int, exclude: int | None = None) -> list[dic
     return []
 
 
+def template_items(db: Session, doc_id: int) -> list[dict]:
+    """新檢驗單帶入的項目：有發行的管制計畫時用計畫中的檢驗項目，否則用最近一張檢驗單（P81）。"""
+    from app.services import control_plans
+
+    return control_plans.template_items(db, doc_id) or last_items(db, doc_id)
+
+
 def create(db: Session, user: User, data: dict) -> Inspection:
     doc = db.scalar(select(Document).where(Document.id == data.get("document_id")).options(selectinload(Document.versions)))
     if not doc:
@@ -316,7 +326,7 @@ def create(db: Session, user: User, data: dict) -> Inspection:
     x = Inspection(document=doc, version=v, created_by_id=user.id, inspector_id=user.id, status="draft",
                    inspected_on=today(), kind="first_article", sample_size=1)
     _apply_header(db, x, {k: data[k] for k in data if k not in ("document_id", "version_id", "items", "copy_last", "gauge_override_reason")})
-    rows = last_items(db, doc.id) if data.get("copy_last") else clean_items(data.get("items") or [], x.sample_size)
+    rows = template_items(db, doc.id) if data.get("copy_last") else clean_items(data.get("items") or [], x.sample_size)
     db.add(x)
     _set_items(x, rows)
     db.flush()
