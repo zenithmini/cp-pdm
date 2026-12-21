@@ -701,6 +701,15 @@ def calibration_out(db: Session, o: ServiceOrder) -> dict | None:
     return {"record": assembly.record_brief(r), "factory": assembly.record_brief(factory) if factory else None, "rows": rows}
 
 
+def _cal_params(db: Session, o: ServiceOrder) -> dict | None:
+    """P83：精度校正工單的控制器參數校正前／後版本與比對。"""
+    if o.type != "calibration":
+        return None
+    from app.services import machine_params
+
+    return machine_params.order_params(db, o)
+
+
 # ---------------------------------------------------------------- 完成、重新開啟
 
 
@@ -713,6 +722,9 @@ def complete(db: Session, user: User, o: ServiceOrder, resolve_report: bool = Fa
         r = _calibration(db, o)
         if not r or r.status != "completed":
             fail(409, "精度校正紀錄還沒完成")
+        from app.services import machine_params
+
+        machine_params.check_complete(db, o)  # P83：機台有參數紀錄時要存校正後版本
     _apply_parts(db, user, o)
     o.status, o.completed_at, o.completed_by_id = "done", utcnow(), user.id
     o.started_at = o.started_at or o.completed_at
@@ -807,6 +819,7 @@ def detail(db: Session, o: ServiceOrder, user: User) -> dict:
         "photos": [{"id": p.id, "url": f"/api/service/photos/{p.id}", "caption": p.caption, "by": _name(p.by), "at": _iso(p.at)}
                    for p in o.photos],
         "calibration": calibration_out(db, o) if o.type == "calibration" else None,
+        "cal_params": _cal_params(db, o),
         "warranty": machine_warranty(db, m, o.reported_on),
         "config": [{"id": ln.id, "level": ln.level, "kind": ln.kind, "number": ln.number, "name": ln.name, "revision": ln.revision,
                     "document_id": ln.document_id, "part_id": ln.part_id, "quantity": assembly_num(ln.quantity)}

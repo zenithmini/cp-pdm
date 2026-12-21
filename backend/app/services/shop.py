@@ -267,6 +267,7 @@ def machine_view(db: Session, serial: str) -> dict:
                                  unit=n["unit"] or "PCS"))
         basis = "latest"
     return {
+        "id": m.id,
         "serial": m.serial,
         "status": m.status,
         "status_label": machines.STATUS.get(m.status, m.status),
