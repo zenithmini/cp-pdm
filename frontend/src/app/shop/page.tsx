@@ -21,6 +21,8 @@ import dayjs from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import FieldReportForm from "@/components/FieldReportForm";
+import { GaugeSelect, useGaugeOverride } from "@/components/Gauges";
+import ShopGaugeView from "@/components/ShopGaugeView";
 import ServiceOrderView from "@/components/ServiceOrderView";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import {
@@ -140,6 +142,7 @@ function Home({ online, settings, onOpen }: { online: boolean; settings: ShopSet
       try {
         const r = await api<ShopLookup>(`/api/shop/lookup?code=${encodeURIComponent(text)}`);
         if (r.kind === "machine" && r.serial) return onOpen(`m=${encodeURIComponent(r.serial)}`);
+        if (r.kind === "gauge" && r.number) return onOpen(`g=${encodeURIComponent(r.number)}`);
         const viewable = r.matches.filter((m) => m.latest);
         if (r.matches.length === 1 && viewable.length === 1) return openMatch(viewable[0], r.kind === "qr" ? "scan" : source);
         setChoices(r.matches);
@@ -178,7 +181,7 @@ function Home({ online, settings, onOpen }: { online: boolean; settings: ShopSet
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onPressEnter={() => search(code, "number")}
-          placeholder="掃描 QR 碼，或輸入圖號、料號、機台序號"
+          placeholder="掃描 QR 碼，或輸入圖號、料號、機台序號、量具編號"
           style={{ height: 72, fontSize: 26 }}
           prefix={<SearchOutlined style={{ fontSize: 26, color: "#999" }} />}
           disabled={busy}
@@ -700,6 +703,8 @@ function ResultBadge({ result }: { result: "pass" | "fail" | "na" | "" | null })
   );
 }
 
+let SHOP_ADMIN = false; // 量具無效時是否可以特准（登入者是管理員）
+
 function CheckCard({ recordId, seq, c, disabled, onSaved }: {
   recordId: number;
   seq: number;
@@ -715,20 +720,27 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
   const [pick, setPick] = useState<"pass" | "fail" | "na" | "">(c.kind === "check" ? e?.result ?? "" : "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [gauge, setGauge] = useState<number | null>(e?.gauge_id ?? null);
+  const withOverride = useGaugeOverride(SHOP_ADMIN);
   const file = useRef<HTMLInputElement | null>(null);
 
   const num = value.trim() === "" ? null : Number(value.replace(",", "."));
   const predicted = numeric ? wiJudge(c, num) : c.kind === "check" ? pick || null : null;
   const needNote = predicted === "fail";
-  const dirty = numeric ? num !== (e?.value ?? null) : c.kind === "text" ? text.trim() !== (e?.text ?? "") : pick !== (e?.result ?? "");
+  const dirty =
+    (numeric ? num !== (e?.value ?? null) || gauge !== (e?.gauge_id ?? null) : c.kind === "text" ? text.trim() !== (e?.text ?? "") : pick !== (e?.result ?? ""));
   const noteDirty = note.trim() !== (e?.note ?? "");
 
   async function save(result?: "pass" | "fail" | "na") {
     setBusy(true);
     setErr("");
     try {
-      const body = { step_seq: seq, key: c.key, value: numeric ? num : null, text, result: result ?? pick, note };
-      onSaved(await api<AssemblyRecord>(`/api/assembly/records/${recordId}/entries`, { method: "POST", json: body }));
+      const body = { step_seq: seq, key: c.key, value: numeric ? num : null, text, result: result ?? pick, note, ...(numeric ? { gauge_id: gauge } : {}) };
+      onSaved(
+        await withOverride((reason) =>
+          api<AssemblyRecord>(`/api/assembly/records/${recordId}/entries`, { method: "POST", json: reason ? { ...body, override_reason: reason } : body }),
+        ),
+      );
     } catch (x) {
       setErr(isNetworkError(x) ? "連線中斷，沒有儲存，請連線後再按一次。" : (x as Error).message);
     } finally {
@@ -781,6 +793,7 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
               style={{ width: 240, height: 64, fontSize: 30, fontWeight: 600, borderColor: predicted === "fail" ? "#ff4d4f" : predicted === "pass" ? "#52c41a" : undefined }}
               placeholder="輸入實測值"
             />
+            <GaugeSelect value={gauge} onChange={(id) => setGauge(id)} size="large" disabled={disabled || busy} style={{ width: 260 }} testid="asm-gauge" />
             {predicted && dirty && <ResultBadge result={predicted} />}
           </>
         )}
@@ -1094,6 +1107,7 @@ function Shop() {
       try {
         await api("/api/auth/session", { method: "POST" });
         const u = await api<User>("/api/auth/me");
+        SHOP_ADMIN = u.role === "admin";
         setUser(u);
         localStorage.setItem(USER_KEY, JSON.stringify({ display_name: u.display_name }));
         const s = await api<ShopSettings>("/api/shop/settings");
@@ -1139,6 +1153,7 @@ function Shop() {
   const m = params.get("m");
   const r = Number(params.get("r")) || null;
   const so = Number(params.get("so")) || null;
+  const gnum = params.get("g");
 
   return (
     <ConfigProvider theme={{ token: { fontSize: 18, controlHeightLG: 56 } }}>
@@ -1170,6 +1185,8 @@ function Shop() {
         </div>
         {!ready ? (
           <Spin size="large" style={{ display: "block", marginTop: 80 }} />
+        ) : gnum ? (
+          <ShopGaugeView number={gnum} />
         ) : so ? (
           <ServiceTabletView id={so} />
         ) : r ? (

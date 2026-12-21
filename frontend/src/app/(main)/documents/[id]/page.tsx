@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import GaugeDocCard from "@/components/GaugeDocCard";
 import QualityIssueCard from "@/components/QualityIssueCard";
 import HoursSummary from "@/components/HoursSummary";
 import BomPanel from "@/components/BomPanel";
@@ -507,6 +508,7 @@ export default function DocumentPage() {
                         <Space direction="vertical" style={{ width: "100%" }}>
                           <DocInspections docId={doc.id} canCreate={canEdit(user)} />
                           <QualityIssueCard documentId={doc.id} />
+                          <GaugeDocCard documentId={doc.id} />
                         </Space>
                       ) : null,
                   },

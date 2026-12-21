@@ -106,6 +106,9 @@ export default function HomePage() {
     ...(c.quality_vendor_replied
       ? [{ key: "quality_vendor_replied", title: "廠商已回覆 8D 待審", value: c.quality_vendor_replied, href: "/quality?mine=1" }]
       : []),
+    ...(c.gauges_due ? [{ key: "gauges_due", title: "即將到期的量具與治具", value: c.gauges_due, href: "/gauges?due=attention" }] : []),
+    ...(c.gauges_borrowed ? [{ key: "gauges_borrowed", title: "我借用中的量具", value: c.gauges_borrowed, href: "/gauges?tab=borrowed" }] : []),
+    ...(c.fixtures_review ? [{ key: "fixtures_review", title: "圖面改版待確認的治具", value: c.fixtures_review, href: "/gauges?kind=tooling&due=invalid" }] : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),

@@ -166,6 +166,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "ship-packages",
     "service",
     "quality",
+    "gauges",
     "submittals",
     "paper-copies",
     "lessons",
@@ -414,6 +415,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "quality",
           icon: <SafetyCertificateOutlined />,
           label: <Link href="/quality">品質異常與 8D</Link>,
+        },
+        {
+          key: "gauges",
+          icon: <DashboardOutlined />,
+          label: <Link href="/gauges">量具與治具</Link>,
         },
         {
           key: "timesheets",

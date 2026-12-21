@@ -6,9 +6,10 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { loadMeasuringGauges } from "@/components/Gauges";
 import QualityFromSource from "@/components/QualityFromSource";
 import { WiStepView } from "@/components/WorkInstructionTab";
-import { api, authUrl, WI_CHECK_KINDS, type AssemblyCheck, type AssemblyRecord } from "@/lib/api";
+import { api, authUrl, WI_CHECK_KINDS, type AssemblyCheck, type AssemblyRecord, type GaugeBrief } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const RESULT: Record<string, { label: string; color: string }> = {
@@ -29,6 +30,7 @@ export default function AssemblyRecordPage() {
   const [dlg, setDlg] = useState<"deviation" | "reopen" | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gauges, setGauges] = useState<Record<number, GaugeBrief>>({});
 
   const load = useCallback(() => {
     api<AssemblyRecord>(`/api/assembly/records/${id}`)
@@ -36,6 +38,13 @@ export default function AssemblyRecordPage() {
       .catch((e) => message.error(e.message));
   }, [id, message]);
   useEffect(load, [load]);
+  const hasGauge = !!r?.steps.some((s) => s.checks.some((c) => c.entry?.gauge_id));
+  useEffect(() => {
+    if (hasGauge)
+      loadMeasuringGauges()
+        .then((rows) => setGauges(Object.fromEntries(rows.map((g) => [g.id, g]))))
+        .catch(() => undefined);
+  }, [hasGauge]);
 
   if (!r) return <Spin />;
   const allDone = r.done === r.step_total;
@@ -139,6 +148,14 @@ export default function AssemblyRecordPage() {
                     title: "判定",
                     width: 70,
                     render: (_, c) => (c.entry?.result ? <Tag color={RESULT[c.entry.result].color}>{RESULT[c.entry.result].label}</Tag> : ""),
+                  },
+                  {
+                    title: "量具",
+                    width: 130,
+                    render: (_, c) => {
+                      const g = c.entry?.gauge_id ? gauges[c.entry.gauge_id] : null;
+                      return c.entry?.gauge_id ? <Link href={`/gauges/${c.entry.gauge_id}`}>{g ? `${g.number} ${g.name}` : "量具"}</Link> : "";
+                    },
                   },
                   { title: "說明", render: (_, c) => c.entry?.note },
                   { title: "照片", width: 70, render: (_, c) => (c.entry?.photo_url ? <Image src={c.entry.photo_url} width={48} alt="" /> : "") },

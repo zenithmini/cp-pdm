@@ -3,6 +3,7 @@
 import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from "@ant-design/icons";
 import { App, Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
 import FitNominalInput, { convertFitRows } from "@/components/FitInput";
+import { GaugeSelect } from "@/components/Gauges";
 import { useState } from "react";
 import { qcJudgeItem, qcJudgeValue, qcLimits, type QcItem, type QcItemType, type QcMark } from "@/lib/api";
 
@@ -16,6 +17,7 @@ export interface QcDraft {
   lower_tol: string;
   unit: string;
   instrument: string;
+  gauge_id?: number | null;
   note: string;
   values: string[];
 }
@@ -33,6 +35,7 @@ export function toDrafts(items: QcItem[]): QcDraft[] {
     lower_tol: s(it.lower_tol),
     unit: it.unit,
     instrument: it.instrument,
+    gauge_id: it.gauge_id ?? null,
     note: it.note,
     values: it.values.map(s),
   }));
@@ -233,8 +236,24 @@ export default function InspectionItemsEditor({
           },
           {
             title: "量具",
-            width: 110,
-            render: (_, r, i) => <Input size="small" value={r.instrument} readOnly={ro} onChange={(e) => set(i, { instrument: e.target.value })} />,
+            width: 170,
+            render: (_, r, i) =>
+              ro ? (
+                <Typography.Text style={{ fontSize: 12 }}>{r.instrument}</Typography.Text>
+              ) : (
+                <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                  <GaugeSelect
+                    size="small"
+                    value={r.gauge_id}
+                    style={{ width: "100%", minWidth: 0 }}
+                    testid={`qc-gauge-${i}`}
+                    onChange={(id, g) => set(i, { gauge_id: id, instrument: g ? `${g.number} ${g.name}` : r.gauge_id ? "" : r.instrument })}
+                  />
+                  {!r.gauge_id && (
+                    <Input size="small" value={r.instrument} placeholder="或手填量具" onChange={(e) => set(i, { instrument: e.target.value })} />
+                  )}
+                </Space>
+              ),
           },
           ...sampleCols,
           {
