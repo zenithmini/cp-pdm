@@ -112,6 +112,19 @@ export default function HomePage() {
     ...(c.control_plans_review
       ? [{ key: "control_plans_review", title: "需重新確認的管制計畫", value: c.control_plans_review, href: "/control-plans?needs_review=1" }]
       : []),
+    ...(c.machine_params_deviation
+      ? [
+          {
+            key: "machine_params_deviation",
+            title: "參數偏離範本的機台",
+            value: c.machine_params_deviation,
+            href:
+              data.machine_params_deviation?.length === 1
+                ? `/machines/${data.machine_params_deviation[0].machine_id}?params=${data.machine_params_deviation[0].version}`
+                : "/machines",
+          },
+        ]
+      : []),
     ...(c.fixtures_review ? [{ key: "fixtures_review", title: "圖面改版待確認的治具", value: c.fixtures_review, href: "/gauges?kind=tooling&due=invalid" }] : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]

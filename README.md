@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P82，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P83，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -86,6 +86,7 @@
 | P80 量測統計與製程能力（SPC） | 管制項目從**首件／進料檢驗項目、組裝與出廠檢驗量測、精度校正量測**自動彙整量測值，或**手動輸入／Excel 匯入**；**X̄-R**（子群組 2～10）與**個別值 I-MR** 管制圖，界限自動計算或凍結；**Cp／Cpk／Pp／Ppk**、超規格數與估計不良 ppm，支援單邊規格；8 條判異規則（Western Electric／Nelson）可逐條開關，排除點需填原因；新異常**通知負責人與 SPC 群組**、確認與結案、**一鍵開品質異常單**；進料檢驗依廠商算 Cpk，**Cpk 不足列入廠商品質**；首頁待辦與**每週摘要**；建議項目、檢驗單與作業指導書的 SPC 連結；Excel 與 SPC 報告 PDF | ✅ 完成 |
 | P81 管制計畫（Control Plan） | 每份零件或組立圖面一份管制計畫（草稿、發行、開新版）：工序、特性、規格、評估量測技術、量具、樣本數、頻率、管制方法、反應計畫；從 **DFMEA 失效模式、檢驗項目、作業指導書扭力／量測項帶入特性**並保留連結；**特殊特性 CC／SC**（依嚴重度與 AP 建議），標記顯示在檢驗單、指導書、組裝紀錄與現場平板、SPC 與 DFMEA；**覆蓋率與缺口檢查**（沒有量具或量具失效、CC／SC 沒有 SPC、DFMEA 高風險未涵蓋、來源已移除），必須處理的缺口擋發行；新檢驗單改用管制計畫的檢驗項目；文件改版、DFMEA 重新確認、指導書發行時**需重新確認**（確認沿用或開新版）；首頁待辦；AIAG 欄位 Excel 與橫式 PDF | ✅ 完成 |
 | P82 左側選單分類重整 | 選單改成**依功能分類的可收合子選單**（設計開發、圖面與文件、審核與發行、變更管理、品質管理、生產與現場、售後服務、料件與供應商、報表與管理、系統設定），類別內依作業順序排列；開頁自動展開所在類別並記住展開狀態；**選單搜尋**（含別名，Enter 直接開啟）；**常用功能釘選**（最多 15 項，存在伺服器，換電腦也跟著走）；整個選單可收合成圖示窄欄 | ✅ 完成 |
+| P83 控制器參數與精度補償版本 | **機種參數範本**（機種＋控制器一份：標準值、允許範圍、重要參數，可從備份檔或 Excel 帶入）；**每台機台參數與補償表版本**（上傳備份檔、手動編輯、從範本建立、還原舊版；修改原因必填；原始檔保留下載）；解析 **FANUC、Siemens 840D、Heidenhain、三菱 M80／M800** 備份檔，含螺距誤差與反向間隙補償；依範本檢查偏離、重要參數超出範圍通知與首頁待辦；兩版比對（參數差異、補償曲線疊圖）；**精度校正工單**校正前後比對，完成前要存校正後版本；**平板**查看並下載備份檔 | ✅ 完成 |
 
 ## 架構
 
@@ -1098,6 +1099,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**控制器參數（P83）**：
+- 資料表（migration 0066）：`param_templates`（機種＋控制器唯一，`rev` 每次存檔加 1）、`param_template_items`（參數號、軸、標準值、`min_value`／`max_value`、`critical`）、`machine_param_sets`（機台版本：`params`／`comp` JSON、原始檔 `file_key`、來源 manual／file／template／restore／calibration、`service_order_id`＋`phase` before／after、存檔時算好的 `deviation_count`／`critical_count`）。
+- 解析在 `backend/app/services/cnc_params.py`（純函式）：FANUC CNC-PARA.TXT（`N01020Q1A1P88A2P89`；`N1xxxx` 螺距補償依 3620～3624 換算位置；1851 反向間隙）、Siemens 840D `.ARC/.INI`（`$MA_…[n,AXk]=v`；`$AA_ENC_COMP` 與 `_STEP/_MIN`；`$MA_BACKLASH`）、Heidenhain MP 檔與 `.COM/.CMP` 補償表（MP710 反向間隙）、三菱 `#參數號 [名稱] [軸 值…]`（#4000 起設定組、#5001 起補償量、#2011 反向間隙）；讀不懂的行收在 warnings 不擋存檔。Excel 讀「參數號、軸、值」或「軸、種類、位置、補償量」欄。
+- API：`/api/param-templates`（GET／POST、`/{id}` GET／PUT／DELETE、`/{id}/import`、`/{id}/export.xlsx`）；`/api/machines/{mid}/params`（GET 摘要、POST 存版〔manual／template／restore〕、`/upload` 上傳備份檔、`/parse` 預覽、`/diff?a=&b=`、`/{ver}`、`/{ver}/file`、`/{ver}/export.xlsx`）；`/api/machine-params/settings`（管理員：`require_after`）。
+- 權限：工程師以上存版與編輯範本；精度校正工單被指派的人可以存掛在該工單上的版本；其他人只能看和下載。
+- 精度校正工單詳細資料多 `cal_params`（校正前／後版本、差異、校正後偏離項目）；機台已有參數版本且 `require_after` 開啟（預設）時，沒有校正後版本擋完成。首頁 `machine_params_deviation`：我建立的機台或我存的目前版本有重要參數偏離。
 
 **左側選單（P82）**：
 - 選單定義集中在 `frontend/src/lib/nav.tsx`（key、路徑、名稱、圖示、是否限管理員、搜尋別名），依功能分 10 類，類別內依作業順序（SOP）排列；目前頁面的選取由路徑推導（`/documents?mine=1` 算「我簽出的文件」、`/reviews?tab=inbox` 算「我的待辦」）。

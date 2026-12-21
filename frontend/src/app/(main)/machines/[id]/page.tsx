@@ -12,6 +12,7 @@ import MachineSpares from "@/components/MachineSpares";
 import MachineAssembly from "@/components/MachineAssembly";
 import MachineShipPackage from "@/components/MachineShipPackage";
 import MachineService from "@/components/MachineService";
+import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
 import RetrofitActions from "@/components/RetrofitActions";
 import {
@@ -266,6 +267,9 @@ export default function MachinePage() {
       <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}`} />
 
       <MachineService serial={m.serial} key={`svc-${m.status}-${m.shipped_on ?? ""}`} />
+
+      <MachineParams machineId={m.id} />
+
       <QualityIssueCard machineId={m.id} />
 
       <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={m.can_edit} key={m.config_frozen_at ?? ""} />
