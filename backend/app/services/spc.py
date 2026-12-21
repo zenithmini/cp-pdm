@@ -1010,7 +1010,7 @@ def import_excel(db: Session, user: User, c: SpcCharacteristic, data: bytes, app
 # ---------------------------------------------------------------- 輸出
 
 
-def brief(c: SpcCharacteristic, res: dict | None = None, open_alarms: int = 0) -> dict:
+def brief(c: SpcCharacteristic, res: dict | None = None, open_alarms: int = 0, special: str = "") -> dict:
     cap = (res or {}).get("capability") or {}
     d = c.document
     return {"id": c.id, "number": c.number, "name": c.name, "source": c.source, "source_label": SOURCES[c.source],
@@ -1019,7 +1019,8 @@ def brief(c: SpcCharacteristic, res: dict | None = None, open_alarms: int = 0) -
             "spec_text": _spec_text(c), "subgroup_size": _n(c), "status": c.status, "status_label": STATUS[c.status],
             "owner": {"id": c.owner.id, "name": _name(c.owner)} if c.owner else None, "cpk_target": c.cpk_target,
             "cpk": cap.get("cpk"), "ppk": cap.get("ppk"), "count": cap.get("count", 0), "enough": cap.get("enough", False),
-            "cpk_low": cap.get("low", False), "open_alarms": open_alarms, "frozen": (c.baseline or {}).get("mode") == "frozen"}
+            "cpk_low": cap.get("low", False), "open_alarms": open_alarms, "frozen": (c.baseline or {}).get("mode") == "frozen",
+            "special": special}
 
 
 def _open_counts(db: Session) -> dict[int, int]:
@@ -1043,12 +1044,15 @@ def search(db: Session, source: str | None = None, status: str | None = None, al
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(SpcCharacteristic.name.ilike(like) | SpcCharacteristic.number.ilike(like))
+    from app.services import control_plans
+
     oc = _open_counts(db)
+    sp = control_plans.special_index(db)
     out = []
     for c in db.scalars(stmt).all():
         if alarm and not oc.get(c.id):
             continue
-        b = brief(c, analyze(db, c, points(db, c), cfg), oc.get(c.id, 0))
+        b = brief(c, analyze(db, c, points(db, c), cfg), oc.get(c.id, 0), sp.get((c.document_id, c.match_key), ""))
         if low and not b["cpk_low"]:
             continue
         out.append(b)
@@ -1074,8 +1078,11 @@ def detail(db: Session, c: SpcCharacteristic, user: User, since: date | None = N
     for p in res["points"]:
         g = gauges.get(p["gauge_id"])
         p["gauge"] = g.number if g else ""
+    from app.services import control_plans
+
     oc = _open_counts(db)
-    return {**brief(c, res, oc.get(c.id, 0)), **res, "baseline_size": c.baseline_size, "rules": c.rules or [], "note": c.note,
+    special = control_plans.special_map(db, c.document_id).get(c.match_key, "") if c.document_id else ""
+    return {**brief(c, res, oc.get(c.id, 0), special), **res, "baseline_size": c.baseline_size, "rules": c.rules or [], "note": c.note,
             "rule_labels": RULES, "created_by": _name(c.created_by), "created_at": _iso(c.created_at),
             "filters": {"suppliers": sorted({p["supplier"] for p in allp if p["supplier"]}),
                         "gauges": [{"id": g.id, "number": g.number, "name": g.name} for g in gauges.values()]},

@@ -36,6 +36,7 @@ import {
   CloudServerOutlined,
   DashboardOutlined,
   LineChartOutlined,
+  ProfileOutlined,
   DiffOutlined,
   InboxOutlined,
   PartitionOutlined,
@@ -169,6 +170,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "quality",
     "gauges",
     "spc",
+    "control-plans",
     "submittals",
     "paper-copies",
     "lessons",
@@ -427,6 +429,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "spc",
           icon: <LineChartOutlined />,
           label: <Link href="/spc">量測統計 SPC</Link>,
+        },
+        {
+          key: "control-plans",
+          icon: <ProfileOutlined />,
+          label: <Link href="/control-plans">管制計畫</Link>,
         },
         {
           key: "timesheets",

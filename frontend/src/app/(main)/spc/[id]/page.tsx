@@ -32,6 +32,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { CapabilityCards, ControlChart, Histogram, SPC_COLORS as C, fmt } from "@/components/Spc";
 import SpcAlarms from "@/components/SpcAlarms";
+import { SpecialTag } from "@/components/ControlPlan";
 import { api, apiForm, authUrl, type SpcDetail, type SpcImportResult, type SpcPoint, type SpcRule, type User } from "@/lib/api";
 
 const KIND_FILTERS: Record<string, { value: string; label: string }[]> = {
@@ -347,6 +348,7 @@ function SpcDetailInner() {
             <span>
               {d.number} {d.name}
             </span>
+            <SpecialTag mark={d.special} />
             <Tag>{d.source_label}</Tag>
             {d.status === "paused" && <Tag>已暫停</Tag>}
             {d.frozen && (

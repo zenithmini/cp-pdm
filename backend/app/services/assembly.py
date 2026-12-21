@@ -273,7 +273,10 @@ def wi_brief(wi: WorkInstruction) -> dict:
 
 
 def wi_out(wi: WorkInstruction) -> dict:
+    from app.services import control_plans
+
     steps = [step_out(s) for s in wi.steps]
+    control_plans.annotate_steps(control_plans.session_of(wi), wi.document_id, steps)  # P81：CC／SC 標記
     return {**wi_brief(wi), "note": wi.note, "steps": steps,
             "problems": release_problems([{**s, "checks": s["checks"]} for s in steps]) if wi.status == "draft" else []}
 
@@ -430,6 +433,9 @@ def release_wi(db: Session, wi: WorkInstruction, user: User) -> WorkInstruction:
     wi.based_on_revision = latest.revision
     db.flush()
     audit.log(db, user, "wi_release", "work_instruction", wi.id, number=wi.number, rev=wi.rev, revision=latest.revision)
+    from app.services import control_plans
+
+    control_plans.on_wi_released(db, wi, user)  # P81：管制計畫需重新確認
     return wi
 
 
@@ -788,6 +794,9 @@ def record_out(r: AssemblyRecord) -> dict:
         out["done"] = _entry_out(em.get((s["seq"], DONE)))
         out["missing"] = step_missing(s, em)
         steps.append(out)
+    from app.services import control_plans
+
+    control_plans.annotate_steps(control_plans.session_of(r), r.document_id, steps)  # P81：CC／SC 標記
     return {**record_brief(r), "based_on_revision": (r.snapshot or {}).get("based_on_revision"), "steps": steps,
             "deviation_note": r.deviation_note, "deviation_by": _name(r.deviation_by)}
 

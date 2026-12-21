@@ -40,6 +40,7 @@ import {
   type SpcDocLink,
 } from "@/lib/api";
 import { SpcLinkTag } from "@/components/Spc";
+import { SpecialTag } from "@/components/ControlPlan";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const STATUS_COLOR: Record<string, string> = { draft: "default", released: "green", obsolete: "red" };
@@ -71,7 +72,15 @@ export function WiStepView({ step, extra, spc }: {
               pagination={false}
               dataSource={step.checks}
               columns={[
-                { title: "檢查項", dataIndex: "label" },
+                {
+                  title: "檢查項",
+                  render: (_, c) => (
+                    <>
+                      <SpecialTag mark={c.special} />
+                      {c.label}
+                    </>
+                  ),
+                },
                 { title: "種類", width: 70, render: (_, c) => WI_CHECK_KINDS[c.kind] },
                 { title: "規格", render: (_, c) => c.spec || "—" },
                 {

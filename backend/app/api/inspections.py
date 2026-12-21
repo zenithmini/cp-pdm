@@ -94,7 +94,10 @@ def suppliers(db: DB, _: CurrentUser, start: date | None = None, end: date | Non
 
 @router.get("/inspections/template")
 def template(db: DB, _: CurrentUser, document_id: int):
-    return {"items": qc.last_items(db, document_id)}
+    from app.services import control_plans
+
+    cp = control_plans.template_items(db, document_id)
+    return {"items": cp or qc.last_items(db, document_id), "from_control_plan": bool(cp)}
 
 
 @router.post("/inspections", status_code=201)

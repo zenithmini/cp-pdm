@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { CpkTag } from "@/components/Spc";
+import { SpecialTag } from "@/components/ControlPlan";
 import SpcAlarms from "@/components/SpcAlarms";
 import { api, type SpcAlarm, type SpcBrief, type SpcSuggestion, type SpcVendor } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -123,7 +124,7 @@ function List() {
         data-testid="spc-table"
         columns={[
           { title: "編號", width: 100, render: (_, c) => <Link href={`/spc/${c.id}`}>{c.number}</Link> },
-          { title: "名稱", render: (_, c) => <>{c.name}{c.supplier && <Tag style={{ marginLeft: 6 }}>{c.supplier}</Tag>}</> },
+          { title: "名稱", render: (_, c) => <><SpecialTag mark={c.special} />{c.name}{c.supplier && <Tag style={{ marginLeft: 6 }}>{c.supplier}</Tag>}</> },
           { title: "來源", dataIndex: "source_label", width: 120 },
           { title: "規格", dataIndex: "spec_text", width: 180 },
           { title: "點數", dataIndex: "count", width: 70, align: "right" },

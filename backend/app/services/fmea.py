@@ -543,6 +543,9 @@ def confirm(db: Session, f: Fmea, user: User) -> None:
     db.refresh(f)
     audit.log(db, user, "fmea_confirm", "fmea", f.id, number=f.number, version=f.version.label if f.version else None,
               h=counts(f)["H"])
+    from app.services import control_plans
+
+    control_plans.on_fmea_confirmed(db, f, user)  # P81：管制計畫需重新確認
 
 
 def reopen(db: Session, f: Fmea, user: User) -> None:

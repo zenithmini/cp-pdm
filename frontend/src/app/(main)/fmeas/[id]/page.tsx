@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import FmeaActionDrawer from "@/components/FmeaActionDrawer";
+import { FmeaCoverage } from "@/components/ControlPlan";
 import FmeaEditor, { fromDrafts, toDrafts, type FmeaDraft } from "@/components/FmeaEditor";
 import { ApCounts, FmeaStatusTag } from "@/components/FmeaTags";
 import { api, type Fmea, type FmeaSettings } from "@/lib/api";
@@ -216,6 +217,7 @@ export default function FmeaPage() {
           }}
         />
       </Card>
+      {f.rows && <FmeaCoverage fmeaId={f.id} documentId={f.document.id} rows={f.rows} />}
       <FmeaActionDrawer
         fmea={f}
         row={acting}
