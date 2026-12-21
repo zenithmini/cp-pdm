@@ -31,6 +31,8 @@ class MachineIn(BaseModel):
     note: str | None = None
     options: list[int] | str | None = None  # P48：選項 id 清單或「MOTOR=M15;GUARD=A」
     reason: str | None = None  # 修改已凍結機台的配置時的原因
+    doc_lang: str | None = None  # P84：出貨文件語言 zh-TW／en／zh-CN
+    doc_bilingual: bool | None = None
 
 
 class OptionsIn(BaseModel):

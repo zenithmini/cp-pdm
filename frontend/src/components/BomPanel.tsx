@@ -13,6 +13,7 @@ import { Alert, App, Button, Dropdown, Empty, Modal, Segmented, Space, Spin, Tab
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { langItems } from "@/components/LangExport";
 import BomEditor, { nodeToRow, rowToLine } from "@/components/BomEditor";
 import BomImportModal from "@/components/BomImportModal";
 import BomCompare from "@/components/BomCompare";
@@ -128,8 +129,8 @@ export default function BomPanel({
           <Dropdown
             menu={{
               items: [
-                { key: "single", label: <a href={exportUrl("single")}>單階 BOM</a> },
-                { key: "multi", label: <a href={exportUrl("multi")}>多階 BOM（含子組立）</a> },
+                { key: "single", label: "單階 BOM", children: langItems(exportUrl("single"), "bom-export-single") },
+                { key: "multi", label: "多階 BOM（含子組立）", children: langItems(exportUrl("multi"), "bom-export-multi") },
               ],
             }}
           >

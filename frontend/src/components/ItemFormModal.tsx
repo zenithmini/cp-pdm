@@ -2,6 +2,7 @@
 
 import { App, AutoComplete, Button, Col, Form, Input, InputNumber, Modal, Row, Space, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
+import TranslationCard from "@/components/TranslationCard";
 import ReuseSuggest from "@/components/ReuseSuggest";
 import { api, type Item, type ReuseCandidate, type ItemFieldsIn, type Material, type ProcessOption } from "@/lib/api";
 
@@ -225,6 +226,7 @@ export default function ItemFormModal({
           />
         )}
       </Form>
+      {item && <TranslationCard kind="item" id={item.id} editable />}
     </Modal>
   );
 }

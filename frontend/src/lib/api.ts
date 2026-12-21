@@ -1128,7 +1128,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary";
+export type AiFeature = "ask" | "extract" | "summary" | "translate";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1136,7 +1136,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
@@ -4249,6 +4249,8 @@ export interface Machine {
   options_snapshot: OptionSnapshot[];
   options_text: string;
   options_label: string;
+  doc_lang: DocLang;
+  doc_bilingual: boolean;
 }
 export interface MachineLine {
   id: number;
@@ -6940,6 +6942,7 @@ export interface ShipDocDef {
   revision_mode: ShipRevMode;
   revision_mode_label: string;
   sort: number;
+  lang: DocLang | "";
 }
 export interface ShipDocDefs {
   model: WiDocBrief;
@@ -6969,18 +6972,28 @@ export interface ShipRecordItem {
   record: Pick<AssemblyRecordBrief, "id" | "number" | "status" | "done" | "step_total" | "fail" | "deviation" | "completed_by" | "completed_at"> | null;
 }
 export interface ShipSection {
-  key: "cert" | "config" | "final_test" | "assembly" | "docs" | "spares";
+  key: "cert" | "config" | "final_test" | "assembly" | "docs" | "spares" | "translation";
   label: string;
   status: ShipSectionStatus;
   status_label: string;
   note: string;
   items?: (ShipDocItem | ShipRecordItem)[];
   count?: number;
+  // P84：translation 部分
+  lang?: DocLang;
+  missing?: number;
+  suggested?: number;
+  total?: number;
+  samples?: string[];
+  link?: string;
 }
 export interface ShipPreview {
   sections: ShipSection[];
   problems: string[];
   ready: boolean;
+  lang: DocLang;
+  lang_label: string;
+  bilingual: boolean;
 }
 export type ShipPackageStatus = "draft" | "approved" | "cancelled";
 export const SHIP_PACKAGE_STATUS: Record<ShipPackageStatus, { label: string; color: string }> = {
@@ -7010,6 +7023,8 @@ export interface ShipPackageBrief {
   link: { state: "none" | "active" | "expired"; url: string | null; expires_on: string | null };
   downloads: number;
   changes: string[];
+  lang: DocLang;
+  bilingual: boolean;
 }
 export interface ShipPackage extends ShipPackageBrief {
   cert_note: string;
@@ -7033,6 +7048,7 @@ export interface ShipDocsSettings {
   watermark: boolean;
   watermark_text: string;
   cert_note: string;
+  require_translations: boolean;
 }
 export interface ShipPublic {
   company: string;
@@ -7045,6 +7061,8 @@ export interface ShipPublic {
   expires_on: string | null;
   pages: number;
   contents: { label: string; note: string }[];
+  lang: DocLang;
+  bilingual: boolean;
 }
 
 // ---------------------------------------------------------------- P77：機台服務履歷與保固
@@ -8009,4 +8027,91 @@ export interface CalParams {
   diff: ParamDiff | null;
   after_check: ParamCheckRow[];
   required: boolean;
+}
+
+// ---------------------------------------------------------------- P84：多語對照與翻譯
+
+export type DocLang = "zh-TW" | "en" | "zh-CN";
+export type TargetLang = "en" | "zh-CN";
+export const DOC_LANGS: Record<DocLang, string> = { "zh-TW": "繁體中文", en: "English", "zh-CN": "简体中文" };
+export const TARGET_LANGS: TargetLang[] = ["en", "zh-CN"];
+export type TermStatus = "" | "suggested" | "confirmed";
+export const TERM_STATUS: Record<TermStatus, { label: string; color: string }> = {
+  "": { label: "未翻譯", color: "default" },
+  suggested: { label: "AI 建議", color: "warning" },
+  confirmed: { label: "已確認", color: "success" },
+};
+export type TermCategory = "part" | "term" | "phrase" | "unit";
+export interface GlossaryTerm {
+  id: number;
+  zh: string;
+  en: string;
+  zh_cn: string;
+  en_status: TermStatus;
+  cn_status: TermStatus;
+  category: TermCategory;
+  category_label: string;
+  note: string;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+export interface GlossaryList {
+  items: GlossaryTerm[];
+  categories: Record<TermCategory, string>;
+  langs: Record<DocLang, string>;
+}
+export type TrKind = "document" | "item" | "part";
+export type TrState = "confirmed" | "glossary" | "suggested" | "auto" | "missing";
+export const TR_STATE: Record<TrState, { label: string; color: string }> = {
+  confirmed: { label: "已確認", color: "success" },
+  glossary: { label: "詞庫", color: "cyan" },
+  suggested: { label: "AI 建議（未確認）", color: "warning" },
+  auto: { label: "自動轉簡體", color: "blue" },
+  missing: { label: "缺翻譯", color: "error" },
+};
+export interface TrRow {
+  kind: TrKind;
+  kind_label: string;
+  id: number;
+  number: string;
+  zh: string;
+  text: string;
+  status: "" | "suggested" | "confirmed";
+  source: string;
+  state: TrState;
+  state_label: string;
+  effective: string;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+export interface TrWorkbench {
+  lang: TargetLang;
+  scope: string;
+  counts: Record<TrState, number>;
+  total: number;
+  rows: TrRow[];
+  truncated: boolean;
+}
+export interface TrLangInfo {
+  text: string;
+  status: "" | "suggested" | "confirmed";
+  source: string;
+  state: TrState;
+  state_label: string;
+  effective: string;
+  updated_by: string | null;
+}
+export interface TrObject {
+  kind: TrKind;
+  id: number;
+  kind_label: string;
+  number: string;
+  zh: string;
+  langs: Record<TargetLang, TrLangInfo>;
+  shared: boolean;
+}
+export interface AiSuggestResult {
+  saved: number;
+  missing?: number;
+  manual?: ManualPayload;
 }

@@ -43,6 +43,15 @@ export default function ShipDocsSettingsCard() {
               出貨檢查要求已核准的出貨文件包
             </Checkbox>
           </Form.Item>
+          <Form.Item extra="機台的出貨文件語言是英文或簡體時，出貨組態與備品的品名要有確認過的譯名才能核准（簡體自動轉換不算缺）。">
+            <Checkbox
+              checked={cfg.require_translations ?? true}
+              onChange={(e) => set({ require_translations: e.target.checked })}
+              data-testid="ship-require-translations"
+            >
+              外語文件包要求品名翻譯都已確認
+            </Checkbox>
+          </Form.Item>
           <Form.Item label="品保核准群組" extra="有設定時只有這個群組的成員可以核准；空白表示工程師以上都可以核准。">
             <Select
               allowClear
@@ -64,7 +73,7 @@ export default function ShipDocsSettingsCard() {
               <Input value={cfg.watermark_text} maxLength={40} disabled={!cfg.watermark} onChange={(e) => set({ watermark_text: e.target.value })} style={{ width: 200 }} />
             </Space>
           </Form.Item>
-          <Form.Item label="合格聲明預設文字" extra="新建立的文件包會帶入，核准前可以個別修改。">
+          <Form.Item label="合格聲明預設文字" extra="新建立的文件包會帶入，核准前可以個別修改。外語版用內建譯文（維持預設文字時）或詞庫中整句相符的譯文。">
             <Input.TextArea rows={3} maxLength={2000} value={cfg.cert_note} onChange={(e) => set({ cert_note: e.target.value })} />
           </Form.Item>
           <Typography.Paragraph type="secondary">隨機文件清單在機種文件頁的「隨機文件」分頁設定；出廠檢驗用機種的「作業指導書 → 出廠檢驗」。</Typography.Paragraph>

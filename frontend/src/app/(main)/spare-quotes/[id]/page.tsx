@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import LangExportButton from "@/components/LangExport";
 import { money } from "@/components/MachineSpares";
 import { api, SPARE_CATEGORY, SPARE_QUOTE_STATUS, type SpareQuote, type SpareQuoteLine } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -137,9 +138,7 @@ export default function SpareQuotePage() {
         }
         extra={
           <Space wrap>
-            <Button icon={<DownloadOutlined />} href={`/api/spare-quotes/${q.id}/export.xlsx`}>
-              匯出 Excel
-            </Button>
+            <LangExportButton url={`/api/spare-quotes/${q.id}/export.xlsx`} follow="跟隨機台的出貨文件語言" testid="quote-export" />
             {canEdit(user) && q.status === "draft" && (
               <Popconfirm title="送出報價？送出後不能修改明細" onConfirm={() => status("sent")}>
                 <Button type="primary" loading={busy} data-testid="sq-send">

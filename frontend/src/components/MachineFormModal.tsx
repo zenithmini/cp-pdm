@@ -1,11 +1,11 @@
 "use client";
 
-import { App, Col, DatePicker, Form, Input, Modal, Row, Select, Typography } from "antd";
+import { App, Col, DatePicker, Form, Input, Modal, Row, Select, Switch, Typography } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import OptionPicker from "@/components/OptionPicker";
-import { api, type MachineDetail, type MachineStatus } from "@/lib/api";
+import { api, DOC_LANGS, type DocLang, type MachineDetail, type MachineStatus } from "@/lib/api";
 
 type Values = {
   serial: string;
@@ -18,6 +18,8 @@ type Values = {
   shipped_on?: dayjs.Dayjs | null;
   note?: string;
   options?: number[];
+  doc_lang: DocLang;
+  doc_bilingual: boolean;
 };
 
 const day = (d?: dayjs.Dayjs | null) => (d ? d.format("YYYY-MM-DD") : null);
@@ -39,6 +41,7 @@ export default function MachineFormModal({
   const [saving, setSaving] = useState(false);
   const status = Form.useWatch("status", form);
   const model = Form.useWatch("model", form);
+  const docLang = Form.useWatch("doc_lang", form);
   const modelId = model?.[0];
   const [hasOptions, setHasOptions] = useState(false);
 
@@ -58,8 +61,10 @@ export default function MachineFormModal({
             shipped_on: machine.shipped_on ? dayjs(machine.shipped_on) : null,
             note: machine.note,
             options: machine.options,
+            doc_lang: machine.doc_lang ?? "zh-TW",
+            doc_bilingual: !!machine.doc_bilingual,
           }
-        : { status: "building", model: [] },
+        : { status: "building", model: [], doc_lang: "zh-TW", doc_bilingual: false },
     );
   }, [open, machine, form]);
 
@@ -80,6 +85,8 @@ export default function MachineFormModal({
       built_on: day(v.built_on),
       shipped_on: day(v.shipped_on),
       note: v.note ?? "",
+      doc_lang: v.doc_lang ?? "zh-TW",
+      doc_bilingual: v.doc_lang !== "zh-TW" && !!v.doc_bilingual,
       ...(hasOptions && !frozen ? { options: v.options ?? [] } : {}),
     };
     setSaving(true);
@@ -207,6 +214,21 @@ export default function MachineFormModal({
         {frozen && machine?.options_label && (
           <Typography.Paragraph type="secondary">選配：{machine.options_label}（已凍結，請由管理員在機台頁修改配置）</Typography.Paragraph>
         )}
+        <Row gutter={12}>
+          <Col span={10}>
+            <Form.Item name="doc_lang" label="出貨文件語言" extra="外銷機台選英文或簡體，出貨文件包與匯出會用譯名">
+              <Select
+                data-testid="machine-doc-lang"
+                options={(Object.keys(DOC_LANGS) as DocLang[]).map((l) => ({ value: l, label: DOC_LANGS[l] }))}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={14}>
+            <Form.Item name="doc_bilingual" label="雙語（外文＋繁體中文並列）" valuePropName="checked">
+              <Switch disabled={docLang === "zh-TW"} data-testid="machine-doc-bilingual" />
+            </Form.Item>
+          </Col>
+        </Row>
         <Form.Item name="note" label="備註">
           <Input.TextArea rows={2} />
         </Form.Item>

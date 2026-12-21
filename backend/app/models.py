@@ -2313,6 +2313,9 @@ class Machine(Base):
     warranty_until: Mapped[date | None] = mapped_column(Date)
     warranty_note: Mapped[str] = mapped_column(Text, default="", server_default="")
     warranty_reminded_on: Mapped[date | None] = mapped_column(Date)
+    # P84 出貨文件語言：zh-TW / en / zh-CN；雙語＝外語與中文並列
+    doc_lang: Mapped[str] = mapped_column(String(8), default="zh-TW", server_default="zh-TW")
+    doc_bilingual: Mapped[bool] = mapped_column(default=False, server_default=false())
     note: Mapped[str] = mapped_column(Text, default="")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -3742,6 +3745,7 @@ class ShipDocDef(Base):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     label: Mapped[str] = mapped_column(String(100), default="")
     revision_mode: Mapped[str] = mapped_column(String(10), default="machine")  # machine：照機台組態版次 / latest：最新發行版
+    lang: Mapped[str] = mapped_column(String(8), default="", server_default="")  # P84："" 所有語言；zh-TW / en / zh-CN 只隨該語言機台
 
     model_document: Mapped[Document] = relationship(foreign_keys=[model_document_id])
     document: Mapped[Document] = relationship(foreign_keys=[document_id])
@@ -4400,3 +4404,44 @@ class MachineParamSet(Base):
     machine: Mapped[Machine] = relationship()
     service_order: Mapped["ServiceOrder | None"] = relationship()
     created_by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P84 多語系
+
+
+class GlossaryTerm(Base):
+    """多語對照詞庫：繁中原文 → 英文、簡體中文；狀態 "" 未翻、suggested AI 建議、confirmed 已確認。"""
+
+    __tablename__ = "glossary_terms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    zh: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    en: Mapped[str] = mapped_column(String(500), default="")
+    zh_cn: Mapped[str] = mapped_column(String(500), default="")
+    en_status: Mapped[str] = mapped_column(String(10), default="")
+    cn_status: Mapped[str] = mapped_column(String(10), default="")
+    category: Mapped[str] = mapped_column(String(10), default="term")  # part / term / phrase / unit
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    updated_by: Mapped[User | None] = relationship()
+
+
+class Translation(Base):
+    """個別物件（文件、料號、外購件）的品名翻譯。"""
+
+    __tablename__ = "translations"
+    __table_args__ = (UniqueConstraint("kind", "ref_id", "lang"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), index=True)  # document / item / part
+    ref_id: Mapped[int] = mapped_column(Integer, index=True)
+    lang: Mapped[str] = mapped_column(String(8))  # en / zh-CN
+    text: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(10), default="suggested")  # suggested / confirmed
+    source: Mapped[str] = mapped_column(String(10), default="manual")  # manual / ai / import / glossary
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    updated_by: Mapped[User | None] = relationship()
