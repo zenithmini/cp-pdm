@@ -98,6 +98,14 @@ export default function HomePage() {
     ...(c.warranty_expiring
       ? [{ key: "warranty_expiring", title: "即將到期的保固", value: c.warranty_expiring, href: "/service?tab=warranty" }]
       : []),
+    ...(c.quality_mine ? [{ key: "quality_mine", title: "我負責的品質異常", value: c.quality_mine, href: "/quality?mine=1" }] : []),
+    ...(c.quality_actions ? [{ key: "quality_actions", title: "品質異常行動項目", value: c.quality_actions, href: "/quality?status=open" }] : []),
+    ...(c.quality_to_approve
+      ? [{ key: "quality_to_approve", title: "品質異常待核准結案", value: c.quality_to_approve, href: "/quality?status=pending_approval" }]
+      : []),
+    ...(c.quality_vendor_replied
+      ? [{ key: "quality_vendor_replied", title: "廠商已回覆 8D 待審", value: c.quality_vendor_replied, href: "/quality?mine=1" }]
+      : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
       : []),

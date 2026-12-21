@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import InspectionItemsEditor, { fromDrafts, toDrafts, type QcDraft } from "@/components/InspectionItemsEditor";
 import { InspectionCompleteModal } from "@/components/InspectionModals";
 import LessonFromSource from "@/components/LessonFromSource";
+import QualityFromSource from "@/components/QualityFromSource";
 import QcResultTag from "@/components/QcResultTag";
 import { api, QC_KINDS, type Inspection } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -140,6 +141,7 @@ export default function InspectionPage() {
               </Popconfirm>
             )}
             {ngResult && canEdit(user) && <LessonFromSource sourceType="inspection" sourceId={x.id} label="轉成設計經驗" />}
+            {ngResult && <QualityFromSource sourceType="inspection" sourceId={x.id} />}
             {x.can_reopen && (
               <Button onClick={() => post("reopen", "已重新開啟")} data-testid="qc-reopen">
                 重新開啟

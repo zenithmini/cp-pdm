@@ -37,6 +37,7 @@ import {
   type ProtoStatus,
   type User,
 } from "@/lib/api";
+import QualityFromSource from "@/components/QualityFromSource";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export function SeverityTag({ s }: { s: string }) {
@@ -221,6 +222,7 @@ export default function ProtoIssueDrawer({
 
           {editor && (
             <Space wrap style={{ marginBottom: 12 }} data-testid="proto-actions">
+              <QualityFromSource sourceType="prototype_issue" sourceId={it.id} />
               {s === "open" && <Button onClick={() => setStatus("analyzing")}>開始分析</Button>}
               {(s === "open" || s === "analyzing") && <Button onClick={() => setStatus("countermeasure")}>進入對策</Button>}
               {s === "countermeasure" && (

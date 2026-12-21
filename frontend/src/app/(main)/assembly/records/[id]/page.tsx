@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import QualityFromSource from "@/components/QualityFromSource";
 import { WiStepView } from "@/components/WorkInstructionTab";
 import { api, authUrl, WI_CHECK_KINDS, type AssemblyCheck, type AssemblyRecord } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -68,6 +69,7 @@ export default function AssemblyRecordPage() {
         }
         extra={
           <Space>
+            <QualityFromSource sourceType="assembly_record" sourceId={r.id} enabled={r.fail > 0 || !!r.deviation_note} />
             {r.status === "in_progress" && (
               <Button href={`/shop?r=${r.id}`} target="_blank">
                 在現場平板開啟

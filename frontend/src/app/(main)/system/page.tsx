@@ -11,6 +11,7 @@ import ShopSettingsCard from "@/components/ShopSettingsCard";
 import AssemblySettingsCard from "@/components/AssemblySettingsCard";
 import ShipDocsSettingsCard from "@/components/ShipDocsSettingsCard";
 import ServiceSettingsCard from "@/components/ServiceSettingsCard";
+import QualitySettingsCard from "@/components/QualitySettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
 import PortalSettingsCard from "@/components/PortalSettingsCard";
@@ -252,6 +253,7 @@ export default function SystemPage() {
       <AssemblySettingsCard />
       <ShipDocsSettingsCard />
       <ServiceSettingsCard />
+      <QualitySettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />

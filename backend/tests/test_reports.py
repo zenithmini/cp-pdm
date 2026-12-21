@@ -77,6 +77,7 @@ def test_dashboard_is_personal(client, admin, make_user):
         "gates_to_sign": 0, "gate_conditions": 0, "gate_conditions_overdue": 0, "go_live": 0, "feedback": 0, "feedback_replies": 0,
         "maintenance_due": 0, "import_plans_due": 0, "signoff_pending": 0, "assembly_open": 0, "ship_packages_pending": 0,
         "service_assigned": 0, "warranty_expiring": 0,
+        "quality_mine": 0, "quality_actions": 0, "quality_to_approve": 0, "quality_vendor_replied": 0,
     }
     assert eng["checkouts"][0]["number"] == "RSH320AC0000" and eng["checkouts"][0]["days"] == 0
     assert eng["ecrs"][0]["priority"] == "high"

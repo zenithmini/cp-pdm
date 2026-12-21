@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import QualityIssueCard from "@/components/QualityIssueCard";
 import MachineFormModal from "@/components/MachineFormModal";
 import MachineSpares from "@/components/MachineSpares";
 import MachineAssembly from "@/components/MachineAssembly";
@@ -265,6 +266,7 @@ export default function MachinePage() {
       <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}`} />
 
       <MachineService serial={m.serial} key={`svc-${m.status}-${m.shipped_on ?? ""}`} />
+      <QualityIssueCard machineId={m.id} />
 
       <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={m.can_edit} key={m.config_frozen_at ?? ""} />
 
