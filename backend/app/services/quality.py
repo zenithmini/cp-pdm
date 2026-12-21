@@ -49,7 +49,7 @@ CATEGORIES = {"dimension": "尺寸", "appearance": "外觀", "function": "功能
               "document": "文件", "other": "其他"}
 RESP = {"unknown": "未判定", "internal": "內部", "vendor": "廠商", "customer": "客戶"}
 SOURCES = {"manual": "手動", "assembly_record": "組裝紀錄", "inspection": "檢驗單", "field_report": "現場回報", "service_order": "服務工單",
-           "prototype_issue": "試作問題", "gauge": "量具校正"}
+           "prototype_issue": "試作問題", "gauge": "量具校正", "spc_alarm": "SPC 異常"}
 STATUS = {"open": "D1-D2 問題描述", "containment": "D3 圍堵", "analysis": "D4 原因分析", "action": "D5-D6 對策",
           "verify": "D7 預防再發", "pending_approval": "D8 待核准", "closed": "已結案", "cancelled": "已作廢"}
 FLOW = ["open", "containment", "analysis", "action", "verify", "pending_approval"]
@@ -440,7 +440,11 @@ def source_draft(db: Session, source_type: str, source_id: int) -> tuple[dict, d
         from app.services import gauges
 
         return gauges.quality_draft(db, source_id)
-    fail(422, "來源只能是組裝紀錄、檢驗單、現場回報、服務工單、試作問題或量具校正")
+    if source_type == "spc_alarm":
+        from app.services import spc
+
+        return spc.quality_draft(db, source_id)
+    fail(422, "來源只能是組裝紀錄、檢驗單、現場回報、服務工單、試作問題、量具校正或 SPC 異常")
 
 
 def existing_for(db: Session, source_type: str, source_id: int) -> QualityIssue | None:
@@ -456,7 +460,12 @@ def create_from_source(db: Session, user: User, source_type: str, source_id: int
     if exist:
         fail(409, f"這筆{SOURCES.get(source_type, '')}已經開過品質異常單 {exist.number}")
     fields, source = source_draft(db, source_type, source_id)
-    return create(db, user, {**{k: v for k, v in fields.items() if v not in (None, "")}, **(data or {})}, source)
+    x = create(db, user, {**{k: v for k, v in fields.items() if v not in (None, "")}, **(data or {})}, source)
+    if source_type == "spc_alarm":
+        from app.services import spc
+
+        spc.link_issue(db, source_id, x.id)
+    return x
 
 
 def for_source(db: Session, source_type: str, source_id: int) -> dict | None:
@@ -1032,7 +1041,18 @@ def _source_link(x: QualityIssue) -> str | None:
         return None
     return {"assembly_record": f"/assembly/records/{x.source_id}", "inspection": f"/inspections/{x.source_id}",
             "field_report": f"/field-reports/{x.source_id}", "service_order": f"/service/{x.source_id}",
-            "gauge": f"/gauges/{x.source_id}"}.get(x.source_type)
+            "gauge": f"/gauges/{x.source_id}"}.get(x.source_type) or _spc_link(x)
+
+
+def _spc_link(x: QualityIssue) -> str | None:
+    if x.source_type != "spc_alarm":
+        return None
+    from sqlalchemy.orm import object_session
+
+    from app.models import SpcAlarm
+
+    a = object_session(x).get(SpcAlarm, x.source_id) if object_session(x) else None
+    return f"/spc/{a.characteristic_id}" if a else None
 
 
 def detail(db: Session, x: QualityIssue, user: User) -> dict:
@@ -1190,12 +1210,29 @@ def vendor_stats(db: Session, since: date | None = None, until: date | None = No
         e["cost"] += t["total"]
         e["recoverable"] += t["recoverable"]
         e["recovered"] += t["recovered"]
+    # P80：進料檢驗管制項目的 Cpk 併入廠商品質（不分期間，看目前的製程能力）
+    from app.services import spc
+
+    cap = {}
+    for v in spc.vendor_capability(db):
+        if v["vendor"]:
+            e = cap.setdefault(v["vendor"]["id"], {"vendor": v["vendor"], "cpk_items": 0, "cpk_low": 0, "cpk_worst": None})
+            e["cpk_items"] += v["cpk_items"]
+            e["cpk_low"] += v["cpk_low"]
+            if v["worst_cpk"] is not None:
+                e["cpk_worst"] = v["worst_cpk"] if e["cpk_worst"] is None else min(e["cpk_worst"], v["worst_cpk"])
+    for vid, cv in cap.items():
+        if vid not in g and cv["cpk_items"]:
+            g[vid] = {"vendor": cv["vendor"], "count": 0, "open": 0, "vendor_responsible": 0, "requested": 0, "replied": 0,
+                      "reply_days": [], "cost": 0.0, "recoverable": 0.0, "recovered": 0.0}
     out = []
     for vid, e in g.items():
         d = e.pop("reply_days")
+        cv = cap.get(vid) or {}
         out.append({**e, "reply_rate": round(e["replied"] / e["requested"], 3) if e["requested"] else None,
-                    "avg_reply_days": round(sum(d) / len(d), 1) if d else None, "repeats": rep.get(vid, 0)})
-    out.sort(key=lambda e: (-e["count"], -e["cost"]))
+                    "avg_reply_days": round(sum(d) / len(d), 1) if d else None, "repeats": rep.get(vid, 0),
+                    "cpk_items": cv.get("cpk_items", 0), "cpk_low": cv.get("cpk_low", 0), "cpk_worst": cv.get("cpk_worst")})
+    out.sort(key=lambda e: (-e["count"], -e["cpk_low"], -e["cost"]))
     return out
 
 
@@ -1223,11 +1260,12 @@ def export_excel(db: Session, since: date | None = None, until: date | None = No
         [x.number, COSTS[c.kind], c.qty or "", c.amount, "是" if c.recoverable else "", c.recovered_amount or "", c.note]
         for x in rows for c in x.costs], [14, 10, 8, 12, 8, 12, 40])
     vs = vendor_stats(db, since, until)
-    head = ["廠商", "件數", "未結案", "廠商責任", "請回覆", "已回覆", "回覆率", "平均回覆天數", "重複發生", "損失成本", "可求償", "已求償"]
+    head = ["廠商", "件數", "未結案", "廠商責任", "請回覆", "已回覆", "回覆率", "平均回覆天數", "重複發生", "損失成本", "可求償", "已求償",
+            "Cpk 不足"]
     _sheet(wb, "廠商品質", head, [
         [v["vendor"]["name"], v["count"], v["open"], v["vendor_responsible"], v["requested"], v["replied"],
          f"{v['reply_rate']:.0%}" if v["reply_rate"] is not None else "", v["avg_reply_days"] or "", v["repeats"], v["cost"], v["recoverable"],
-         v["recovered"]] for v in vs], [24, 6, 8, 8, 8, 8, 8, 12, 8, 12, 12, 12])
+         v["recovered"], f"{v['cpk_low']}/{v['cpk_items']}" if v["cpk_items"] else ""] for v in vs], [24, 6, 8, 8, 8, 8, 8, 12, 8, 12, 12, 12, 10])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
