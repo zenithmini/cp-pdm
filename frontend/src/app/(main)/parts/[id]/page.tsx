@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
 import { App, Button, Card, Descriptions, Space, Spin, Tag } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
+import TranslationCard from "@/components/TranslationCard";
 import ErpStatusTag from "@/components/ErpStatusTag";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -110,6 +111,8 @@ export default function PartPage() {
       </Card>
 
       <PartLifecycleCard partId={part.id} editable={editable} onChanged={() => load()} />
+
+      <TranslationCard kind="part" id={part.id} editable={editable} />
 
       {part.part_class && part.part_class.spec_fields.length > 0 && (
         <Card title="規格">

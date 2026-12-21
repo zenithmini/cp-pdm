@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Empty, Space, Table, Tag, Typography } from "
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import LangExportButton from "@/components/LangExport";
 import LifecycleTag from "@/components/LifecycleTag";
 import { api, SPARE_CATEGORY, type MachineSpares as Data, type SpareLine, type SpareQuote } from "@/lib/api";
 
@@ -58,9 +59,7 @@ export default function MachineSpares({
         frozen &&
         lines.length > 0 && (
           <Space>
-            <Button icon={<DownloadOutlined />} href={`/api/machines/${machineId}/spares.xlsx`}>
-              匯出 Excel
-            </Button>
+            <LangExportButton url={`/api/machines/${machineId}/spares.xlsx`} testid="machine-spares-export" />
             {canEdit && (
               <Button type="primary" icon={<FileAddOutlined />} loading={busy} onClick={quote} data-testid="machine-spares-quote">
                 建立報價單

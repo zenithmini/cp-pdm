@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, LockOutlined } from "@ant-design/icons";
+import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, LockOutlined, TranslationOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Empty, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
@@ -18,6 +18,7 @@ import RetrofitActions from "@/components/RetrofitActions";
 import {
   api,
   MACHINE_CATEGORY_COLOR,
+  DOC_LANGS,
   MACHINE_STATUS_COLOR,
   type MachineDetail,
   type MachineEcnRow,
@@ -111,6 +112,12 @@ export default function MachinePage() {
           <Space>
             <span data-testid="machine-title">機台 {m.serial}</span>
             <Tag color={MACHINE_STATUS_COLOR[m.status]}>{m.status_label}</Tag>
+            {m.doc_lang && m.doc_lang !== "zh-TW" && (
+              <Tag icon={<TranslationOutlined />} color="geekblue" data-testid="machine-lang">
+                出貨文件 {DOC_LANGS[m.doc_lang]}
+                {m.doc_bilingual ? "＋中文" : ""}
+              </Tag>
+            )}
             {m.config_frozen_at ? (
               <Tag icon={<LockOutlined />} color="purple">
                 組態已凍結
@@ -264,7 +271,7 @@ export default function MachinePage() {
 
       <MachineAssembly serial={m.serial} key={`asm-${m.status}`} />
 
-      <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}`} />
+      <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}-${m.doc_lang}-${m.doc_bilingual}`} />
 
       <MachineService serial={m.serial} key={`svc-${m.status}-${m.shipped_on ?? ""}`} />
 

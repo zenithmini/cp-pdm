@@ -5,9 +5,13 @@ import { Alert, App, Button, Input, Select, Space, Table, Tag, Typography } from
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
-import { api, SHIP_REV_MODES, type ShipDocDefs, type ShipRevMode, type WiDocBrief } from "@/lib/api";
+import { api, DOC_LANGS, SHIP_REV_MODES, type DocLang, type ShipDocDefs, type ShipRevMode, type WiDocBrief } from "@/lib/api";
 
-type Row = { document: WiDocBrief; label: string; revision_mode: ShipRevMode };
+type Row = { document: WiDocBrief; label: string; revision_mode: ShipRevMode; lang: DocLang | "" };
+const langOptions = [
+  { value: "", label: "所有語言" },
+  ...(Object.keys(DOC_LANGS) as DocLang[]).map((k) => ({ value: k, label: `只限${DOC_LANGS[k]}` })),
+];
 const modeOptions = (Object.keys(SHIP_REV_MODES) as ShipRevMode[]).map((k) => ({ value: k, label: SHIP_REV_MODES[k] }));
 
 /** 文件頁「隨機文件」分頁（P76）：機種出貨時要附給客戶的文件（使用手冊、外形圖、迴路圖…）。 */
@@ -23,7 +27,7 @@ export default function ShipDocDefsTab({ docId, editable }: { docId: number; edi
     api<ShipDocDefs>(`/api/ship-docs/models/${docId}/defs`)
       .then((d) => {
         setData(d);
-        setRows(d.items.map((x) => ({ document: x.document, label: x.label, revision_mode: x.revision_mode })));
+        setRows(d.items.map((x) => ({ document: x.document, label: x.label, revision_mode: x.revision_mode, lang: x.lang ?? "" })));
         setDirty(false);
       })
       .catch((e) => message.error(e.message));
@@ -54,7 +58,7 @@ export default function ShipDocDefsTab({ docId, editable }: { docId: number; edi
         doc_type: d.doc_type,
         released_revision: d.latest_released_version?.revision ?? null,
       };
-      change([...rows, { document: doc, label: d.title, revision_mode: "machine" }]);
+      change([...rows, { document: doc, label: d.title, revision_mode: "machine", lang: "" }]);
       setPick([]);
     } catch (e) {
       message.error((e as Error).message);
@@ -63,7 +67,7 @@ export default function ShipDocDefsTab({ docId, editable }: { docId: number; edi
   async function copyFrom(modelId: number) {
     try {
       const src = await api<ShipDocDefs>(`/api/ship-docs/models/${modelId}/defs`);
-      change(src.items.map((x) => ({ document: x.document, label: x.label, revision_mode: x.revision_mode })));
+      change(src.items.map((x) => ({ document: x.document, label: x.label, revision_mode: x.revision_mode, lang: x.lang ?? "" })));
       message.info(`已帶入 ${src.model.full_number} 的 ${src.items.length} 份，確認後按儲存`);
     } catch (e) {
       message.error((e as Error).message);
@@ -74,7 +78,7 @@ export default function ShipDocDefsTab({ docId, editable }: { docId: number; edi
     try {
       const d = await api<ShipDocDefs>(`/api/ship-docs/models/${docId}/defs`, {
         method: "PUT",
-        json: { items: rows.map((r) => ({ document_id: r.document.id, label: r.label, revision_mode: r.revision_mode })) },
+        json: { items: rows.map((r) => ({ document_id: r.document.id, label: r.label, revision_mode: r.revision_mode, lang: r.lang })) },
       });
       setData(d);
       setDirty(false);
@@ -165,6 +169,22 @@ export default function ShipDocDefsTab({ docId, editable }: { docId: number; edi
                 />
               ) : (
                 SHIP_REV_MODES[r.revision_mode]
+              ),
+          },
+          {
+            title: "語言版本",
+            width: 150,
+            render: (_, r, i) =>
+              editable ? (
+                <Select
+                  value={r.lang}
+                  options={langOptions}
+                  style={{ width: 140 }}
+                  onChange={(v) => change(rows.map((x, j) => (j === i ? { ...x, lang: v } : x)))}
+                  data-testid={`ship-def-lang-${i}`}
+                />
+              ) : (
+                langOptions.find((o) => o.value === r.lang)?.label
               ),
           },
           ...(editable

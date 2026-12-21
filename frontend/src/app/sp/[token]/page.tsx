@@ -7,6 +7,41 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ShipPublic } from "@/lib/api";
 
+// P84：外銷機台依文件包語言顯示（英文、簡體；雙語時並列）
+const TEXT: Record<string, { en: string; cn: string }> = {
+  出貨文件: { en: "Shipping Documents", cn: "出货文件" },
+  機台: { en: "Machine", cn: "机台" },
+  機種: { en: "Model", cn: "机种" },
+  客戶: { en: "Customer", cn: "客户" },
+  出貨日期: { en: "Shipping Date", cn: "出货日期" },
+  文件包編號: { en: "Package No.", cn: "文件包编号" },
+  品保核准: { en: "QA Approval", cn: "品保核准" },
+  連結有效至: { en: "Link Valid Until", cn: "链接有效至" },
+  下載合併PDF: { en: "Download PDF", cn: "下载合并 PDF" },
+  頁: { en: "pages", cn: "页" },
+  下載zip: { en: "Download ZIP (individual files and Excel)", cn: "下载 zip（含个别文件与 Excel）" },
+  文件內容: { en: "Contents", cn: "文件内容" },
+  保存: {
+    en: "Please keep these documents. Contact our sales or service staff if you have any questions.",
+    cn: "请妥善保存本文件；如有疑问请与原厂业务或服务人员联络。",
+  },
+};
+const ZH: Record<string, string> = {
+  下載合併PDF: "下載合併 PDF",
+  頁: "頁",
+  下載zip: "下載 zip（含個別檔案與 Excel）",
+  保存: "請妥善保存本文件；如有疑問請與原廠業務或服務人員聯絡。",
+};
+
+function translator(lang: string | undefined, bilingual: boolean | undefined) {
+  return (k: string) => {
+    const zh = ZH[k] ?? k;
+    const t = lang === "en" ? TEXT[k]?.en : lang === "zh-CN" ? TEXT[k]?.cn : undefined;
+    if (!t) return zh;
+    return bilingual && t !== zh ? `${t}／${zh}` : t;
+  };
+}
+
 /** 客戶出貨文件包（P76）：免登入，下載合併 PDF 或 zip。 */
 export default function ShipPackagePublicPage() {
   const { token } = useParams<{ token: string }>();
@@ -48,31 +83,32 @@ export default function ShipPackagePublicPage() {
     );
   }
   if (!data) return wrap(<Spin />);
+  const t = translator(data.lang, data.bilingual);
 
   return wrap(
     <Space direction="vertical" size={12} style={{ width: "100%" }} data-testid="sp-view">
       <Card>
         <Typography.Title level={4} style={{ marginTop: 0 }}>
-          機台 {data.serial} 出貨文件
+          {t("機台")} {data.serial} {t("出貨文件")}
         </Typography.Title>
         <Descriptions column={{ xs: 1, sm: 2 }} size="small">
-          <Descriptions.Item label="機種">{data.model}</Descriptions.Item>
-          <Descriptions.Item label="客戶">{data.customer || "—"}</Descriptions.Item>
-          <Descriptions.Item label="出貨日期">{data.shipped_on ?? "—"}</Descriptions.Item>
-          <Descriptions.Item label="文件包編號">{data.number}</Descriptions.Item>
-          <Descriptions.Item label="品保核准">{data.approved_at ? dayjs(data.approved_at).format("YYYY-MM-DD") : "—"}</Descriptions.Item>
-          <Descriptions.Item label="連結有效至">{data.expires_on ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("機種")}>{data.model}</Descriptions.Item>
+          <Descriptions.Item label={t("客戶")}>{data.customer || "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("出貨日期")}>{data.shipped_on ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("文件包編號")}>{data.number}</Descriptions.Item>
+          <Descriptions.Item label={t("品保核准")}>{data.approved_at ? dayjs(data.approved_at).format("YYYY-MM-DD") : "—"}</Descriptions.Item>
+          <Descriptions.Item label={t("連結有效至")}>{data.expires_on ?? "—"}</Descriptions.Item>
         </Descriptions>
         <Space wrap style={{ marginTop: 12 }}>
           <Button type="primary" size="large" icon={<FilePdfOutlined />} href={`${base}/pdf`} data-testid="sp-pdf">
-            下載合併 PDF（{data.pages} 頁）
+            {t("下載合併PDF")}（{data.pages} {t("頁")}）
           </Button>
           <Button size="large" icon={<FileZipOutlined />} href={`${base}/zip`} data-testid="sp-zip">
-            下載 zip（含個別檔案與 Excel）
+            {t("下載zip")}
           </Button>
         </Space>
       </Card>
-      <Card title="文件內容" size="small">
+      <Card title={t("文件內容")} size="small">
         <List
           size="small"
           dataSource={data.contents}
@@ -86,7 +122,7 @@ export default function ShipPackagePublicPage() {
           )}
         />
       </Card>
-      <Typography.Text type="secondary">請妥善保存本文件；如有疑問請與原廠業務或服務人員聯絡。</Typography.Text>
+      <Typography.Text type="secondary">{t("保存")}</Typography.Text>
     </Space>,
     data.company,
   );

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   authUrl,
+  DOC_LANGS,
   SHIP_PACKAGE_STATUS,
   SHIP_SECTION_STATUS,
   type ShipDocItem,
@@ -49,6 +50,23 @@ function SectionDetail({ s }: { s: ShipSection }) {
           </li>
         ))}
       </ul>
+    );
+  }
+  if (s.key === "translation") {
+    return (
+      <div style={{ marginTop: 4 }}>
+        {s.samples?.length ? (
+          <Typography.Text type="secondary">
+            例如：{s.samples.join("、")}
+            {(s.missing ?? 0) + (s.suggested ?? 0) > s.samples.length ? " 等" : ""}
+          </Typography.Text>
+        ) : null}
+        {s.link && (
+          <Link href={s.link} style={{ marginLeft: 8 }} data-testid="ship-translation-link">
+            到翻譯工作台補齊
+          </Link>
+        )}
+      </div>
     );
   }
   if ((s.key === "final_test" || s.key === "assembly") && s.items?.length) {
@@ -125,6 +143,12 @@ export default function MachineShipPackage({ serial }: { serial: string }) {
           <span>出貨文件包</span>
           {p && <Tag color={SHIP_PACKAGE_STATUS[p.status].color}>{p.number} {p.status_label}</Tag>}
           {p?.changes.length ? <Tag color="red">內容已變更</Tag> : null}
+          {(p?.status === "approved" ? p.lang : pv.lang) !== "zh-TW" && (
+            <Tag color="geekblue" data-testid="ship-lang">
+              {DOC_LANGS[(p?.status === "approved" ? p.lang : pv.lang) ?? "zh-TW"]}
+              {(p?.status === "approved" ? p.bilingual : pv.bilingual) ? "＋中文" : ""}
+            </Tag>
+          )}
         </Space>
       }
       data-testid="machine-ship-package"

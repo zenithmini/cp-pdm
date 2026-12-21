@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import TranslationCard from "@/components/TranslationCard";
 import GaugeDocCard from "@/components/GaugeDocCard";
 import QualityIssueCard from "@/components/QualityIssueCard";
 import HoursSummary from "@/components/HoursSummary";
@@ -381,6 +382,8 @@ export default function DocumentPage() {
       </Card>
 
       <DocItemCard docId={doc.id} editable={canEdit(user)} refresh={`${doc.state}-${latest.id}-${doc.title}`} />
+
+      <TranslationCard kind="document" id={doc.id} editable={canEdit(user)} />
 
       {doc.doc_type === "drawing_2d" && (
         <TitleblockCard

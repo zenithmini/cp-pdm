@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P83，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P84，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -87,6 +87,7 @@
 | P81 管制計畫（Control Plan） | 每份零件或組立圖面一份管制計畫（草稿、發行、開新版）：工序、特性、規格、評估量測技術、量具、樣本數、頻率、管制方法、反應計畫；從 **DFMEA 失效模式、檢驗項目、作業指導書扭力／量測項帶入特性**並保留連結；**特殊特性 CC／SC**（依嚴重度與 AP 建議），標記顯示在檢驗單、指導書、組裝紀錄與現場平板、SPC 與 DFMEA；**覆蓋率與缺口檢查**（沒有量具或量具失效、CC／SC 沒有 SPC、DFMEA 高風險未涵蓋、來源已移除），必須處理的缺口擋發行；新檢驗單改用管制計畫的檢驗項目；文件改版、DFMEA 重新確認、指導書發行時**需重新確認**（確認沿用或開新版）；首頁待辦；AIAG 欄位 Excel 與橫式 PDF | ✅ 完成 |
 | P82 左側選單分類重整 | 選單改成**依功能分類的可收合子選單**（設計開發、圖面與文件、審核與發行、變更管理、品質管理、生產與現場、售後服務、料件與供應商、報表與管理、系統設定），類別內依作業順序排列；開頁自動展開所在類別並記住展開狀態；**選單搜尋**（含別名，Enter 直接開啟）；**常用功能釘選**（最多 15 項，存在伺服器，換電腦也跟著走）；整個選單可收合成圖示窄欄 | ✅ 完成 |
 | P83 控制器參數與精度補償版本 | **機種參數範本**（機種＋控制器一份：標準值、允許範圍、重要參數，可從備份檔或 Excel 帶入）；**每台機台參數與補償表版本**（上傳備份檔、手動編輯、從範本建立、還原舊版；修改原因必填；原始檔保留下載）；解析 **FANUC、Siemens 840D、Heidenhain、三菱 M80／M800** 備份檔，含螺距誤差與反向間隙補償；依範本檢查偏離、重要參數超出範圍通知與首頁待辦；兩版比對（參數差異、補償曲線疊圖）；**精度校正工單**校正前後比對，完成前要存校正後版本；**平板**查看並下載備份檔 | ✅ 完成 |
+| P84 多語系文件與出貨資料 | 外銷用的**英文、簡體中文**：**對照詞庫**（零件名稱、術語、片語／檢驗項目、單位；Excel 匯入匯出）；**品名翻譯工作台**（全部、機種 BOM、機台範圍；直接編輯、批次確認、Excel 給外部翻譯）與文件、料號、外購件頁的多語品名卡片；**AI 建議、人工確認**（參考詞庫術語，確認後才用）；簡體沒有譯名時由繁體自動轉換；機台設定**出貨文件語言與雙語**，出貨文件包（合格證、出貨組態、檢驗紀錄、備品清單）依語言產生，缺確認譯名擋核准；隨機文件可指定語言版本；**BOM、機台備品清單、備品報價單多語匯出**（缺譯名標黃）；客戶下載頁依語言顯示 | ✅ 完成 |
 
 ## 架構
 
@@ -1099,6 +1100,15 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**多語系（P84）**：
+- 資料表（migration 0067）：`glossary_terms`（`zh` 唯一、`en`／`zh_cn`、`en_status`／`cn_status`〔空白、suggested、confirmed〕、`category` part／term／phrase／unit、`note`）、`translations`（`kind` document／item／part＋`ref_id`＋`lang` en／zh-CN 唯一、`text`、`status` suggested／confirmed、`source` manual／ai／import／glossary）；`machines` 加 `doc_lang`（zh-TW／en／zh-CN）與 `doc_bilingual`；`ship_doc_defs` 加 `lang`（空白＝所有語言）。
+- 服務在 `backend/app/services/i18n.py`：`LABELS`（出貨文件固定文字的英文；簡體一律由 OpenCC `tw2sp` 轉換）、`Translator`（選字順序：物件已確認譯名 → 詞庫整句相符且已確認 → 簡體用 OpenCC 台灣正體轉簡體〔auto〕→ 原文標 missing；`phrase()` 給檢驗項目、步驟、單位用）、`localize_table()`（Excel 匯出）。文件的譯名存在同號料號（`Item.number == Document.doc_number`）上，3D、2D 共用；沒有料號才存在文件本身。
+- 依賴：`opencc-python-reimplemented`（純 Python，寫在 `backend/requirements.txt`）。
+- API：`/api/glossary`（GET／POST、`/{id}` PUT／DELETE、`/confirm`、`/suggest`、`/import`、`/export.xlsx`）；`/api/translations`（GET 工作台：`lang`、`scope`＝all／`model:<文件 id>`／`machine:<序號>`、`status`＝todo／confirmed／glossary／suggested／auto／missing、`q`；PUT 批次存〔`confirm`〕；`/confirm`、`/suggest`〔每次最多 50 筆〕、`/import?lang=`、`/export.xlsx`）；`/api/translations/{kind}/{id}`（GET／PUT，文件會轉成料號）。工程師以上可以修改與確認，其他人只能看。
+- AI：新功能 `translate`「翻譯建議」（`app/services/ai/settings.py` 的 FEATURES）；系統提示附上與這批文字相關的已確認術語；結果一律存成 suggested；手動模式回傳 `manual`（task `translate`）。
+- 出貨文件包：PDF 依機台 `doc_lang`／`doc_bilingual` 產生（雙語寫成「English／中文」），檔名、書籤、zip 內路徑用該語言；`_resolve_doc` 只收語言空白或與機台相同的隨機文件。外語機台的預覽多一節 `translation`（缺譯名與 AI 建議未確認的數量、範例、工作台連結）；設定 `require_translations`（預設開啟）時列為缺少、擋核准，簡體自動轉換不算缺。核准快照記 `lang`、`bilingual` 與譯名雜湊 `names`，之後改語言或譯名列入 `changes`。`public_out` 帶 `lang`、`bilingual`，機種名稱用譯名。
+- 匯出：`/api/documents/{id}/bom/export?lang=&bilingual=`、`/api/machines/{id}/spares.xlsx?lang=&bilingual=`、`/api/spare-quotes/{id}/export.xlsx?lang=&bilingual=`（報價單沒帶 `lang` 時跟隨第一台機台的出貨文件語言）；外語時表頭翻譯、名稱換成譯名（雙語時在名稱後多一欄），缺確認譯名的儲存格標黃。
 
 **控制器參數（P83）**：
 - 資料表（migration 0066）：`param_templates`（機種＋控制器唯一，`rev` 每次存檔加 1）、`param_template_items`（參數號、軸、標準值、`min_value`／`max_value`、`critical`）、`machine_param_sets`（機台版本：`params`／`comp` JSON、原始檔 `file_key`、來源 manual／file／template／restore／calibration、`service_order_id`＋`phase` before／after、存檔時算好的 `deviation_count`／`critical_count`）。

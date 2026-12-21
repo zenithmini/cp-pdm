@@ -32,7 +32,7 @@ export function resetAiStatus() {
 }
 
 export function aiEnabled(status: AiStatus | null, feature: AiFeature) {
-  return !!status && status.features[feature].mode !== "off";
+  return !!status && !!status.features[feature] && status.features[feature].mode !== "off";
 }
 
 export function aiModeText(status: AiStatus | null, feature: AiFeature) {
