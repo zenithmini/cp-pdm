@@ -313,9 +313,21 @@ function Vendors() {
           { title: "損失成本", dataIndex: "cost", width: 100, align: "right", render: money },
           { title: "可求償", dataIndex: "recoverable", width: 100, align: "right", render: money },
           { title: "已求償", dataIndex: "recovered", width: 100, align: "right", render: money },
+          {
+            title: "製程能力",
+            width: 130,
+            render: (_, r) =>
+              r.cpk_items ? (
+                <Link href="/spc?tab=vendors">
+                  {r.cpk_low ? <Tag color="red">Cpk 不足 {r.cpk_low}/{r.cpk_items}</Tag> : <Tag color="green">Cpk 達標 {r.cpk_items} 項</Tag>}
+                </Link>
+              ) : (
+                "—"
+              ),
+          },
         ]}
       />
-      <Typography.Text type="secondary">廠商線上回覆 8D 是選填的；回覆率只計算有請廠商回覆的單。</Typography.Text>
+      <Typography.Text type="secondary">廠商線上回覆 8D 是選填的；回覆率只計算有請廠商回覆的單。製程能力來自 SPC 進料檢驗管制項目。</Typography.Text>
     </>
   );
 }

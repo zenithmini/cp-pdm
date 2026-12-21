@@ -35,6 +35,7 @@ import {
   ClusterOutlined,
   CloudServerOutlined,
   DashboardOutlined,
+  LineChartOutlined,
   DiffOutlined,
   InboxOutlined,
   PartitionOutlined,
@@ -167,6 +168,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "service",
     "quality",
     "gauges",
+    "spc",
     "submittals",
     "paper-copies",
     "lessons",
@@ -420,6 +422,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "gauges",
           icon: <DashboardOutlined />,
           label: <Link href="/gauges">量具與治具</Link>,
+        },
+        {
+          key: "spc",
+          icon: <LineChartOutlined />,
+          label: <Link href="/spc">量測統計 SPC</Link>,
         },
         {
           key: "timesheets",
