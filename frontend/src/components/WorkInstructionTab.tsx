@@ -23,6 +23,7 @@ import {
   Upload,
 } from "antd";
 import dayjs from "dayjs";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -36,12 +37,20 @@ import {
   type WiCheckKind,
   type WiStep,
   type WorkInstruction,
+  type SpcDocLink,
 } from "@/lib/api";
+import { SpcLinkTag } from "@/components/Spc";
+import { canEdit, useCurrentUser } from "@/lib/session";
 
 const STATUS_COLOR: Record<string, string> = { draft: "default", released: "green", obsolete: "red" };
 
 /** 一個步驟的唯讀顯示（文件頁預覽、組裝紀錄詳情共用）。 */
-export function WiStepView({ step, extra }: { step: WiStep; extra?: React.ReactNode }) {
+export function WiStepView({ step, extra, spc }: {
+  step: WiStep;
+  extra?: React.ReactNode;
+  /** P80：發行版的量測項顯示 SPC 連結 */
+  spc?: { links: SpcDocLink[]; documentId: number; canCreate: boolean };
+}) {
   return (
     <Card size="small" title={`步驟 ${step.seq}　${step.title}`} data-testid="wi-step-view" style={{ marginBottom: 12 }}>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
@@ -67,11 +76,23 @@ export function WiStepView({ step, extra }: { step: WiStep; extra?: React.ReactN
                 { title: "規格", render: (_, c) => c.spec || "—" },
                 {
                   title: "",
-                  width: 120,
+                  width: spc ? 200 : 120,
                   render: (_, c) => (
-                    <Space size={4}>
+                    <Space size={4} wrap>
                       {c.required && <Tag>必填</Tag>}
                       {c.photo && <Tag color="blue">拍照</Tag>}
+                      {spc && (c.kind === "torque" || c.kind === "measure") && (
+                        <>
+                          <SpcLinkTag links={spc.links} source="assembly" documentId={spc.documentId} matchKey={`${step.seq}:${c.key}`} canCreate={spc.canCreate} />
+                          {spc.links
+                            .filter((l) => l.source === "calibration" && l.match_key === `${step.seq}:${c.key}`)
+                            .map((l) => (
+                              <Link key={l.id} href={`/spc/${l.id}`}>
+                                <Tag color="geekblue">SPC 校正</Tag>
+                              </Link>
+                            ))}
+                        </>
+                      )}
                     </Space>
                   ),
                 },
@@ -348,6 +369,11 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
       .finally(() => setLoading(false));
   }, [docId, kind, message]);
   useEffect(load, [load]);
+  const user = useCurrentUser();
+  const [spcLinks, setSpcLinks] = useState<SpcDocLink[] | null>(null);
+  useEffect(() => {
+    api<SpcDocLink[]>(`/api/spc/by-document/${docId}`).then(setSpcLinks).catch(() => setSpcLinks(null));
+  }, [docId]);
 
   if (!data) return <Spin spinning={loading} />;
   const { released, draft } = data;
@@ -430,7 +456,7 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
               />
             )}
             {released.steps.map((s) => (
-              <WiStepView key={s.seq} step={s} />
+              <WiStepView key={s.seq} step={s} spc={spcLinks ? { links: spcLinks, documentId: docId, canCreate: canEdit(user) } : undefined} />
             ))}
           </Card>
         )}

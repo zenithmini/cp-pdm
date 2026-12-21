@@ -12,6 +12,7 @@ import AssemblySettingsCard from "@/components/AssemblySettingsCard";
 import ShipDocsSettingsCard from "@/components/ShipDocsSettingsCard";
 import ServiceSettingsCard from "@/components/ServiceSettingsCard";
 import GaugeSettingsCard from "@/components/GaugeSettingsCard";
+import SpcSettingsCard from "@/components/SpcSettingsCard";
 import QualitySettingsCard from "@/components/QualitySettingsCard";
 import SlowRequestsCard from "@/components/SlowRequestsCard";
 import MarkupSettingsCard from "@/components/MarkupSettingsCard";
@@ -256,6 +257,7 @@ export default function SystemPage() {
       <ServiceSettingsCard />
       <QualitySettingsCard />
       <GaugeSettingsCard />
+      <SpcSettingsCard />
       <PortalSettingsCard />
       <SubmittalSettingsCard />
       <PaperSettingsCard />

@@ -619,6 +619,10 @@ def save_entry(db: Session, r: AssemblyRecord, user: User, data: dict) -> Assemb
     db.flush()
     audit.log(db, user, "assembly_entry", "assembly_record", r.id, step=seq, key=key, before=before,
               after={"value": e.value, "text": e.text, "result": e.result})
+    if c["kind"] in NUMERIC:
+        from app.services import spc
+
+        spc.on_entry(db, r, e)  # P80：評估對應的 SPC 管制項目
     return e
 
 

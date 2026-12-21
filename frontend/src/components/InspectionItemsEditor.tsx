@@ -4,8 +4,9 @@ import { DeleteOutlined, PlusOutlined, SnippetsOutlined } from "@ant-design/icon
 import { App, Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
 import FitNominalInput, { convertFitRows } from "@/components/FitInput";
 import { GaugeSelect } from "@/components/Gauges";
+import { inspectionKey, SpcLinkTag } from "@/components/Spc";
 import { useState } from "react";
-import { qcJudgeItem, qcJudgeValue, qcLimits, type QcItem, type QcItemType, type QcMark } from "@/lib/api";
+import { qcJudgeItem, qcJudgeValue, qcLimits, type QcItem, type QcItemType, type QcMark, type SpcDocLink } from "@/lib/api";
 
 /** 編輯中的一列：數字欄位用字串，方便輸入負號與小數點。 */
 export interface QcDraft {
@@ -72,11 +73,14 @@ export default function InspectionItemsEditor({
   sampleSize,
   editable,
   onChange,
+  spc,
 }: {
   rows: QcDraft[];
   sampleSize: number;
   editable: boolean;
   onChange: (rows: QcDraft[]) => void;
+  /** P80：已完成的檢驗單顯示 SPC 連結 */
+  spc?: { links: SpcDocLink[]; documentId: number; canCreate: boolean };
 }) {
   const { message } = App.useApp();
   const [pasting, setPasting] = useState(false);
@@ -170,7 +174,12 @@ export default function InspectionItemsEditor({
             title: "檢驗項目",
             width: 180,
             render: (_, r, i) => (
-              <Input size="small" value={r.characteristic} readOnly={ro} placeholder="例：軸徑 φ20 h7" onChange={(e) => set(i, { characteristic: e.target.value })} data-testid={`qc-name-${i}`} />
+              <Space size={4} style={{ width: "100%" }}>
+                <Input size="small" value={r.characteristic} readOnly={ro} placeholder="例：軸徑 φ20 h7" onChange={(e) => set(i, { characteristic: e.target.value })} data-testid={`qc-name-${i}`} />
+                {spc && r.item_type === "variable" && (r.balloon || r.characteristic) && (
+                  <SpcLinkTag links={spc.links} source="inspection" documentId={spc.documentId} matchKey={inspectionKey(r)} canCreate={spc.canCreate} />
+                )}
+              </Space>
             ),
           },
           {

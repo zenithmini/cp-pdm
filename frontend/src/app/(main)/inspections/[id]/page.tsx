@@ -11,7 +11,7 @@ import { InspectionCompleteModal } from "@/components/InspectionModals";
 import LessonFromSource from "@/components/LessonFromSource";
 import QualityFromSource from "@/components/QualityFromSource";
 import QcResultTag from "@/components/QcResultTag";
-import { api, QC_KINDS, type Inspection } from "@/lib/api";
+import { api, QC_KINDS, type Inspection, type SpcDocLink } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export default function InspectionPage() {
@@ -26,6 +26,7 @@ export default function InspectionPage() {
   const [saving, setSaving] = useState(false);
   const [completing, setCompleting] = useState(false);
   const withOverride = useGaugeOverride(user.role === "admin");
+  const [spcLinks, setSpcLinks] = useState<SpcDocLink[] | null>(null);
 
   const apply = useCallback((r: Inspection) => {
     setX(r);
@@ -40,6 +41,10 @@ export default function InspectionPage() {
       .catch((e) => message.error(e.message));
   }, [id, apply, message]);
   useEffect(load, [load]);
+  const docId = x?.document?.id;
+  useEffect(() => {
+    if (docId) api<SpcDocLink[]>(`/api/spc/by-document/${docId}`).then(setSpcLinks).catch(() => setSpcLinks(null));
+  }, [docId]);
 
   const save = useCallback(async () => {
     if (!x) return null;
@@ -236,6 +241,7 @@ export default function InspectionPage() {
             setRows(r);
             setDirty(true);
           }}
+          spc={x.status === "completed" && spcLinks && docId ? { links: spcLinks, documentId: docId, canCreate: canEdit(user) } : undefined}
         />
       </Card>
 

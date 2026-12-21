@@ -399,6 +399,9 @@ def complete(db: Session, x: Inspection, user: User, result: str, disposition: s
     db.flush()
     db.refresh(x)
     audit.log(db, user, "qc_complete", "inspection", x.id, number=x.number, result=result, ng=s["ng"])
+    from app.services import spc
+
+    spc.on_inspection(db, x)  # P80：評估這份文件的 SPC 管制項目
     if result != "pass":
         d, v = x.document, x.version
         lines = _ng_lines(x)

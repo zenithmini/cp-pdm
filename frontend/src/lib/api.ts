@@ -1322,6 +1322,8 @@ export interface Dashboard {
     gauges_due?: number;
     gauges_borrowed?: number;
     fixtures_review?: number;
+    /** 未處理的 SPC 異常（P80） */
+    spc_alarms?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -7196,7 +7198,7 @@ export interface ServiceEvent {
 export type QiSeverity = "minor" | "major" | "critical";
 export type QiStatus = "open" | "containment" | "analysis" | "action" | "verify" | "pending_approval" | "closed" | "cancelled";
 export type QiStage = "containment" | "corrective" | "preventive";
-export type QiSourceType = "manual" | "assembly_record" | "inspection" | "field_report" | "service_order" | "prototype_issue" | "gauge";
+export type QiSourceType = "manual" | "assembly_record" | "inspection" | "field_report" | "service_order" | "prototype_issue" | "gauge" | "spc_alarm";
 export type QiVendorStatus = "none" | "requested" | "replied" | "accepted" | "rejected";
 export const QI_SEVERITY: Record<QiSeverity, { label: string; color: string }> = {
   critical: { label: "嚴重", color: "red" },
@@ -7385,6 +7387,10 @@ export interface QiVendorRow {
   cost: number;
   recoverable: number;
   recovered: number;
+  /** P80：進料檢驗管制項目的 Cpk（資料足夠的項目數、低於目標的項目數、最差 Cpk） */
+  cpk_items: number;
+  cpk_low: number;
+  cpk_worst: number | null;
 }
 export interface QiSettings {
   approver_group_id: number | null;
@@ -7527,4 +7533,187 @@ export interface GaugeImportResult {
   updated: number;
   rows: number;
   errors: { row: number; message: string }[];
+}
+
+// ---------------------------------------------------------------- P80 量測統計與製程能力（SPC）
+
+export type SpcSource = "inspection" | "assembly" | "calibration" | "manual";
+export type SpcRule = "r1" | "r2" | "r3" | "r4" | "r5" | "r6" | "r7" | "r8";
+
+export interface SpcSettings {
+  group_id: number | null;
+  group?: { id: number; name: string } | null;
+  cpk_target: number;
+  min_points: number;
+  rules: SpcRule[];
+  weekly_digest: boolean;
+  rule_labels?: Record<SpcRule, string>;
+}
+
+export interface SpcBrief {
+  id: number;
+  number: string;
+  name: string;
+  source: SpcSource;
+  source_label: string;
+  document: { id: number; full_number: string; title: string } | null;
+  match_key: string;
+  kind_filter: string;
+  supplier: string;
+  nominal: number | null;
+  usl: number | null;
+  lsl: number | null;
+  unit: string;
+  spec_text: string;
+  subgroup_size: number;
+  status: "active" | "paused";
+  status_label: string;
+  owner: { id: number; name: string } | null;
+  cpk_target: number;
+  cpk: number | null;
+  ppk: number | null;
+  count: number;
+  enough: boolean;
+  cpk_low: boolean;
+  open_alarms: number;
+  frozen: boolean;
+}
+
+export interface SpcPoint {
+  key: string;
+  label: string;
+  date: string;
+  values: number[];
+  x: number;
+  r: number | null;
+  excluded: boolean;
+  short: boolean;
+  exclude_reason: string;
+  supplier: string;
+  gauge_id: number | null;
+  gauge?: string;
+  ref: string;
+  link: string | null;
+  point_id: number | null;
+  rules: SpcRule[];
+}
+
+export interface SpcLimits {
+  cl: number;
+  ucl: number;
+  lcl: number;
+  r_cl: number;
+  r_ucl: number;
+  r_lcl: number;
+  sigma: number;
+  based_on: number;
+  source: "auto" | "frozen";
+  at: string | null;
+  by: string | null;
+}
+
+export interface SpcCapability {
+  count: number;
+  mean: number | null;
+  std: number | null;
+  sigma_within: number | null;
+  cp: number | null;
+  cpk: number | null;
+  pp: number | null;
+  ppk: number | null;
+  out_of_spec: number;
+  out_rate: number | null;
+  ppm: number | null;
+  enough: boolean;
+  min_points: number;
+  min: number | null;
+  max: number | null;
+  target: number;
+  low: boolean;
+}
+
+export interface SpcAlarm {
+  id: number;
+  characteristic: { id: number; number: string; name: string; unit: string };
+  rule: SpcRule;
+  rule_label: string;
+  point_key: string;
+  point_label: string;
+  detected_on: string;
+  value: number | null;
+  status: "open" | "acknowledged" | "closed";
+  status_label: string;
+  note: string;
+  by: string;
+  acknowledged_at: string | null;
+  created_at: string | null;
+  quality_issue: { id: number; number: string; status: string } | null;
+}
+
+export interface SpcDetail extends SpcBrief {
+  mode: "xbar_r" | "imr";
+  n: number;
+  limits: SpcLimits | null;
+  capability: SpcCapability;
+  histogram: { bins: { lo: number; hi: number; count: number }[]; curve: { x: number; y: number }[] };
+  points: SpcPoint[];
+  baseline_size: number;
+  rules: SpcRule[];
+  rule_labels: Record<SpcRule, string>;
+  note: string;
+  created_by: string;
+  created_at: string | null;
+  filters: { suppliers: string[]; gauges: { id: number; number: string; name: string }[] };
+  alarms: SpcAlarm[];
+  can_edit: boolean;
+  can_handle: boolean;
+  can_delete: boolean;
+}
+
+export interface SpcSuggestion {
+  source: SpcSource;
+  source_label: string;
+  document: { id: number; full_number: string; title: string };
+  match_key: string;
+  label: string;
+  spec_text: string;
+  unit: string;
+  count: number;
+}
+
+export interface SpcVendorItem {
+  characteristic: { id: number; number: string; name: string };
+  count: number;
+  enough: boolean;
+  cpk: number | null;
+  ppk: number | null;
+  target: number;
+  low: boolean;
+  out_of_spec: number;
+}
+
+export interface SpcVendor {
+  supplier: string;
+  vendor: { id: number; name: string; code: string } | null;
+  items: SpcVendorItem[];
+  cpk_items: number;
+  cpk_low: number;
+  worst_cpk: number | null;
+}
+
+export interface SpcDocLink {
+  id: number;
+  number: string;
+  source: SpcSource;
+  match_key: string;
+  kind_filter: string;
+  supplier: string;
+  status: string;
+}
+
+export interface SpcImportResult {
+  rows: { row: number; date: string | null; label: string; values: number[]; error: string }[];
+  ok: number;
+  errors: number;
+  applied: boolean;
 }

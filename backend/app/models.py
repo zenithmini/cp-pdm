@@ -4167,3 +4167,88 @@ class GaugeUse(Base):
     machine: Mapped["Machine | None"] = relationship()
     document: Mapped[Document | None] = relationship()
     by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P80 量測統計與製程能力（SPC）
+
+
+class SpcCharacteristic(Base):
+    """SPC 管制項目：從檢驗項目、組裝／出廠檢驗量測項、精度校正量測項或手動資料彙整量測值，畫管制圖並算製程能力。"""
+
+    __tablename__ = "spc_characteristics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    source: Mapped[str] = mapped_column(String(16), default="manual", index=True)  # inspection / assembly / calibration / manual
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    # 檢驗：b:泡泡號 或 n:項目名稱；組裝與校正：步驟序號:檢查項 key
+    match_key: Mapped[str] = mapped_column(String(240), default="")
+    kind_filter: Mapped[str] = mapped_column(String(16), default="")  # 檢驗種類或組裝紀錄種類，空白＝全部
+    supplier: Mapped[str] = mapped_column(String(200), default="")
+    nominal: Mapped[float | None] = mapped_column(Float)
+    usl: Mapped[float | None] = mapped_column(Float)
+    lsl: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16), default="mm")
+    subgroup_size: Mapped[int] = mapped_column(Integer, default=1)
+    baseline: Mapped[dict] = mapped_column(JSON, default=dict)  # 空＝自動以前 N 組計算；mode=frozen 時存凍結的界限
+    baseline_size: Mapped[int] = mapped_column(Integer, default=25)
+    excluded: Mapped[dict] = mapped_column(JSON, default=dict)  # 點 key → {reason, by, at}
+    cpk_target: Mapped[float] = mapped_column(Float, default=1.33)
+    rules: Mapped[list] = mapped_column(JSON, default=list)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(12), default="active", index=True)  # active / paused
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    document: Mapped[Document | None] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    points: Mapped[list["SpcPoint"]] = relationship(
+        back_populates="characteristic", order_by="SpcPoint.measured_on, SpcPoint.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class SpcPoint(Base):
+    """手動輸入或 Excel 匯入的量測點（一組子群組的值）。"""
+
+    __tablename__ = "spc_points"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    characteristic_id: Mapped[int] = mapped_column(ForeignKey("spc_characteristics.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(100), default="")
+    measured_on: Mapped[date] = mapped_column(Date, index=True)
+    values: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    characteristic: Mapped[SpcCharacteristic] = relationship(back_populates="points")
+    by: Mapped[User | None] = relationship()
+
+
+class SpcAlarm(Base):
+    """判異規則觸發的異常；同一規則同一點只建一次。"""
+
+    __tablename__ = "spc_alarms"
+    __table_args__ = (UniqueConstraint("characteristic_id", "rule", "point_key", name="uq_spc_alarm_point"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    characteristic_id: Mapped[int] = mapped_column(ForeignKey("spc_characteristics.id", ondelete="CASCADE"), index=True)
+    rule: Mapped[str] = mapped_column(String(8))
+    point_key: Mapped[str] = mapped_column(String(64))
+    point_label: Mapped[str] = mapped_column(String(200), default="")
+    detected_on: Mapped[date] = mapped_column(Date, index=True)
+    value: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open / acknowledged / closed
+    note: Mapped[str] = mapped_column(Text, default="")
+    quality_issue_id: Mapped[int | None] = mapped_column(ForeignKey("quality_issues.id", ondelete="SET NULL"), nullable=True)
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    characteristic: Mapped[SpcCharacteristic] = relationship()
+    quality_issue: Mapped["QualityIssue | None"] = relationship()
+    by: Mapped[User | None] = relationship()
