@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeftOutlined, DownloadOutlined } from "@ant-design/icons";
+import { SpecialTag } from "@/components/ControlPlan";
 import { Alert, App, Button, Card, Descriptions, Image, Input, Modal, Space, Spin, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
@@ -136,7 +137,15 @@ export default function AssemblyRecordPage() {
                 dataSource={s.checks}
                 locale={{ emptyText: "這一步沒有檢查項" }}
                 columns={[
-                  { title: "檢查項", dataIndex: "label" },
+                  {
+                    title: "檢查項",
+                    render: (_, c) => (
+                      <>
+                        <SpecialTag mark={c.special} />
+                        {c.label}
+                      </>
+                    ),
+                  },
                   { title: "種類", width: 60, render: (_, c) => WI_CHECK_KINDS[c.kind] },
                   { title: "規格", width: 170, render: (_, c) => c.spec || "—" },
                   {

@@ -5,6 +5,7 @@ import { App, Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typograp
 import FitNominalInput, { convertFitRows } from "@/components/FitInput";
 import { GaugeSelect } from "@/components/Gauges";
 import { inspectionKey, SpcLinkTag } from "@/components/Spc";
+import { SpecialTag } from "@/components/ControlPlan";
 import { useState } from "react";
 import { qcJudgeItem, qcJudgeValue, qcLimits, type QcItem, type QcItemType, type QcMark, type SpcDocLink } from "@/lib/api";
 
@@ -21,6 +22,8 @@ export interface QcDraft {
   gauge_id?: number | null;
   note: string;
   values: string[];
+  /** P81：管制計畫的特殊特性（唯讀，不送回後端） */
+  special?: string;
 }
 
 const s = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -39,11 +42,12 @@ export function toDrafts(items: QcItem[]): QcDraft[] {
     gauge_id: it.gauge_id ?? null,
     note: it.note,
     values: it.values.map(s),
+    special: it.special ?? "",
   }));
 }
 
 export function fromDrafts(rows: QcDraft[], sampleSize: number) {
-  return rows.map((r) => ({
+  return rows.map(({ special: _special, ...r }) => ({
     ...r,
     nominal: r.item_type === "variable" ? r.nominal.trim() || null : null,
     upper_tol: r.item_type === "variable" ? r.upper_tol.trim() || null : null,
@@ -175,6 +179,7 @@ export default function InspectionItemsEditor({
             width: 180,
             render: (_, r, i) => (
               <Space size={4} style={{ width: "100%" }}>
+                <SpecialTag mark={r.special} />
                 <Input size="small" value={r.characteristic} readOnly={ro} placeholder="例：軸徑 φ20 h7" onChange={(e) => set(i, { characteristic: e.target.value })} data-testid={`qc-name-${i}`} />
                 {spc && r.item_type === "variable" && (r.balloon || r.characteristic) && (
                   <SpcLinkTag links={spc.links} source="inspection" documentId={spc.documentId} matchKey={inspectionKey(r)} canCreate={spc.canCreate} />

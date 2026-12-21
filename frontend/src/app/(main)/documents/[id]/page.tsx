@@ -47,6 +47,7 @@ import DocOptions from "@/components/DocOptions";
 import DocSpares from "@/components/DocSpares";
 import ShipDocDefsTab from "@/components/ShipDocDefs";
 import WorkInstructionTab from "@/components/WorkInstructionTab";
+import ControlPlanTab from "@/components/ControlPlan";
 import CalcPackList from "@/components/CalcPackList";
 import DocTransmittals from "@/components/DocTransmittals";
 import WhereUsed from "@/components/WhereUsed";
@@ -569,6 +570,11 @@ export default function DocumentPage() {
                     key: "wi",
                     label: "作業指導書",
                     children: tab === "wi" ? <WorkInstructionTab docId={doc.id} editable={canEdit(user)} /> : null,
+                  },
+                  {
+                    key: "cp",
+                    label: "管制計畫",
+                    children: tab === "cp" ? <ControlPlanTab docId={doc.id} /> : null,
                   },
                   {
                     key: "ship-docs",

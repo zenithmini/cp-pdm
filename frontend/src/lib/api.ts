@@ -1324,6 +1324,8 @@ export interface Dashboard {
     fixtures_review?: number;
     /** 未處理的 SPC 異常（P80） */
     spc_alarms?: number;
+    /** 我建立或發行、需重新確認的管制計畫（P81） */
+    control_plans_review?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -3293,6 +3295,8 @@ export interface QcItem {
   max?: number | null;
   marks?: QcMark[];
   judge?: QcMark;
+  /** P81：發行中管制計畫標記的特殊特性 */
+  special?: SpecialMark;
 }
 export interface QcSummary {
   ok: number;
@@ -6775,6 +6779,8 @@ export interface WiCheck {
   photo: boolean;
   spec?: string;
   kind_label?: string;
+  /** P81：發行中管制計畫標記的特殊特性 */
+  special?: SpecialMark;
 }
 export interface WiStep {
   seq: number;
@@ -7577,6 +7583,8 @@ export interface SpcBrief {
   cpk_low: boolean;
   open_alarms: number;
   frozen: boolean;
+  /** P81：管制計畫的特殊特性 */
+  special?: SpecialMark;
 }
 
 export interface SpcPoint {
@@ -7717,3 +7725,130 @@ export interface SpcImportResult {
   errors: number;
   applied: boolean;
 }
+
+// ---------------------------------------------------------------- P81 管制計畫
+
+export type SpecialMark = "" | "CC" | "SC";
+export type CpPhase = "prototype" | "pre_launch" | "production";
+export type CpSource = "inspection" | "assembly" | "calibration" | "fmea" | "manual";
+export const CP_PHASES: Record<CpPhase, string> = { prototype: "試作", pre_launch: "量試", production: "量產" };
+export const CP_SOURCES: Record<CpSource, string> = {
+  inspection: "檢驗項目",
+  assembly: "指導書量測項",
+  calibration: "精度校正",
+  fmea: "DFMEA",
+  manual: "手動",
+};
+
+export interface CpRow {
+  id?: number;
+  seq?: number;
+  process: string;
+  characteristic: string;
+  char_type: "product" | "process";
+  special: SpecialMark;
+  nominal: number | null;
+  usl: number | null;
+  lsl: number | null;
+  unit: string;
+  spec_text: string;
+  spec?: string;
+  variable?: boolean;
+  method: string;
+  gauge_id: number | null;
+  gauge?: { id: number; number: string; name: string; validity: "valid" | "due_soon" | "invalid"; reason: string } | null;
+  sample_size: string;
+  frequency: string;
+  control_method: string;
+  reaction_plan: string;
+  source: CpSource;
+  source_label?: string;
+  match_key: string;
+  fmea_row_id: number | null;
+  note: string;
+}
+
+export interface CpGap {
+  level: "block" | "warn";
+  kind: string;
+  message: string;
+  seq: number | null;
+}
+
+export interface CpBrief {
+  id: number;
+  number: string;
+  rev: number;
+  title: string;
+  phase: CpPhase;
+  phase_label: string;
+  status: "draft" | "released" | "obsolete";
+  status_label: string;
+  document: { id: number; doc_number: string; full_number: string; title: string; doc_type: string; released_revision: string | null } | null;
+  based_on_revision: string | null;
+  stale: boolean;
+  needs_review: boolean;
+  review_reason: string;
+  row_count: number;
+  cc: number;
+  sc: number;
+  fmea: { id: number; number: string; title: string } | null;
+  created_by: string;
+  created_by_id: number | null;
+  released_by: string;
+  released_at: string | null;
+  updated_at: string | null;
+  blocking?: number;
+  warnings?: number;
+  coverage_pct?: number;
+}
+
+export interface ControlPlan extends CpBrief {
+  team: string;
+  note: string;
+  fmea_id: number | null;
+  rows: CpRow[];
+  gaps: { items: CpGap[]; blocking: number; warnings: number; coverage_pct: number; covered: number; total: number };
+  problems: string[];
+  can_edit?: boolean;
+}
+
+export interface DocumentControlPlan {
+  document: CpBrief["document"];
+  applicable: boolean;
+  released: ControlPlan | null;
+  draft: ControlPlan | null;
+  history: CpBrief[];
+  fmeas: { id: number; number: string; title: string; status: string }[];
+  can_edit: boolean;
+}
+
+export interface CpCandidates {
+  fmea: {
+    key: string;
+    fmea: { id: number; number: string };
+    item: string;
+    failure_mode: string;
+    effect: string;
+    severity: number | null;
+    ap: string;
+    suggest: SpecialMark;
+    high_risk: boolean;
+    in_plan: boolean;
+    row: Partial<CpRow>;
+  }[];
+  inspection: { key: string; balloon: string; characteristic: string; item_type: string; spec: string; in_plan: boolean; row: Partial<CpRow> }[];
+  assembly: {
+    key: string;
+    wi: { id: number; number: string; kind: string; kind_label: string };
+    step: number;
+    step_title: string;
+    label: string;
+    kind: string;
+    spec: string;
+    in_plan: boolean;
+    row: Partial<CpRow>;
+  }[];
+}
+
+export type CpFmeaCoverage = Record<string, { id: number; number: string; rev: number; status: string; special: SpecialMark; document_id: number }[]>;

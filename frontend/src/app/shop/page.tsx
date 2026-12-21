@@ -23,6 +23,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import FieldReportForm from "@/components/FieldReportForm";
 import { GaugeSelect, useGaugeOverride } from "@/components/Gauges";
 import ShopGaugeView from "@/components/ShopGaugeView";
+import { SpecialTag } from "@/components/ControlPlan";
 import ServiceOrderView from "@/components/ServiceOrderView";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import {
@@ -768,6 +769,7 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 220 }}>
           <div style={{ fontSize: 22, fontWeight: 700 }}>
+            <SpecialTag mark={c.special} style={{ fontSize: 16, padding: "2px 8px", verticalAlign: "middle" }} />
             {c.label}
             {c.required && <span style={{ color: "#ff4d4f", marginLeft: 6 }}>*</span>}
           </div>

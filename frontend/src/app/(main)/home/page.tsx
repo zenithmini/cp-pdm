@@ -109,6 +109,9 @@ export default function HomePage() {
     ...(c.gauges_due ? [{ key: "gauges_due", title: "即將到期的量具與治具", value: c.gauges_due, href: "/gauges?due=attention" }] : []),
     ...(c.gauges_borrowed ? [{ key: "gauges_borrowed", title: "我借用中的量具", value: c.gauges_borrowed, href: "/gauges?tab=borrowed" }] : []),
     ...(c.spc_alarms ? [{ key: "spc_alarms", title: "未處理的 SPC 異常", value: c.spc_alarms, href: "/spc?tab=alarms" }] : []),
+    ...(c.control_plans_review
+      ? [{ key: "control_plans_review", title: "需重新確認的管制計畫", value: c.control_plans_review, href: "/control-plans?needs_review=1" }]
+      : []),
     ...(c.fixtures_review ? [{ key: "fixtures_review", title: "圖面改版待確認的治具", value: c.fixtures_review, href: "/gauges?kind=tooling&due=invalid" }] : []),
     ...(c.maintenance_due
       ? [{ key: "maintenance_due", title: "例行維護到期", value: c.maintenance_due, href: "/maintenance?todo=1" }]
