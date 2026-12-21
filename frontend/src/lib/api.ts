@@ -1326,6 +1326,8 @@ export interface Dashboard {
     spc_alarms?: number;
     /** 我建立或發行、需重新確認的管制計畫（P81） */
     control_plans_review?: number;
+    /** 我負責的機台中，目前參數版本有重要參數偏離範本的（P83） */
+    machine_params_deviation?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -1339,6 +1341,7 @@ export interface Dashboard {
   };
   paper_recall?: PaperCopyBrief[];
   paper_loans?: (PaperCopyBrief & { role: "borrower" | "lender" })[];
+  machine_params_deviation?: { machine_id: number; serial: string; version: number; critical_count: number; deviation_count: number }[];
   field_reports?: FieldReport[];
   periodic_review?: PeriodicReviewDoc[];
   submittals?: (SubmittalBrief & { role: "reviewer" | "co_reviewer" | "creator" })[];
@@ -6730,6 +6733,8 @@ export interface ShopMachineRow {
   version: ShopVersion | null;
 }
 export interface ShopMachine {
+  /** P83：機台 id（舊的離線快取可能沒有） */
+  id?: number;
   serial: string;
   status: string;
   status_label: string;
@@ -7177,6 +7182,8 @@ export interface ServiceOrder extends ServiceOrderBrief {
   parts: ServicePart[];
   photos: { id: number; url: string; caption: string; by: string; at: string | null }[];
   calibration: { record: AssemblyRecordBrief; factory: AssemblyRecordBrief | null; rows: CalibrationRow[] } | null;
+  /** P83：精度校正工單的控制器參數校正前／後版本 */
+  cal_params: CalParams | null;
   warranty: Warranty;
   config: ServiceConfigLine[];
   frozen: boolean;
@@ -7852,3 +7859,154 @@ export interface CpCandidates {
 }
 
 export type CpFmeaCoverage = Record<string, { id: number; number: string; rev: number; status: string; special: SpecialMark; document_id: number }[]>;
+
+// ---------------------------------------------------------------- 控制器參數與精度補償（P83）
+
+export type CncController = "fanuc" | "siemens" | "heidenhain" | "mitsubishi";
+export const CNC_CONTROLLERS: { value: CncController; label: string }[] = [
+  { value: "fanuc", label: "FANUC" },
+  { value: "siemens", label: "Siemens 840D" },
+  { value: "heidenhain", label: "Heidenhain" },
+  { value: "mitsubishi", label: "三菱 M80／M800" },
+];
+export interface ParamTemplateItem {
+  id?: number;
+  param_no: string;
+  axis: string;
+  name: string;
+  value: string;
+  min_value: number | null;
+  max_value: number | null;
+  unit: string;
+  critical: boolean;
+  note?: string;
+}
+export interface ParamTemplateBrief {
+  id: number;
+  model: { id: number; number: string; title: string };
+  controller: CncController;
+  controller_label: string;
+  controller_model: string;
+  name: string;
+  rev: number;
+  note: string;
+  item_count: number;
+  critical_count: number;
+  updated_by: string;
+  updated_at: string;
+}
+export interface ParamTemplate extends ParamTemplateBrief {
+  items: ParamTemplateItem[];
+}
+export interface CncParam {
+  no: string;
+  axis: string;
+  value: string;
+  name?: string;
+}
+export interface CompPoint {
+  pos: number;
+  value: number;
+}
+export interface CompTable {
+  axis: string;
+  kind: "pitch" | "backlash";
+  kind_label?: string;
+  ref_pos?: number | null;
+  interval?: number | null;
+  unit: string;
+  points: CompPoint[];
+  stats?: { count: number; min: number | null; max: number | null; span: number | null };
+}
+export type ParamCheckStatus = "ok" | "out_of_range" | "differ" | "missing";
+export interface ParamCheckRow {
+  no: string;
+  axis: string;
+  name: string;
+  standard: string;
+  min: number | null;
+  max: number | null;
+  unit: string;
+  critical: boolean;
+  value: string | null;
+  status: ParamCheckStatus;
+  status_label: string;
+}
+export interface ParamSetBrief {
+  id: number;
+  version: number;
+  controller: CncController;
+  controller_label: string;
+  source: "manual" | "file" | "template" | "restore" | "calibration";
+  source_label: string;
+  reason: string;
+  phase: "" | "before" | "after";
+  phase_label: string;
+  service_order: { id: number; number: string } | null;
+  restored_from: number | null;
+  file_name: string;
+  file_size: number;
+  has_file: boolean;
+  param_count: number;
+  comp_axes: string[];
+  warning_count: number;
+  template_rev: number | null;
+  deviation_count: number;
+  critical_count: number;
+  created_by: string;
+  created_at: string;
+}
+export interface ParamSet extends ParamSetBrief {
+  params: CncParam[];
+  comp: CompTable[];
+  warnings: string[];
+  check: ParamCheckRow[];
+  template: { id: number; name: string; rev: number } | null;
+}
+export interface MachineParamsSummary {
+  machine: { id: number; serial: string };
+  current: ParamSetBrief | null;
+  versions: ParamSetBrief[];
+  templates: { id: number; controller: CncController; controller_label: string; name: string; rev: number }[];
+  can_edit: boolean;
+}
+export interface ParamParsePreview {
+  params: CncParam[];
+  comp: CompTable[];
+  warnings: string[];
+  check: ParamCheckRow[];
+  template: { id: number; name: string; rev: number } | null;
+}
+export interface ParamDiffRow {
+  no: string;
+  axis: string;
+  old: string | null;
+  new: string | null;
+  change: "added" | "removed" | "changed";
+  delta?: number | null;
+}
+export interface CompDiff {
+  axis: string;
+  kind: "pitch" | "backlash";
+  kind_label: string;
+  unit: string;
+  points: { pos: number; old: number | null; new: number | null; delta: number | null }[];
+  changed: number;
+  max_delta: number | null;
+}
+export interface ParamDiff {
+  params: ParamDiffRow[];
+  comp: CompDiff[];
+  summary: { added: number; removed: number; changed: number; comp_changed: number };
+}
+export interface ParamSetDiff extends ParamDiff {
+  a: ParamSetBrief;
+  b: ParamSetBrief;
+}
+export interface CalParams {
+  before: ParamSetBrief | null;
+  after: ParamSetBrief | null;
+  diff: ParamDiff | null;
+  after_check: ParamCheckRow[];
+  required: boolean;
+}

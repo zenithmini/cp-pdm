@@ -25,6 +25,7 @@ import { GaugeSelect, useGaugeOverride } from "@/components/Gauges";
 import ShopGaugeView from "@/components/ShopGaugeView";
 import { SpecialTag } from "@/components/ControlPlan";
 import ServiceOrderView from "@/components/ServiceOrderView";
+import MachineParams from "@/components/MachineParams";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import {
   api,
@@ -584,6 +585,11 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
           ))}
         </div>
       )}
+      {online && m.id ? (
+        <div style={{ marginTop: 16 }}>
+          <MachineParams machineId={m.id} tablet />
+        </div>
+      ) : null}
       {svc && svc.orders.some((o) => o.status === "open" || o.status === "in_progress") && (
         <div style={{ marginTop: 16, background: "#fff", borderRadius: 10, padding: 16, border: "1px solid #f0f0f0" }} data-testid="shop-service">
           <div style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>

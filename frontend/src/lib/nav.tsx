@@ -55,6 +55,7 @@ import {
   SendOutlined,
   SettingOutlined,
   ShopOutlined,
+  SlidersOutlined,
   ShoppingCartOutlined,
   StarOutlined,
   TabletOutlined,
@@ -169,7 +170,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "assembly", href: "/assembly", label: "作業指導書／組裝紀錄", icon: <OrderedListOutlined />, alias: "SOP 組裝 出廠檢驗" },
       { key: "shop", href: "/shop", label: "現場平板看圖", icon: <TabletOutlined />, alias: "平板 QR" },
-      { key: "machines", href: "/machines", label: "出貨機台", icon: <ToolOutlined />, alias: "序號 機台履歷" },
+      { key: "param-templates", href: "/param-templates", label: "控制器參數範本", icon: <SlidersOutlined />, alias: "參數 補償 螺距 背隙 FANUC Siemens Heidenhain 三菱" },
+      { key: "machines", href: "/machines", label: "出貨機台", icon: <ToolOutlined />, alias: "序號 機台履歷 參數備份" },
       { key: "ship-packages", href: "/ship-packages", label: "出貨文件包", icon: <ContainerOutlined />, alias: "隨機文件" },
     ],
   },

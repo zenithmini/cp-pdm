@@ -4318,3 +4318,85 @@ class ControlPlanRow(Base):
 
     plan: Mapped[ControlPlan] = relationship(back_populates="rows")
     gauge: Mapped["Gauge | None"] = relationship()
+
+
+# ---------------------------------------------------------------- P83 控制器參數與精度補償
+
+
+class ParamTemplate(Base):
+    """機種標準參數範本：一個機種＋一種控制器一份；每次存檔 rev 加 1。"""
+
+    __tablename__ = "param_templates"
+    __table_args__ = (UniqueConstraint("model_document_id", "controller"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    controller: Mapped[str] = mapped_column(String(12), default="fanuc")  # fanuc / siemens / heidenhain / mitsubishi
+    controller_model: Mapped[str] = mapped_column(String(60), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+    items: Mapped[list["ParamTemplateItem"]] = relationship(
+        back_populates="template", order_by="ParamTemplateItem.seq", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ParamTemplateItem(Base):
+    """範本的一個參數：標準值、允許範圍、是否重要參數。axis 空字串表示不分軸。"""
+
+    __tablename__ = "param_template_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template_id: Mapped[int] = mapped_column(ForeignKey("param_templates.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1)
+    param_no: Mapped[str] = mapped_column(String(80), default="")
+    axis: Mapped[str] = mapped_column(String(16), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    value: Mapped[str] = mapped_column(String(200), default="")
+    min_value: Mapped[float | None] = mapped_column(Float)
+    max_value: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    critical: Mapped[bool] = mapped_column(default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    template: Mapped[ParamTemplate] = relationship(back_populates="items")
+
+
+class MachineParamSet(Base):
+    """一台機台的控制器參數與補償表的一個版本；最新的 version 就是目前版本。"""
+
+    __tablename__ = "machine_param_sets"
+    __table_args__ = (UniqueConstraint("machine_id", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    controller: Mapped[str] = mapped_column(String(12), default="fanuc")
+    source: Mapped[str] = mapped_column(String(12), default="manual")  # manual / file / template / restore / calibration
+    reason: Mapped[str] = mapped_column(Text, default="")
+    service_order_id: Mapped[int | None] = mapped_column(ForeignKey("service_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    phase: Mapped[str] = mapped_column(String(8), default="")  # "" / before / after
+    restored_from: Mapped[int | None] = mapped_column(Integer)
+    file_key: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(255), default="")
+    file_sha: Mapped[str] = mapped_column(String(64), default="")
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    params: Mapped[list] = mapped_column(JSON, default=list)  # [{no, axis, value}]
+    comp: Mapped[list] = mapped_column(JSON, default=list)  # [{axis, kind, ref_pos, interval, unit, points:[{pos, value}]}]
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("param_templates.id", ondelete="SET NULL"), nullable=True)
+    template_rev: Mapped[int | None] = mapped_column(Integer)
+    deviation_count: Mapped[int] = mapped_column(Integer, default=0)
+    critical_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    service_order: Mapped["ServiceOrder | None"] = relationship()
+    created_by: Mapped[User | None] = relationship()

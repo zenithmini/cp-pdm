@@ -26,6 +26,7 @@ import {
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CheckTable, DeviationTag, DiffView, ParamSaveModal } from "@/components/MachineParams";
 import PartSearchSelect from "@/components/PartSearchSelect";
 import QualityFromSource from "@/components/QualityFromSource";
 import SignaturePad from "@/components/SignaturePad";
@@ -68,6 +69,7 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
   const [warrantyReason, setWarrantyReason] = useState("");
   const [completeOpen, setCompleteOpen] = useState(false);
   const [resolveReport, setResolveReport] = useState(true);
+  const [paramSave, setParamSave] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const loadedRef = useRef(onLoaded);
   loadedRef.current = onLoaded;
@@ -449,6 +451,74 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
         </Card>
       )}
 
+      {o.type === "calibration" && o.cal_params && (
+        <Card
+          title="控制器參數與補償（校正前後）"
+          data-testid="service-cal-params"
+          extra={
+            work && (
+              <Button style={big} onClick={() => setParamSave(true)} data-testid="service-param-after">
+                {o.cal_params.after ? "再存一版校正後參數" : "存校正後參數"}
+              </Button>
+            )
+          }
+        >
+          <Space wrap style={{ marginBottom: 8 }}>
+            <span>
+              校正前：
+              {o.cal_params.before ? (
+                <Tag>
+                  第 {o.cal_params.before.version} 版・{dayjs(o.cal_params.before.created_at).format("YYYY-MM-DD")}
+                </Tag>
+              ) : (
+                "—"
+              )}
+            </span>
+            <span>
+              校正後：
+              {o.cal_params.after ? (
+                <>
+                  <Tag color="blue">
+                    第 {o.cal_params.after.version} 版・{o.cal_params.after.created_by}
+                  </Tag>
+                  <DeviationTag s={o.cal_params.after} />
+                </>
+              ) : (
+                <Tag color={o.cal_params.required ? "orange" : "default"}>
+                  {o.cal_params.required ? "尚未存（完成工單前要存）" : "尚未存"}
+                </Tag>
+              )}
+            </span>
+          </Space>
+          {o.cal_params.diff && (
+            <DiffView
+              diff={o.cal_params.diff}
+              names={[`校正前（第 ${o.cal_params.before?.version} 版）`, `校正後（第 ${o.cal_params.after?.version} 版）`]}
+            />
+          )}
+          {o.cal_params.after_check.length > 0 && (
+            <>
+              <Typography.Text strong>校正後偏離範本的項目</Typography.Text>
+              <CheckTable rows={o.cal_params.after_check} />
+            </>
+          )}
+          {work && (
+            <ParamSaveModal
+              machineId={o.machine.id}
+              open={paramSave}
+              orderId={o.id}
+              phase="after"
+              title="存校正後參數與補償"
+              onClose={() => setParamSave(false)}
+              onSaved={() => {
+                setParamSave(false);
+                load();
+              }}
+            />
+          )}
+        </Card>
+      )}
+
       <Card
         title={`照片（${o.photos.length}）`}
         extra={
@@ -599,6 +669,7 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
           <li>請先儲存處理內容。</li>
           {o.parts.some((p) => p.config_line_id) && <li>更換零件會寫入機台組態，對應的待改裝 ECN 會自動標為已改裝。</li>}
           {o.type === "calibration" && <li>精度校正紀錄要先完成。</li>}
+          {o.cal_params?.required && !o.cal_params.after && <li>這台機台有控制器參數紀錄，要先存校正後的參數版本。</li>}
           {!o.signature_url && <li>還沒有客戶簽名（可以不簽）。</li>}
         </ul>
         {o.field_report && (
