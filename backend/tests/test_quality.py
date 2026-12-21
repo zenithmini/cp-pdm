@@ -2,6 +2,7 @@
 
 import io
 from datetime import timedelta
+import sys
 
 import pytest
 from openpyxl import load_workbook
@@ -13,6 +14,7 @@ from app.services import reports
 from app.tools import perf_bench
 from tests.test_inspections import ITEMS, with_values
 from tests.test_service import FT, jpg, machine, model, notes, ok, uid
+from tests.clock import freeze_today
 
 Q = "/api/quality"
 A = "/api/assembly"
@@ -21,7 +23,7 @@ T = reports.today()
 
 @pytest.fixture(autouse=True)
 def _freeze_today(monkeypatch):
-    monkeypatch.setattr(reports, "today", lambda: T)
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 
 def group(client, admin, name, users):

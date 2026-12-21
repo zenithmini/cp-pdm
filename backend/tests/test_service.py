@@ -3,6 +3,7 @@
 import base64
 import io
 from datetime import date, timedelta
+import sys
 
 import pytest
 from openpyxl import load_workbook
@@ -14,6 +15,7 @@ from app.services import reports
 from app.services import service as sv
 from app.tools import perf_bench
 from tests.bom_helpers import part, purchased, put_bom, release
+from tests.clock import freeze_today
 
 A = "/api/assembly"
 V = "/api/service"
@@ -25,7 +27,7 @@ FT = [{"title": "精度檢驗", "checks": [{"key": "pos", "label": "定位精度
 
 @pytest.fixture(autouse=True)
 def _freeze_today(monkeypatch):
-    monkeypatch.setattr(reports, "today", lambda: T)
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 
 def ok(r, status=200):

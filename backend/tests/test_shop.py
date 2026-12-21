@@ -1,19 +1,21 @@
 """P74：現場平板看圖。"""
 
 import pytest
+import sys
 
 from app.db import engine
 from app.services import qr, reports
 from app.tools import perf_bench
 from tests.bom_helpers import part, purchased, put_bom, release
 from tests.p3_helpers import upload
+from tests.clock import freeze_today
 
 T = reports.today()
 
 
 @pytest.fixture(autouse=True)
 def _freeze_today(monkeypatch):
-    monkeypatch.setattr(reports, "today", lambda: T)
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 
 def ok(r, status=200):
