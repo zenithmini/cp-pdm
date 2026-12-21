@@ -3900,3 +3900,158 @@ class ServicePhoto(Base):
 
     order: Mapped[ServiceOrder] = relationship(back_populates="photos")
     by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P78：品質異常與 8D 改善
+
+
+class QualityIssue(Base):
+    """品質異常單：各來源（組裝 NG、檢驗不合格、現場回報、服務工單、試作問題、手動）統一追蹤，依嚴重度走簡易處置或完整 8D。"""
+
+    __tablename__ = "quality_issues"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    # minor 輕微 / major 主要 / critical 嚴重
+    severity: Mapped[str] = mapped_column(String(16), default="major", index=True)
+    category: Mapped[str] = mapped_column(String(16), default="other", index=True)
+    # open / containment / analysis / action / verify / pending_approval / closed / cancelled
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)
+    source_type: Mapped[str] = mapped_column(String(24), default="manual", index=True)
+    source_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    source_label: Mapped[str] = mapped_column(String(255), default="")
+    machine_id: Mapped[int | None] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"), index=True)
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id", ondelete="SET NULL"), index=True)
+    lot_no: Mapped[str] = mapped_column(String(64), default="")
+    qty_affected: Mapped[float | None] = mapped_column(Float)
+    # internal 內部 / vendor 廠商 / customer 客戶 / unknown 未判定
+    responsibility: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    team_ids: Mapped[list] = mapped_column(JSON, default=list)
+    due_on: Mapped[date | None] = mapped_column(Date, index=True)
+    overdue_notified_on: Mapped[date | None] = mapped_column(Date)
+    description: Mapped[str] = mapped_column(Text, default="")
+    containment: Mapped[str] = mapped_column(Text, default="")
+    root_cause: Mapped[str] = mapped_column(Text, default="")
+    why_analysis: Mapped[list] = mapped_column(JSON, default=list)
+    escape_point: Mapped[str] = mapped_column(Text, default="")
+    corrective: Mapped[str] = mapped_column(Text, default="")
+    implemented_note: Mapped[str] = mapped_column(Text, default="")
+    implemented_on: Mapped[date | None] = mapped_column(Date)
+    preventive: Mapped[str] = mapped_column(Text, default="")
+    closing_note: Mapped[str] = mapped_column(Text, default="")
+    submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    ecr_id: Mapped[int | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"))
+    lesson_id: Mapped[int | None] = mapped_column(ForeignKey("lessons.id", ondelete="SET NULL"))
+    fmea_row_id: Mapped[int | None] = mapped_column(ForeignKey("fmea_rows.id", ondelete="SET NULL"))
+    portal_token: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    portal_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # none / requested / replied / accepted / rejected
+    vendor_status: Mapped[str] = mapped_column(String(16), default="none", index=True)
+    vendor_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    vendor_reply: Mapped[dict] = mapped_column(JSON, default=dict)
+    vendor_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    machine: Mapped["Machine | None"] = relationship()
+    document: Mapped[Document | None] = relationship()
+    part: Mapped[PurchasedPart | None] = relationship()
+    vendor: Mapped[Vendor | None] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    submitted_by: Mapped[User | None] = relationship(foreign_keys=[submitted_by_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    ecr: Mapped["ChangeRequest | None"] = relationship()
+    lesson: Mapped["Lesson | None"] = relationship()
+    fmea_row: Mapped["FmeaRow | None"] = relationship()
+    costs: Mapped[list["QualityIssueCost"]] = relationship(back_populates="issue", order_by="QualityIssueCost.id", cascade="all, delete-orphan")
+    actions: Mapped[list["QualityIssueAction"]] = relationship(back_populates="issue", order_by="QualityIssueAction.id",
+                                                               cascade="all, delete-orphan")
+    files: Mapped[list["QualityIssueFile"]] = relationship(back_populates="issue", order_by="QualityIssueFile.id", cascade="all, delete-orphan")
+    logs: Mapped[list["QualityIssueLog"]] = relationship(back_populates="issue", order_by="QualityIssueLog.id", cascade="all, delete-orphan")
+
+
+class QualityIssueCost(Base):
+    """品質異常損失成本明細：報廢、重工、工時、外部費用、運費、其他；可向廠商求償。"""
+
+    __tablename__ = "quality_issue_costs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("quality_issues.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="other")
+    qty: Mapped[float | None] = mapped_column(Float)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    recoverable: Mapped[bool] = mapped_column(default=False)
+    recovered_amount: Mapped[float] = mapped_column(Float, default=0)
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    issue: Mapped[QualityIssue] = relationship(back_populates="costs")
+
+
+class QualityIssueAction(Base):
+    """D3 圍堵、D5／D6 對策、D7 預防的行動項目。"""
+
+    __tablename__ = "quality_issue_actions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("quality_issues.id", ondelete="CASCADE"), index=True)
+    # containment / corrective / preventive
+    stage: Mapped[str] = mapped_column(String(16), default="corrective")
+    text: Mapped[str] = mapped_column(Text, default="")
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    due_on: Mapped[date | None] = mapped_column(Date, index=True)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    done_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    overdue_notified_on: Mapped[date | None] = mapped_column(Date)
+
+    issue: Mapped[QualityIssue] = relationship(back_populates="actions")
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    done_by: Mapped[User | None] = relationship(foreign_keys=[done_by_id])
+
+
+class QualityIssueFile(Base):
+    """照片與附件；from_vendor 表示廠商從免登入頁上傳。"""
+
+    __tablename__ = "quality_issue_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("quality_issues.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(500))
+    name: Mapped[str] = mapped_column(String(255), default="")
+    ctype: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    from_vendor: Mapped[bool] = mapped_column(default=False)
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    issue: Mapped[QualityIssue] = relationship(back_populates="files")
+    by: Mapped[User | None] = relationship()
+
+
+class QualityIssueLog(Base):
+    """時間軸：狀態變更、評論、廠商回覆、接受與退回。"""
+
+    __tablename__ = "quality_issue_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("quality_issues.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="comment")
+    body: Mapped[str] = mapped_column(Text, default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    by_name: Mapped[str] = mapped_column(String(100), default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    issue: Mapped[QualityIssue] = relationship(back_populates="logs")
+    by: Mapped[User | None] = relationship()

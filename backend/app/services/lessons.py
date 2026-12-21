@@ -39,7 +39,7 @@ CONDITIONS = {"": "一律", "heat_treatment": "料號有熱處理", "surface_tre
               "assembly": "文件有 BOM（組立）", "titleblock_issue": "圖框檢查有錯誤或警告"}
 SEVERITY = {"info": "參考", "important": "重要", "critical": "必看"}
 RANK = {"info": 0, "important": 1, "critical": 2}
-SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查", "inspection": "首件檢驗", "fmea_row": "DFMEA"}
+SOURCES = {"manual": "手動", "field_report": "現場回報", "ecr": "ECR", "submittal": "廠商送審", "design_review": "設計審查", "inspection": "首件檢驗", "fmea_row": "DFMEA", "quality_issue": "品質異常"}
 DOC_TYPES = {t.value for t in DocType}
 MAX_TAGS = 10
 
@@ -178,7 +178,8 @@ def source_link(x: Lesson) -> str:
         r = sess.get(FmeaRow, x.source_id) if sess else None
         return f"/fmeas/{r.fmea_id}" if r else ""
     return {"field_report": f"/field-reports/{x.source_id}", "ecr": f"/changes/ecr/{x.source_id}",
-            "submittal": f"/submittals/{x.source_id}", "inspection": f"/inspections/{x.source_id}"}.get(x.source_type, "")
+            "submittal": f"/submittals/{x.source_id}", "inspection": f"/inspections/{x.source_id}",
+            "quality_issue": f"/quality/{x.source_id}"}.get(x.source_type, "")
 
 
 def can_edit(x: Lesson, user: User) -> bool:
@@ -257,6 +258,12 @@ def create(db: Session, user: User, data: dict) -> Lesson:
         row = db.get(FmeaRow, x.source_id)
         if row and not row.lesson_id:
             row.lesson_id = x.id  # DFMEA 這一列關聯到整理出的設計經驗
+    if src == "quality_issue" and x.source_id:
+        from app.models import QualityIssue
+
+        qi = db.get(QualityIssue, x.source_id)
+        if qi and not qi.lesson_id:
+            qi.lesson_id = x.id  # 品質異常單關聯到整理出的設計經驗
     db.flush()
     return x
 
@@ -341,7 +348,11 @@ def draft_from(db: Session, source_type: str, source_id: int) -> dict:
         from app.services import fmea
 
         return fmea.lesson_draft(db, source_id)
-    fail(422, "來源只能是現場回報、ECR、廠商送審、設計審查、首件檢驗或 DFMEA")
+    if source_type == "quality_issue":
+        from app.services import quality
+
+        return quality.lesson_draft(db, source_id)
+    fail(422, "來源只能是現場回報、ECR、廠商送審、設計審查、首件檢驗、DFMEA 或品質異常")
 
 
 def search(db: Session, *, q: str = "", tag: str = "", doc_type: str = "", severity: str = "", source_type: str = "",
