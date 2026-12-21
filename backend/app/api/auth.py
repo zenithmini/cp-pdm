@@ -196,3 +196,46 @@ def logout(response: Response):
 @router.get("/me", response_model=UserOut)
 def me(user: CurrentUser):
     return user
+
+
+# ---------------------------------------------------------------- P82 個人選單設定（常用釘選）
+
+NAV_MAX_PINS = 15
+
+
+def _nav_key(user: User) -> str:
+    return f"nav:{user.id}"
+
+
+@router.get("/me/nav")
+def get_nav(db: DB, user: CurrentUser):
+    from app.models import SystemSetting
+
+    s = db.get(SystemSetting, _nav_key(user))
+    return {"pins": list((s.value or {}).get("pins") or []) if s else []}
+
+
+@router.put("/me/nav")
+def put_nav(db: DB, user: CurrentUser, body: dict):
+    import re
+
+    from app.models import SystemSetting
+
+    raw = body.get("pins")
+    if not isinstance(raw, list):
+        raise HTTPException(422, "pins 要是清單")
+    pins: list[str] = []
+    for k in raw:
+        if not isinstance(k, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,40}", k):
+            raise HTTPException(422, "選單項目代號不正確")
+        if k not in pins:
+            pins.append(k)
+    if len(pins) > NAV_MAX_PINS:
+        raise HTTPException(422, f"常用功能最多釘選 {NAV_MAX_PINS} 項")
+    s = db.get(SystemSetting, _nav_key(user))
+    if s:
+        s.value = {"pins": pins}
+    else:
+        db.add(SystemSetting(key=_nav_key(user), value={"pins": pins}))
+    db.commit()
+    return {"pins": pins}
