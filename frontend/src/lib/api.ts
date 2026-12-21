@@ -1163,6 +1163,38 @@ export interface AskResult {
   model?: string;
   manual?: ManualPayload;
 }
+export type KnowledgeType = "document" | "calc" | "mech" | "lesson" | "quality" | "ecr" | "ecn" | "field" | "fmea" | "proto" | "review";
+export interface KnowledgeHit {
+  type: KnowledgeType;
+  type_label: string;
+  id: number;
+  number: string;
+  title: string;
+  snippet: string;
+  status: string;
+  status_label: string;
+  date: string | null;
+  link: string;
+  page: number | null;
+  extra: Record<string, unknown>;
+  score: number;
+  n?: number;
+}
+export interface KnowledgeSearch {
+  q: string;
+  terms: string[];
+  total: number;
+  counts: Partial<Record<KnowledgeType, number>>;
+  results: KnowledgeHit[];
+}
+export interface KnowledgeAnswer {
+  answer: string;
+  sources: KnowledgeHit[];
+  cited: number[];
+  provider?: string;
+  model?: string;
+  manual?: ManualPayload;
+}
 export interface AiSuggestion {
   id: number;
   target_type: "document" | "part";
