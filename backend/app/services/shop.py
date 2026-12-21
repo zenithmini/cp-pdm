@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from pathlib import PurePath
+from urllib.parse import unquote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -197,7 +198,13 @@ def lookup(db: Session, user: User, code: str) -> dict:
     m = machines.by_serial(db, code)
     if m:
         return {"kind": "machine", "code": code, "serial": m.serial, "matches": []}
-    fail(404, f"找不到「{code}」：請確認圖號、料號或機台序號")
+    from app.services import gauges
+
+    gm = re.search(r"[?&]g=([^&#]+)", code)
+    g = gauges.by_number(db, unquote(gm.group(1)) if gm else code)
+    if g:
+        return {"kind": "gauge", "code": code, "gauge_id": g.id, "number": g.number, "matches": []}
+    fail(404, f"找不到「{code}」：請確認圖號、料號、機台序號或量具編號")
 
 
 # ---------------------------------------------------------------- 機台

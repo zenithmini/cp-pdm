@@ -111,6 +111,14 @@ def _num(v, label: str) -> float | None:
     return f
 
 
+def _gauge_id(v, label: str) -> int | None:
+    if v in (None, "", 0):
+        return None
+    if isinstance(v, bool) or not isinstance(v, int):
+        fail(422, f"{label}量具不正確")
+    return v
+
+
 def clean_items(rows: list, sample_size: int) -> list[dict]:
     out = []
     for i, r in enumerate(rows or []):
@@ -129,7 +137,7 @@ def clean_items(rows: list, sample_size: int) -> list[dict]:
             r = fits.apply_to_row(r)
         item = {"balloon": balloon, "characteristic": name[:200], "item_type": kind, "nominal": None, "upper_tol": None,
                 "lower_tol": None, "unit": (r.get("unit") or "")[:16], "instrument": (r.get("instrument") or "").strip()[:100],
-                "note": (r.get("note") or "").strip()[:255]}
+                "note": (r.get("note") or "").strip()[:255], "gauge_id": _gauge_id(r.get("gauge_id"), label)}
         raw = list(r.get("values") or [])[:sample_size]
         if kind == "variable":
             item["nominal"] = _num(r.get("nominal"), f"{label}公稱值")
@@ -198,7 +206,7 @@ def item_out(it: InspectionItem, sample_size: int) -> dict:
     return {
         "id": it.id, "seq": it.seq, "balloon": it.balloon, "characteristic": it.characteristic, "item_type": it.item_type,
         "nominal": it.nominal, "upper_tol": it.upper_tol, "lower_tol": it.lower_tol, "unit": it.unit,
-        "instrument": it.instrument, "note": it.note, "values": vals, "min": lo, "max": hi,
+        "instrument": it.instrument, "gauge_id": it.gauge_id, "note": it.note, "values": vals, "min": lo, "max": hi,
         "marks": [judge_value(it, v) for v in vals], "judge": judge_item(it, sample_size),
     }
 
@@ -288,7 +296,7 @@ def last_items(db: Session, doc_id: int, exclude: int | None = None) -> list[dic
         if prev.items:
             return [{"balloon": it.balloon, "characteristic": it.characteristic, "item_type": it.item_type, "nominal": it.nominal,
                      "upper_tol": it.upper_tol, "lower_tol": it.lower_tol, "unit": it.unit, "instrument": it.instrument,
-                     "note": "", "values": []} for it in prev.items]
+                     "gauge_id": it.gauge_id, "note": "", "values": []} for it in prev.items]
     return []
 
 
@@ -307,13 +315,16 @@ def create(db: Session, user: User, data: dict) -> Inspection:
         v = doc.latest_released_version or doc.latest_version
     x = Inspection(document=doc, version=v, created_by_id=user.id, inspector_id=user.id, status="draft",
                    inspected_on=today(), kind="first_article", sample_size=1)
-    _apply_header(db, x, {k: data[k] for k in data if k not in ("document_id", "version_id", "items", "copy_last")})
+    _apply_header(db, x, {k: data[k] for k in data if k not in ("document_id", "version_id", "items", "copy_last", "gauge_override_reason")})
     rows = last_items(db, doc.id) if data.get("copy_last") else clean_items(data.get("items") or [], x.sample_size)
     db.add(x)
     _set_items(x, rows)
     db.flush()
     x.number = f"QC-{x.id:05d}"
     db.flush()
+    from app.services import gauges
+
+    gauges.sync_inspection(db, user, x, data.get("gauge_override_reason") or "")
     audit.log(db, user, "qc_create", "inspection", x.id, number=x.number, document=doc.doc_number, revision=v.revision,
               kind=x.kind, supplier=x.supplier or None)
     return x
@@ -324,9 +335,13 @@ def update(db: Session, x: Inspection, user: User, data: dict) -> None:
         fail(403, "只有建立人、檢驗人或管理員可以修改檢驗單")
     if x.status != "draft":
         fail(409, "檢驗單已完成，請先重新開啟")
-    _apply_header(db, x, data)
+    _apply_header(db, x, {k: v for k, v in data.items() if k != "gauge_override_reason"})
     if "items" in data and data["items"] is not None:
         _set_items(x, clean_items(data["items"], x.sample_size))
+        db.flush()
+        from app.services import gauges
+
+        gauges.sync_inspection(db, user, x, data.get("gauge_override_reason") or "")
     db.flush()
     audit.log(db, user, "qc_update", "inspection", x.id, number=x.number, fields=sorted(data.keys()))
 

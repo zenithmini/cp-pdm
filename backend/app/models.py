@@ -1961,6 +1961,7 @@ class InspectionItem(Base):
     lower_tol: Mapped[float | None] = mapped_column(Float)
     unit: Mapped[str] = mapped_column(String(16), default="mm")
     instrument: Mapped[str] = mapped_column(String(100), default="")
+    gauge_id: Mapped[int | None] = mapped_column(ForeignKey("gauges.id", ondelete="SET NULL"), nullable=True, index=True)  # P79
     values: Mapped[list] = mapped_column(JSON, default=list)
     note: Mapped[str] = mapped_column(String(255), default="")
 
@@ -3720,6 +3721,7 @@ class AssemblyEntry(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     result: Mapped[str] = mapped_column(String(8), default="")  # pass / fail / na
     photo_key: Mapped[str] = mapped_column(String(255), default="")
+    gauge_id: Mapped[int | None] = mapped_column(ForeignKey("gauges.id", ondelete="SET NULL"), nullable=True, index=True)  # P79
     note: Mapped[str] = mapped_column(Text, default="")
     by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -4054,4 +4056,114 @@ class QualityIssueLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     issue: Mapped[QualityIssue] = relationship(back_populates="logs")
+    by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P79 量具與治具管理
+
+
+class Gauge(Base):
+    """量具、儀器、治具、檢具：校正或點檢效期、保管與借用。"""
+
+    __tablename__ = "gauges"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="gauge", index=True)  # gauge / instrument / fixture / checking
+    name: Mapped[str] = mapped_column(String(200))
+    spec: Mapped[str] = mapped_column(String(200), default="")
+    maker: Mapped[str] = mapped_column(String(100), default="")
+    model_no: Mapped[str] = mapped_column(String(100), default="")
+    serial_no: Mapped[str] = mapped_column(String(100), default="")
+    location: Mapped[str] = mapped_column(String(100), default="")
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)  # active / calibrating / out_of_service / scrapped
+    status_note: Mapped[str] = mapped_column(Text, default="")
+    cal_type: Mapped[str] = mapped_column(String(16), default="external")  # external / internal / none
+    cal_interval_days: Mapped[int | None] = mapped_column(Integer)
+    last_cal_on: Mapped[date | None] = mapped_column(Date)
+    next_due_on: Mapped[date | None] = mapped_column(Date, index=True)
+    cal_result: Mapped[str] = mapped_column(String(8), default="")  # pass / fail
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    revision: Mapped[str] = mapped_column(String(16), default="")
+    check_interval_days: Mapped[int | None] = mapped_column(Integer)
+    last_check_on: Mapped[date | None] = mapped_column(Date)
+    next_check_due_on: Mapped[date | None] = mapped_column(Date, index=True)
+    needs_review: Mapped[bool] = mapped_column(default=False, index=True)
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    is_standard: Mapped[bool] = mapped_column(default=False)
+    borrowed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    borrowed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    due_back_on: Mapped[date | None] = mapped_column(Date)
+    borrow_note: Mapped[str] = mapped_column(String(255), default="")
+    overdue_notified_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    borrowed_by: Mapped[User | None] = relationship(foreign_keys=[borrowed_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    document: Mapped[Document | None] = relationship()
+    events: Mapped[list["GaugeEvent"]] = relationship(back_populates="gauge", cascade="all, delete-orphan",
+                                                      order_by="GaugeEvent.id")
+
+
+class GaugeEvent(Base):
+    """履歷：送校、校正（外校／內校）、點檢、借出、歸還、狀態變更、特准使用。"""
+
+    __tablename__ = "gauge_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    gauge_id: Mapped[int] = mapped_column(ForeignKey("gauges.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    on_date: Mapped[date] = mapped_column(Date)
+    result: Mapped[str] = mapped_column(String(8), default="")  # pass / fail / adjusted
+    cal_type: Mapped[str] = mapped_column(String(16), default="")
+    vendor_id: Mapped[int | None] = mapped_column(ForeignKey("vendors.id", ondelete="SET NULL"), nullable=True)
+    cert_no: Mapped[str] = mapped_column(String(64), default="")
+    cert_key: Mapped[str] = mapped_column(String(255), default="")
+    cert_name: Mapped[str] = mapped_column(String(255), default="")
+    cost: Mapped[float | None] = mapped_column(Float)
+    points: Mapped[list] = mapped_column(JSON, default=list)
+    standard_ids: Mapped[list] = mapped_column(JSON, default=list)
+    photo_key: Mapped[str] = mapped_column(String(255), default="")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)  # 借用人
+    note: Mapped[str] = mapped_column(Text, default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    gauge: Mapped[Gauge] = relationship(back_populates="events")
+    vendor: Mapped[Vendor | None] = relationship()
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+    by: Mapped[User | None] = relationship(foreign_keys=[by_id])
+
+
+class GaugeUse(Base):
+    """量測時使用的量具（檢驗項目、組裝／出廠檢驗／精度校正量測項），供異常時反查。"""
+
+    __tablename__ = "gauge_uses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    gauge_id: Mapped[int] = mapped_column(ForeignKey("gauges.id", ondelete="CASCADE"), index=True)
+    ref_type: Mapped[str] = mapped_column(String(24))  # inspection_item / assembly_entry
+    ref_id: Mapped[int] = mapped_column(Integer)
+    record_type: Mapped[str] = mapped_column(String(24), default="")  # inspection / assembly_record
+    record_id: Mapped[int | None] = mapped_column(Integer)
+    record_label: Mapped[str] = mapped_column(String(200), default="")
+    machine_id: Mapped[int | None] = mapped_column(ForeignKey("machines.id", ondelete="SET NULL"), nullable=True, index=True)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    used_on: Mapped[date] = mapped_column(Date, index=True)
+    status_at_use: Mapped[str] = mapped_column(String(16), default="valid")  # valid / warn / override
+    override_reason: Mapped[str] = mapped_column(Text, default="")
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (UniqueConstraint("gauge_id", "ref_type", "ref_id", name="uq_gauge_use_ref"),)
+
+    gauge: Mapped[Gauge] = relationship()
+    machine: Mapped["Machine | None"] = relationship()
+    document: Mapped[Document | None] = relationship()
     by: Mapped[User | None] = relationship()

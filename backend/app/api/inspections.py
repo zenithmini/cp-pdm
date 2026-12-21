@@ -29,6 +29,7 @@ class ItemIn(BaseModel):
     lower_tol: float | str | None = None
     unit: str = "mm"
     instrument: str = ""
+    gauge_id: int | None = None
     values: list[float | str | None] = []
     note: str = ""
 
@@ -46,6 +47,7 @@ class InspectionIn(BaseModel):
     note: str = ""
     copy_last: bool = False
     items: list[ItemIn] = []
+    gauge_override_reason: str = ""
 
 
 class InspectionUpdate(BaseModel):
@@ -58,6 +60,7 @@ class InspectionUpdate(BaseModel):
     inspector_id: int | None = None
     note: str | None = None
     items: list[ItemIn] | None = None
+    gauge_override_reason: str | None = None
 
 
 def _list(db, user, q, document_id, project_id, kind, result, supplier, mine):
