@@ -12,11 +12,13 @@ export default function LessonFromSource({
   sourceId,
   size,
   label = "整理成設計經驗",
+  onSaved,
 }: {
-  sourceType: "field_report" | "ecr" | "submittal" | "design_review" | "inspection" | "fmea_row";
+  sourceType: "field_report" | "ecr" | "submittal" | "design_review" | "inspection" | "fmea_row" | "quality_issue";
   sourceId: number;
   size?: "small" | "middle";
   label?: string;
+  onSaved?: () => void;
 }) {
   const { message } = App.useApp();
   const [draft, setDraft] = useState<LessonDraft | null>(null);
@@ -42,7 +44,10 @@ export default function LessonFromSource({
         open={!!draft}
         draft={draft}
         onClose={() => setDraft(null)}
-        onSaved={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          onSaved?.();
+        }}
       />
     </>
   );

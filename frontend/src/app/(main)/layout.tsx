@@ -165,6 +165,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     "assembly",
     "ship-packages",
     "service",
+    "quality",
     "submittals",
     "paper-copies",
     "lessons",
@@ -408,6 +409,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           key: "service",
           icon: <CustomerServiceOutlined />,
           label: <Link href="/service">服務工單</Link>,
+        },
+        {
+          key: "quality",
+          icon: <SafetyCertificateOutlined />,
+          label: <Link href="/quality">品質異常與 8D</Link>,
         },
         {
           key: "timesheets",

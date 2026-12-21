@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import QualityIssueCard from "@/components/QualityIssueCard";
 import HoursSummary from "@/components/HoursSummary";
 import BomPanel from "@/components/BomPanel";
 import CheckinModal from "@/components/CheckinModal";
@@ -501,7 +502,13 @@ export default function DocumentPage() {
                         )}
                       </span>
                     ),
-                    children: tab === "qc" ? <DocInspections docId={doc.id} canCreate={canEdit(user)} /> : null,
+                    children:
+                      tab === "qc" ? (
+                        <Space direction="vertical" style={{ width: "100%" }}>
+                          <DocInspections docId={doc.id} canCreate={canEdit(user)} />
+                          <QualityIssueCard documentId={doc.id} />
+                        </Space>
+                      ) : null,
                   },
                   {
                     key: "ts",

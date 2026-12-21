@@ -27,6 +27,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PartSearchSelect from "@/components/PartSearchSelect";
+import QualityFromSource from "@/components/QualityFromSource";
 import SignaturePad from "@/components/SignaturePad";
 import {
   api,
@@ -223,6 +224,7 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
                 完成工單
               </Button>
             )}
+            {!tablet && o.status !== "cancelled" && <QualityFromSource sourceType="service_order" sourceId={o.id} />}
             {o.can_edit && o.status !== "cancelled" && chargeableParts > 0 && !o.quote && (
               <Popconfirm title={`以 ${chargeableParts} 項計價零件開備品報價單？`} onConfirm={() => run("quote", () => post("/quote"), "已開報價單")}>
                 <Button loading={busy === "quote"} style={big} data-testid="service-quote">

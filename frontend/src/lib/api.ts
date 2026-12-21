@@ -1315,6 +1315,10 @@ export interface Dashboard {
     ship_packages_pending?: number;
     service_assigned?: number;
     warranty_expiring?: number;
+    quality_mine?: number;
+    quality_actions?: number;
+    quality_to_approve?: number;
+    quality_vendor_replied?: number;
     import_plans_due?: number;
     signoff_pending?: number;
     /** 我負責、即將到期或逾期的複審（P27） */
@@ -7178,4 +7182,227 @@ export interface ServiceEvent {
   title: string;
   detail: string;
   link: string | null;
+}
+
+// ---------------------------------------------------------------- 品質異常與 8D 改善（P78）
+
+export type QiSeverity = "minor" | "major" | "critical";
+export type QiStatus = "open" | "containment" | "analysis" | "action" | "verify" | "pending_approval" | "closed" | "cancelled";
+export type QiStage = "containment" | "corrective" | "preventive";
+export type QiSourceType = "manual" | "assembly_record" | "inspection" | "field_report" | "service_order" | "prototype_issue";
+export type QiVendorStatus = "none" | "requested" | "replied" | "accepted" | "rejected";
+export const QI_SEVERITY: Record<QiSeverity, { label: string; color: string }> = {
+  critical: { label: "嚴重", color: "red" },
+  major: { label: "主要", color: "orange" },
+  minor: { label: "輕微", color: "default" },
+};
+export const QI_CATEGORIES: Record<string, string> = {
+  dimension: "尺寸",
+  appearance: "外觀",
+  function: "功能",
+  accuracy: "精度",
+  assembly: "組裝",
+  material: "材料",
+  document: "文件",
+  other: "其他",
+};
+export const QI_RESP: Record<string, string> = { unknown: "未判定", internal: "內部", vendor: "廠商", customer: "客戶" };
+export const QI_COSTS: Record<string, string> = { scrap: "報廢", rework: "重工", labor: "工時", outsourcing: "外部費用", freight: "運費", other: "其他" };
+export const QI_STATUS_COLOR: Record<QiStatus, string> = {
+  open: "default",
+  containment: "processing",
+  analysis: "processing",
+  action: "processing",
+  verify: "processing",
+  pending_approval: "warning",
+  closed: "success",
+  cancelled: "default",
+};
+export const QI_FLOW: { key: QiStatus; title: string }[] = [
+  { key: "open", title: "D1-D2 問題" },
+  { key: "containment", title: "D3 圍堵" },
+  { key: "analysis", title: "D4 原因" },
+  { key: "action", title: "D5-D6 對策" },
+  { key: "verify", title: "D7 預防" },
+  { key: "pending_approval", title: "D8 核准" },
+];
+export interface QiBrief {
+  id: number;
+  number: string;
+  title: string;
+  severity: QiSeverity;
+  severity_label: string;
+  category: string;
+  category_label: string;
+  status: QiStatus;
+  status_label: string;
+  full: boolean;
+  source: { type: QiSourceType; label: string; id: number | null; number: string };
+  machine: { id: number; serial: string; model: string } | null;
+  document: { id: number; full_number: string; title: string } | null;
+  vendor: { id: number; name: string } | null;
+  responsibility: string;
+  responsibility_label: string;
+  owner: { id: number; name: string } | null;
+  due_on: string | null;
+  overdue: boolean;
+  cost: number;
+  vendor_status: QiVendorStatus;
+  vendor_status_label: string;
+  created_at: string;
+  closed_at: string | null;
+  actions_open: number;
+}
+export interface QiAction {
+  id: number;
+  stage: QiStage;
+  stage_label: string;
+  text: string;
+  evidence: string;
+  owner: { id: number; name: string } | null;
+  due_on: string | null;
+  done_at: string | null;
+  done_by: string;
+  overdue: boolean;
+  can_edit: boolean;
+}
+export interface QiCost {
+  id: number;
+  kind: string;
+  kind_label: string;
+  qty: number | null;
+  amount: number;
+  note: string;
+  recoverable: boolean;
+  recovered_amount: number;
+}
+export interface QiCostTotals {
+  by_kind: Record<string, number>;
+  total: number;
+  recoverable: number;
+  recovered: number;
+}
+export interface QiFile {
+  id: number;
+  name: string;
+  url: string;
+  image: boolean;
+  size: number;
+  from_vendor: boolean;
+  by: string;
+  at: string;
+}
+export interface QiReply {
+  root_cause?: string;
+  escape_point?: string;
+  corrective?: string;
+  implemented_note?: string;
+  preventive?: string;
+  contact?: string;
+  reject_reason?: string;
+}
+export interface QiDetail extends QiBrief {
+  source_link: string | null;
+  lot_no: string;
+  qty_affected: number | null;
+  part: { id: number; part_number: string; name: string } | null;
+  team: { id: number; name: string }[];
+  description: string;
+  containment: string;
+  root_cause: string;
+  why_analysis: string[];
+  escape_point: string;
+  corrective: string;
+  implemented_note: string;
+  implemented_on: string | null;
+  preventive: string;
+  closing_note: string;
+  submitted_by: string;
+  submitted_at: string | null;
+  closed_by: string;
+  cancel_reason: string;
+  created_by: string;
+  actions: QiAction[];
+  costs: QiCost[];
+  cost_totals: QiCostTotals;
+  files: QiFile[];
+  logs: { id: number; kind: string; body: string; by: string; at: string }[];
+  ecr: { id: number; number: string } | null;
+  lesson: { id: number; number: string } | null;
+  fmea_row: { id: number; fmea_id: number; fmea: string; failure_mode: string } | null;
+  vendor_link: { state: "none" | "active" | "expired"; url: string | null; expires_on: string | null; requested_at: string | null; email: string };
+  vendor_reply: QiReply;
+  vendor_reply_at: string | null;
+  next_problems: string[];
+  can_work: boolean;
+  can_edit: boolean;
+  can_approve: boolean;
+  can_reopen: boolean;
+  can_cost: boolean;
+}
+export interface QiGroupRow {
+  key: string | number;
+  label: string;
+  count: number;
+  open: number;
+  cost: number;
+}
+export interface QiStats {
+  since: string | null;
+  until: string | null;
+  total: number;
+  open: number;
+  closed: number;
+  overdue: number;
+  avg_close_days: number | null;
+  cost: QiCostTotals;
+  by_severity: QiGroupRow[];
+  by_category: QiGroupRow[];
+  by_responsibility: QiGroupRow[];
+  by_source: QiGroupRow[];
+  by_vendor: QiGroupRow[];
+  by_model: QiGroupRow[];
+  by_document: QiGroupRow[];
+  repeats: { kind: string; kind_label: string; id: number; label: string; category: string; category_label: string; count: number; numbers: string[] }[];
+}
+export interface QiVendorRow {
+  vendor: { id: number; name: string; code: string };
+  count: number;
+  open: number;
+  vendor_responsible: number;
+  requested: number;
+  replied: number;
+  reply_rate: number | null;
+  avg_reply_days: number | null;
+  repeats: number;
+  cost: number;
+  recoverable: number;
+  recovered: number;
+}
+export interface QiSettings {
+  approver_group_id: number | null;
+  approver_group_name?: string | null;
+  due_days: Record<QiSeverity, number>;
+  link_days: number;
+}
+export interface QiPublic {
+  company: string;
+  number: string;
+  title: string;
+  severity_label: string;
+  category_label: string;
+  description: string;
+  containment: string;
+  document: string;
+  part: string;
+  lot_no: string;
+  qty_affected: number | null;
+  vendor: string;
+  expires_on: string | null;
+  files: { id: number; name: string; image: boolean; from_vendor: boolean }[];
+  status: QiVendorStatus;
+  can_reply: boolean;
+  reply: QiReply;
+  reject_reason: string;
+  replied_at: string | null;
 }

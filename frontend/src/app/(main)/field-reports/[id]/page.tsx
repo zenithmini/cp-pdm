@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import QualityFromSource from "@/components/QualityFromSource";
 import FieldReportMachine from "@/components/FieldReportMachine";
 import LessonFromSource from "@/components/LessonFromSource";
 import { api, FIELD_REPORT_STATUS, type FieldReport, type ServiceOrder } from "@/lib/api";
@@ -112,6 +113,7 @@ export default function FieldReportPage() {
                   結案
                 </Button>
               )}
+              <QualityFromSource sourceType="field_report" sourceId={r.id} />
               {open && r.machine && (
                 <Button icon={<CustomerServiceOutlined />} onClick={toService} data-testid="report-to-service">
                   轉服務工單
