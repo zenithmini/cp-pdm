@@ -2,12 +2,23 @@
 """P83：控制器參數與精度補償版本（備份檔解析、範本、機台版本、比對、還原、校正工單前後比對、平板下載）。"""
 
 import io
+import sys
 from datetime import timedelta
 
+import pytest
 from openpyxl import Workbook, load_workbook
 
 from app.services import cnc_params as cp
-from tests.test_service import T, V, machine, model, ok, run_ft, notes
+from app.services import reports
+from tests.clock import freeze_today
+from tests.test_service import V, machine, model, ok, run_ft, notes
+
+T = reports.today()
+
+
+@pytest.fixture(autouse=True)
+def _freeze_today(monkeypatch):
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 P = "/api/param-templates"
 

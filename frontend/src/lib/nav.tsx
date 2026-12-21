@@ -102,6 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "設計開發",
     icon: <DeploymentUnitOutlined />,
     items: [
+      { key: "knowledge", href: "/knowledge", label: "設計知識搜尋", icon: <FileSearchOutlined />, alias: "搜尋 經驗 8D 案例 知識 對策" },
       { key: "requirements", href: "/requirements", label: "需求追溯", icon: <AimOutlined />, alias: "規格書 需求" },
       { key: "standards", href: "/standards", label: "設計規範", icon: <BookOutlined />, alias: "規範 型錄" },
       { key: "lessons", href: "/lessons", label: "設計經驗", icon: <BulbOutlined />, alias: "經驗庫" },

@@ -1,12 +1,14 @@
 """P43：設計工時與專案成本。"""
 
 import io
+import sys
 from datetime import timedelta
 
 import pytest
 from openpyxl import load_workbook
 
 from app.services import reports
+from tests.clock import freeze_today
 from tests.p3_helpers import upload
 
 T = reports.today()
@@ -14,8 +16,8 @@ T = reports.today()
 
 @pytest.fixture(autouse=True)
 def _freeze_today(monkeypatch):
-    # 測試跑過午夜時「今天」會變，週與鎖定天數的計算都以模組載入時的日期為準
-    monkeypatch.setattr(reports, "today", lambda: T)
+    # 測試內「今天」固定，週與鎖定天數的計算才一致；每個測試開始時依真實時鐘重算（跨午夜也不落後）
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 
 def ok(r, status=200):

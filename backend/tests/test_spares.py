@@ -2,19 +2,21 @@
 
 import io
 from datetime import timedelta
+import sys
 
 import pytest
 from openpyxl import load_workbook
 
 from app.services import reports
 from tests.bom_helpers import part, purchased, put_bom, release
+from tests.clock import freeze_today
 
 T = reports.today()
 
 
 @pytest.fixture(autouse=True)
 def _freeze_today(monkeypatch):
-    monkeypatch.setattr(reports, "today", lambda: T)
+    freeze_today(monkeypatch, sys.modules[__name__])
 
 
 def ok(r, status=200):

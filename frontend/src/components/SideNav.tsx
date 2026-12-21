@@ -1,6 +1,6 @@
 "use client";
 
-import { HomeOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined, SearchOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
+import { FileSearchOutlined, HomeOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined, SearchOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
 import { App, Badge, Button, Input, Layout, Menu, Space, Tooltip, Typography } from "antd";
 import type { MenuProps } from "antd";
 import Link from "next/link";
@@ -161,6 +161,15 @@ export default function SideNav({
           label: row(i, <Typography.Text type="secondary" style={{ fontSize: 12 }}>{i.group}</Typography.Text>),
         }))
       : [{ key: "s:none", disabled: true, label: <Typography.Text type="secondary">找不到符合的功能</Typography.Text> }];
+    items.push({
+      key: "s:knowledge-q",
+      icon: <FileSearchOutlined />,
+      label: (
+        <Link href={`/knowledge?q=${encodeURIComponent(q.trim())}`} data-testid="nav-knowledge-search">
+          在設計知識中搜尋「{q.trim()}」
+        </Link>
+      ),
+    });
   } else {
     items = [
       ...head,
@@ -232,8 +241,9 @@ export default function SideNav({
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQ("");
-                if (e.key === "Enter" && results[0]) {
-                  router.push(results[0].href);
+                if (e.key === "Enter" && q.trim()) {
+                  // 找不到功能時直接帶到設計知識搜尋
+                  router.push(results[0] ? results[0].href : `/knowledge?q=${encodeURIComponent(q.trim())}`);
                   setQ("");
                 }
               }}
