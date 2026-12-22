@@ -40,7 +40,7 @@ def test_defaults_visibility_search_and_read(client, admin, make_user):
     assert "admin-users" in slugs(ok(client.get("/api/help?scope=all", headers=admin)))
     # 搜尋（多個詞都要出現）、分類
     assert "flow-change" in slugs(ok(client.get("/api/help?q=ECN", headers=eng)))
-    assert slugs(ok(client.get("/api/help?q=ECN 生效", headers=eng))) == ["flow-change"]
+    assert sorted(slugs(ok(client.get("/api/help?q=ECN 生效", headers=eng)))) == ["ecr-ai", "flow-change"]  # P90 影響分析也提到生效後
     assert set(a["category"] for a in ok(client.get("/api/help?category=calc", headers=eng))["items"]) == {"calc"}
     # 讀過
     a = ok(client.get("/api/help/flow-change", headers=eng))
