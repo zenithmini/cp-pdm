@@ -23,6 +23,11 @@ function LessonsPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<Lesson | null | undefined>(undefined);
+  // 知識搜尋統計「找不到資料 → 建立設計經驗」帶進來（P86）
+  const newTitle = search.get("new") === "1" ? (search.get("title") ?? "") : undefined;
+  useEffect(() => {
+    if (newTitle !== undefined && editable) setEditing(null);
+  }, [newTitle, editable]);
 
   const query = useMemo(() => {
     const sp = new URLSearchParams();
@@ -173,6 +178,7 @@ function LessonsPage() {
       <LessonModal
         open={editing !== undefined}
         lesson={editing}
+        initialTitle={newTitle}
         onClose={() => setEditing(undefined)}
         onSaved={() => {
           setEditing(undefined);

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, CONTENT_STATUS } from "@/lib/api";
 import { resetAiStatus } from "@/lib/ai";
+import KnowledgeVectorCard from "@/components/KnowledgeVectorCard";
 import { useCurrentUser } from "@/lib/session";
 
 interface ProviderInfo {
@@ -347,6 +348,8 @@ export default function AiSettingsPage() {
           </Space>
         )}
       </Card>
+
+      <KnowledgeVectorCard reloadKey={data.config.embedding.enabled} />
 
       <Card title="AI 用量">
         {usage && (

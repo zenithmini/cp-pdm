@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P85，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P86，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -89,6 +89,7 @@
 | P83 控制器參數與精度補償版本 | **機種參數範本**（機種＋控制器一份：標準值、允許範圍、重要參數，可從備份檔或 Excel 帶入）；**每台機台參數與補償表版本**（上傳備份檔、手動編輯、從範本建立、還原舊版；修改原因必填；原始檔保留下載）；解析 **FANUC、Siemens 840D、Heidenhain、三菱 M80／M800** 備份檔，含螺距誤差與反向間隙補償；依範本檢查偏離、重要參數超出範圍通知與首頁待辦；兩版比對（參數差異、補償曲線疊圖）；**精度校正工單**校正前後比對，完成前要存校正後版本；**平板**查看並下載備份檔 | ✅ 完成 |
 | P84 多語系文件與出貨資料 | 外銷用的**英文、簡體中文**：**對照詞庫**（零件名稱、術語、片語／檢驗項目、單位；Excel 匯入匯出）；**品名翻譯工作台**（全部、機種 BOM、機台範圍；直接編輯、批次確認、Excel 給外部翻譯）與文件、料號、外購件頁的多語品名卡片；**AI 建議、人工確認**（參考詞庫術語，確認後才用）；簡體沒有譯名時由繁體自動轉換；機台設定**出貨文件語言與雙語**，出貨文件包（合格證、出貨組態、檢驗紀錄、備品清單）依語言產生，缺確認譯名擋核准；隨機文件可指定語言版本；**BOM、機台備品清單、備品報價單多語匯出**（缺譯名標黃）；客戶下載頁依語言顯示 | ✅ 完成 |
 | P85 設計知識搜尋整合 | **一個搜尋框**同時找文件（圖號、名稱、**PDF 內容附頁碼**）、計算書、機構計算、設計經驗、**品質異常／8D**（原因、對策、行動項目）、**ECR／ECN**、現場回報、DFMEA、試作問題、設計審查待辦；全部候選一起用 BM25 排序（編號、標題加權），片段標亮命中詞；**來源標籤**顯示各來源筆數可複選篩選，另可依專案、日期、只看未結案；**AI 彙整**把最相關 10 筆交給 AI 整理答案與類似案例，每個重點標 [n] 出處可點回原始資料（沿用規範問答 AI 設定，手動模式給提示）；左側選單搜尋找不到功能時 Enter 直接帶到知識搜尋；另修正完整測試跨台灣時間午夜時「今天」落後發行時間造成的誤判 | ✅ 完成 |
+| P86 知識搜尋語意強化 | 以**滾齒凸輪**機構用語為主的**同義詞庫**（滾子凸輪／滾齒凸輪／roller gear cam、轉塔滾子／從動滾子／cam follower、剝離／點蝕／pitting、預壓／預緊／preload 等預設組；工程師維護、Excel 匯入匯出、從對照詞庫帶入），查詢自動擴展同義詞並顯示「也搜尋了」；開啟向量搜尋時，設計經驗、8D、ECR／ECN 等記錄建立**知識向量**（每 15 分鐘增量更新、可手動重建），字面不同但意思相近的記錄標「語意相近」，失敗時自動退回關鍵字；**收藏搜尋與團隊常見問題**；**搜尋紀錄與統計**（熱門、找不到資料的查詢、點擊率、各來源點擊、每週量，Excel 匯出，紀錄保留 365 天），零結果可直接建立設計經驗 | ✅ 完成 |
 
 ## 架構
 
@@ -1101,6 +1102,12 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**知識搜尋語意強化（P86）**：
+- 資料表（migration 0068）：`knowledge_synonyms`（`terms` JSON）、`knowledge_vectors`（`type`＋`ref_id`＋`model` 唯一、`text_hash` sha1、`embedding` float32）、`knowledge_saved`（`shared`＝團隊常見問題）、`knowledge_queries`（查詢、結果數、是否用到語意、第一次點擊的來源／id／名次）。
+- 同義詞 `app/services/knowledge_synonyms.py`：查詢字串中出現同組任一詞（不分大小寫）就把其他詞加入 ILIKE 篩選；排序為 BM25(原查詢) ＋ 0.7 × BM25(擴展詞)。同一個詞只能在一組，每組 2～12 詞。`seed_defaults` 在 `init_db` 建立滾齒凸輪機構的預設組（SystemSetting `knowledge_synonyms_seeded`，只建一次）。
+- 向量 `app/services/knowledge_vectors.py`：只對知識記錄建向量（不含文件，文件內容由 P5 `doc_chunks` 處理），內文沿用 P85 轉接函式（`Filters(ids=…)` 依 id 載入）；`sync` 比對 `text_hash` 增量重算、刪除已不存在或被排除的；celery beat `pdm.knowledge_embed` 每 15 分鐘、`pdm.knowledge_purge` 每天清 365 天前的搜尋紀錄。搜尋時查詢向量與記憶體中的矩陣（依筆數與最後更新時間快取）算 cosine，取相似度 ≥ 0.3 的前 50 筆，與關鍵字結果 RRF 融合；只有語意命中的依來源各一個查詢載入，篩選條件照樣套用；結果 `match` 為 keyword／semantic／both。向量失敗時回傳 `semantic_error` 並只用關鍵字。
+- API：`/api/knowledge/synonyms`（GET／POST、`/{id}` PUT／DELETE、`/from-glossary`、`/import`、`/export.xlsx`；工程師以上可改）；`/api/knowledge/vectors`（管理員：狀態）、`/vectors/sync`；`/api/knowledge/saved`（GET／POST／DELETE；共用限工程師以上，刪除限本人或管理員）；`POST /api/knowledge/click`（只能回填自己的紀錄，只記第一次）；`/api/knowledge/stats`、`/stats/export.xlsx`（工程師以上）。`search` 多回傳 `expanded`、`semantic`、`query_id`，`log=false` 時不記紀錄。
 
 **設計知識搜尋（P85）**：
 - 服務在 `backend/app/services/knowledge.py`：每個來源一個轉接函式（`ADAPTERS`：document、calc、mech、lesson、quality、ecr、ecn、field、fmea、proto、review），各自一個候選查詢（`app/services/ai/text.py` 的 `query_terms` 拆詞後 ILIKE 預先篩選，每個來源最多 300 筆）加少數 selectinload，查詢數不隨結果筆數增加；所有候選一起用 `bm25_rank` 排序，編號與標題重複一次加權。文件內容用最新版本的頁面文字（`version_pages`，P12），帶回第一個命中頁碼；作廢文件、封存的設計經驗、作廢的 8D 不列。

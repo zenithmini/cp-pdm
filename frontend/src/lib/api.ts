@@ -1178,14 +1178,58 @@ export interface KnowledgeHit {
   page: number | null;
   extra: Record<string, unknown>;
   score: number;
+  match: "keyword" | "semantic" | "both";
   n?: number;
 }
 export interface KnowledgeSearch {
   q: string;
   terms: string[];
+  expanded: string[];
   total: number;
   counts: Partial<Record<KnowledgeType, number>>;
   results: KnowledgeHit[];
+  semantic: boolean;
+  semantic_error?: string;
+  query_id: number | null;
+}
+export interface KnowledgeSynonym {
+  id: number;
+  terms: string[];
+  note: string;
+  updated_at: string | null;
+}
+export interface KnowledgeSaved {
+  id: number;
+  q: string;
+  types: KnowledgeType[];
+  title: string;
+  shared: boolean;
+  mine: boolean;
+  owner: string;
+  can_delete: boolean;
+  created_at: string;
+}
+export interface KnowledgeStats {
+  since: string;
+  until: string;
+  searches: number;
+  users: number;
+  zero_count: number;
+  click_rate: number | null;
+  avg_rank: number | null;
+  semantic_rate: number | null;
+  top: { q: string; count: number; zero: number }[];
+  zero: { q: string; count: number }[];
+  by_source: { type: KnowledgeType; label: string; count: number }[];
+  weekly: { week: string; count: number }[];
+}
+export interface KnowledgeVectorStatus {
+  enabled: boolean;
+  model: string;
+  records: number;
+  vectors: number;
+  pending: number;
+  types: { type: KnowledgeType; label: string; records: number; vectors: number; pending: number }[];
 }
 export interface KnowledgeAnswer {
   answer: string;
