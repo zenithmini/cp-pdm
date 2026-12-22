@@ -17,6 +17,7 @@ const TASK_HINT: Record<ManualPayload["task"], string> = {
   dr_prep: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 審查重點」草稿，勾選後才寫入會議。",
   dr_minutes: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 決議與待辦」草稿，勾選後才建立待辦。",
   training_quiz: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 草擬題目」草稿，勾選後才加入題庫。",
+  inquiry_eval: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 評估」草稿，逐欄勾選後才寫入評估。",
   gate_check: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 過關檢查」草稿，勾選後才寫入閘門。",
 };
 

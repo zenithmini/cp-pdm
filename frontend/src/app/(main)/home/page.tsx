@@ -85,6 +85,8 @@ export default function HomePage() {
     ...(c.training_confirm || c.training_sign
       ? [{ key: "training_mentor", title: "待我確認的新人任務與階段", value: (c.training_confirm ?? 0) + (c.training_sign ?? 0), href: "/training?tab=mentees" }]
       : []),
+    ...(c.inquiry_eval ? [{ key: "inquiry_eval", title: "待我評估的客戶詢價", value: c.inquiry_eval, href: "/inquiries?tab=todo" }] : []),
+    ...(c.inquiry_overdue ? [{ key: "inquiry_overdue", title: "詢價回覆逾期", value: c.inquiry_overdue, href: "/inquiries?tab=todo" }] : []),
     ...(c.go_live ? [{ key: "go_live", title: "上線驗收待測", value: c.go_live, href: "/go-live?mine=1" }] : []),
     ...(c.feedback ? [{ key: "feedback", title: "意見回報待處理", value: c.feedback, href: "/feedback?todo=1" }] : []),
     ...(c.feedback_replies

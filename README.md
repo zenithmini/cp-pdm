@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P92，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P93，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -96,6 +96,7 @@
 | P90 設計變更影響 AI 分析 | ECR 頁按「**AI 影響分析**」：AI 讀 ECR 內容、系統變更影響（上層組立、發圖、料號、管制計畫特殊特性、計算紀錄、出貨機台）與受影響零件過去的 ECR／ECN、8D、現場回報、試作問題、設計經驗、凸輪案例，草擬**影響程度與摘要**、**變更檢查清單**（ECR 審核／ECN 執行／生效後）、**過去類似變更與問題**、**建議補加的受影響文件**（只從系統候選中挑），每項附出處；存成草稿，勾選套用後才寫入 ECR。檢查清單可手動維護、勾選完成並寫備註、匯出 Excel；審核單與 ECN 頁都看得到，ECN 執行前提醒未完成項目；支援手動模式 | ✅ 完成 |
 | P91 設計審查 AI 助理 | 設計審查會議頁按「**AI 審查重點**」：AI 讀審查文件、專案需求、計算不通過項目、DFMEA 高優先項目與過去相關記錄，草擬**審查重點**（功能與規格、強度與計算、精度與剛性、潤滑與熱、製造與組裝、品質與檢驗、成本）與**提問清單**，會中可勾「已提問」、匯出 Excel 多「審查重點」工作表；會後填好紀要按「**AI 整理決議**」，草擬結論、決議摘要與待辦（負責人限與會人、文件限審查文件），可改負責人與期限，勾選後建立待辦並通知；設計階段閘門按「**AI 過關檢查**」，列出缺漏項目與建議附帶條件，核准人簽核時可「帶入建議條件」，AI 不簽核。全部先存草稿、附出處、勾選套用，支援手動模式 | ✅ 完成 |
 | P92 新進工程師訓練 | 側欄「**新人訓練**」：主管（管理員或設定的訓練主管）建立分階段**學習路徑**（說明文章、設計經驗、凸輪案例、規範與文件、實作任務；可建立「機構設計新人」預設路徑），每階段可出四選一**小測驗**並設及格分數，題目可人工編輯或用 **AI 草擬**後勾選加入；**指派**學員、導師與到期日（路徑複製快照）。學員讀說明文章自動打勾、其他項目按「已讀完」、實作任務提出後由導師確認或退回；測驗可重考、記錄最高分；必修項目完成且測驗及格後**導師簽核階段**，全部簽核後**主管結訓**並匯出訓練紀錄 Excel。**進度看板**顯示完成率、目前階段、測驗平均、待確認與逾期；到期前與逾期提醒；首頁待辦顯示訓練與待確認項目 | ✅ 完成 |
+| P93 客戶詢價技術評估 | 「設計開發 → **客戶詢價**」：業務（檢視者也可以）或工程師登記客戶需求（從規格表項目選取：最大工件質量、扭矩、轉速、分度精度、重複精度、剛性、主軸功率…，或文字項目；必須／希望），指定評估工程師與回覆期限後送出。系統自動**對照**：各機種計算包最新發行版規格表逐項判定符合／勉強／不符／無資料與餘裕 %、滾齒凸輪案例的經驗範圍與可滿足案例、問題案例、相關設計經驗、過去類似詢價。工程師填寫結論（可行／有條件可行／不可行）、建議機種、風險、待確認事項與回覆，可用 **AI 草擬**後逐欄勾選套用；回覆通知建立者，業務下載**技術評估書 PDF**（不含內部備註）。接單一鍵**轉專案**：需求寫入需求追溯，可同時開成本估算單；未成交記原因。回覆期限提醒、首頁待辦、統計（接單率、平均回覆天數）與 Excel 匯出 | ✅ 完成 |
 
 ## 架構
 
@@ -1110,6 +1111,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**客戶詢價技術評估（P93）**：
+- 資料表（migration 0075）：`inquiries`（`items` JSON：`[{key, label, unit, value, criterion >=|<=|text, priority must|should, note}]`，`key` 取自 `calc_packs.SPEC_TEMPLATES`；`status` draft → evaluating → replied → won／lost，另有 cancelled；`evaluation` JSON：verdict、pack_id、summary、risks、questions、reply、internal_note；`history` 每次回覆的快照；`project_id`、`estimate_id`）、`inquiry_ai_drafts`；SystemSetting `inquiry`：`margin_tight`（預設 10%）、`remind_days`、`assignee_ids`。
+- `app/services/inquiries.py`：檢視者可建立與送出自己的詢價、回覆後看結論（不含 `internal_note`）；評估、回覆、轉專案限工程師與管理員。`match()`：機種計算包依軸類型篩產品類型（head → 搖擺頭、tilt → 五軸），取最新發行版快照（未發行用目前值並標示），多軸取保守值，`judge()` 算餘裕與符合／勉強／不符／無資料，排序：必須不符、不符、無資料、勉強、餘裕中位數；凸輪案例（等導程、依軸）對照 `max_rpm`、`t_max`、`acc_measured`／`acc_design`、`repeat_measured`、`ratio` 的經驗範圍；設計經驗依產品關鍵字與勉強／超出範圍項目搜尋；類似詢價（同產品、共同項目平均相對差距 < 20%）。`convert()` 建專案、用 `requirements.create` 寫入需求（≥／≤／text、來源「詢價 INQ-…」）、可用 `costing.create` 開估算單。`export_pdf()` 技術評估書（reportlab）；`send_reminders()` 接每日排程；`todo_count()`（`inquiry_eval`、`inquiry_overdue`）。
+- `app/services/ai/inquiry_ai.py`：以對照結果組成 [n] 出處（機種規格、凸輪經驗範圍、案例、設計經驗、類似詢價），草擬 verdict、pack_number（必須在對照結果中）、summary、risks、questions、reply；工程師逐欄勾選（可先修改）套用；AI 功能 `inquiry`（詢價評估），手動模式 task `inquiry_eval`（`target_type=inquiry`）。
+- API `/api/inquiries/*`：清單（`tab=todo|mine`、`status`、`q`）、`stats`、`export.xlsx`、`settings`、`assignees`、`spec-keys`、`{id}`（CRUD、`match`、`submit`、`evaluation`、`reply`、`convert`、`lost`、`cancel`、`reopen`、`report.pdf`、`ai`）、`ai/{did}/apply|dismiss`。
+- 前端 `/inquiries`、`/inquiries/[id]` 與 `components/inquiries/`（`InquiryForm`、`MatchView`、`EvaluationPanel`）。
 
 **新進工程師訓練（P92）**：
 - 資料表（migration 0074）：`training_paths`（`stages` JSON：`[{key, name, items:[{key, type: help|lesson|cam|document|task, ref_id, title, note, required}], quiz:{pass_score, questions:[{q, options[4], answer, explain}]}}]`）、`training_enrollments`（`path_snapshot` 指派時複製、`mentor_id`、`manager_id`、`start_on`、`due_on`、`status` active／completed／cancelled、`progress` `{stage:{item:{state todo|submitted|rejected|done, at, by, note, reason, checked_by}}}`、`quiz` `{stage:{tries, best, last, passed}}`、`stage_signoff`、`final_signoff`、`reminded_on`）、`training_quiz_drafts`（AI 草稿）；SystemSetting `training`：`manager_ids`、`remind_days`、`default_pass_score`。
