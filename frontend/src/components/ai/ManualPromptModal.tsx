@@ -14,6 +14,9 @@ const TASK_HINT: Record<ManualPayload["task"], string> = {
   cam_review: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 建議」草稿，勾選後才寫入案例。",
   cam_merge: "把提示貼到你的 AI 對話，就能看到整併後的檢查清單；[編號] 對應下方的原條目。",
   ecr_review: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 影響分析」草稿，勾選後才寫入 ECR。",
+  dr_prep: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 審查重點」草稿，勾選後才寫入會議。",
+  dr_minutes: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 決議與待辦」草稿，勾選後才建立待辦。",
+  gate_check: "把提示貼到你的 AI 對話，再把它回覆的 JSON 貼回下面，系統會存成「AI 過關檢查」草稿，勾選後才寫入閘門。",
 };
 
 /** 手動模式：顯示系統組好的提示，讓使用者複製到自己的 AI 對話；需要時把回答貼回系統。 */
@@ -66,7 +69,7 @@ export default function ManualPromptModal({
     try {
       const r = await api("/api/ai/manual-result", {
         method: "POST",
-        json: { task: payload.task, target_type: payload.target?.type, target_id: payload.target?.id, data },
+        json: { task: payload.task, target_type: payload.target?.type, target_id: payload.target?.id, target_key: payload.target?.key ?? "", data },
       });
       onResult?.(r);
       setAnswer("");

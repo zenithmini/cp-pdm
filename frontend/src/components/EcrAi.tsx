@@ -24,7 +24,7 @@ import {
   type ManualPayload,
 } from "@/lib/api";
 
-function Refs({ refs, sources }: { refs: number[]; sources: CamReviewSource[] }) {
+export function Refs({ refs, sources }: { refs: number[]; sources: CamReviewSource[] }) {
   const by = Object.fromEntries(sources.map((s) => [s.n, s]));
   return (
     <Space size={2} wrap>
@@ -39,7 +39,7 @@ function Refs({ refs, sources }: { refs: number[]; sources: CamReviewSource[] })
   );
 }
 
-function RefLinks({ refs }: { refs: EcrRef[] }) {
+export function RefLinks({ refs }: { refs: EcrRef[] }) {
   if (!refs.length) return null;
   return (
     <Space size={2} wrap>

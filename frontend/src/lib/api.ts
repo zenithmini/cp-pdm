@@ -1219,7 +1219,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1227,12 +1227,12 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
   attachments: string[];
-  target: { type: string; id: number } | null;
+  target: { type: string; id: number; key?: string; kind?: string } | null;
 }
 export interface AiSource {
   n: number;
@@ -3409,6 +3409,72 @@ export interface DesignReviewDetail extends DesignReview {
   attendees: DrUser[];
   documents: (DrDoc & { reviewed_revision: string; revised: boolean })[];
   actions: DrAction[];
+  ai_prep: DrAiPrep | null;
+}
+
+// P91 設計審查 AI 助理
+export type DrAiKind = "prep" | "minutes" | "gate";
+export const DR_AI_TOPIC: Record<string, string> = {
+  spec: "功能與規格",
+  strength: "強度與計算",
+  accuracy: "精度與剛性",
+  thermal: "潤滑與熱",
+  manufacture: "製造與組裝",
+  quality: "品質與檢驗",
+  cost: "成本",
+  other: "其他",
+};
+export const GATE_AI_LEVEL: Record<string, { label: string; color: string }> = {
+  ready: { label: "可以過關", color: "green" },
+  conditional: { label: "建議有條件通過", color: "orange" },
+  not_ready: { label: "尚未準備好", color: "red" },
+};
+export interface DrAiPrep {
+  text: string;
+  focus: { topic: string; text: string; refs: EcrRef[] }[];
+  questions: { text: string; refs: EcrRef[]; asked: boolean }[];
+  by: string;
+  at: string;
+  review_id: number;
+}
+export interface GateAiCheck {
+  level: string;
+  text: string;
+  gaps: { text: string; refs: EcrRef[] }[];
+  conditions: string[];
+  by: string;
+  at: string;
+  review_id: number;
+}
+export interface DrAiReview {
+  id: number;
+  kind: DrAiKind;
+  target_type: "dr" | "gate";
+  target_id: number;
+  gate_key: string;
+  status: "draft" | "applied" | "dismissed";
+  data: {
+    summary?: string;
+    focus?: { topic: string; text: string; refs: number[] }[];
+    questions?: { text: string; refs: number[] }[];
+    conclusion?: string;
+    decision?: string;
+    actions?: { title: string; detail: string; owner: string; due_days: number; severity: "normal" | "important"; doc: string }[];
+    level?: string;
+    gaps?: { text: string; refs: number[] }[];
+    conditions?: string[];
+  };
+  sources: CamReviewSource[];
+  candidates: { users?: { u: string; id: number; name: string }[]; docs?: { d: string; id: number; number: string; title: string }[] };
+  provider: string;
+  model: string;
+  applied: Record<string, unknown> | null;
+  created_by: string;
+  created_at: string | null;
+}
+export interface DrAiRun {
+  review: DrAiReview | null;
+  manual: ManualPayload | null;
 }
 export type DrOnSubmit = "off" | "warn" | "block";
 export interface DrSettings {
@@ -6428,6 +6494,7 @@ export interface ProjectGate {
   } | null;
   changed_since: string[];
   history: GateHistory[];
+  ai_check: GateAiCheck | null;
   can_decide: boolean;
   can_edit: boolean;
   can_waive: boolean;

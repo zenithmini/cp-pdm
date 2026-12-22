@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DesignReviewModal, DrActionModal } from "@/components/DesignReviewModals";
+import { DrAiPanel, DrPrepCard } from "@/components/DrAi";
 import DrActionTable from "@/components/DrActionTable";
 import { api, DOC_STATES, DR_CONCLUSION, DR_STAGES, DR_STATUS, type DesignReviewDetail, type DrAction, type DrStatus } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
@@ -123,6 +124,26 @@ export default function DesignReviewPage() {
           </Descriptions.Item>
         </Descriptions>
       </Card>
+
+      {!closed && (
+        <DrAiPanel
+          kind="prep"
+          base={`/api/design-reviews/${r.id}/ai/prep`}
+          canRun={manage}
+          disabledReason={r.documents.length ? "" : "請先加入審查文件"}
+          onApplied={load}
+        />
+      )}
+      <DrPrepCard rid={r.id} prep={r.ai_prep} editor={canEdit(user)} onChange={(ai_prep) => setR({ ...r, ai_prep })} />
+      {!closed && (
+        <DrAiPanel
+          kind="minutes"
+          base={`/api/design-reviews/${r.id}/ai/minutes`}
+          canRun={manage}
+          disabledReason={r.minutes.trim() ? "" : "請先填寫會議紀要，再讓 AI 整理決議與待辦"}
+          onApplied={load}
+        />
+      )}
 
       <Card title={`審查文件（${r.documents.length}）`} size="small">
         {r.documents.length ? (

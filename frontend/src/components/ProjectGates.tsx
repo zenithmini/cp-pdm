@@ -46,6 +46,7 @@ import {
   type ProjectGates as ProjectGatesData,
   type User,
 } from "@/lib/api";
+import { DrAiPanel, GateAiCard } from "@/components/DrAi";
 import { useCurrentUser } from "@/lib/session";
 
 export const LIGHT_COLOR: Record<GateLight, string> = { green: "#2f9e44", yellow: "#e8a100", red: "#d6336c" };
@@ -344,6 +345,11 @@ export default function ProjectGates({ projectId, initialStage }: { projectId: n
               />
             )}
 
+            {!locked && (
+              <DrAiPanel kind="gate" base={`/api/projects/${projectId}/gates/${gate.key}/ai`} canRun={gate.can_edit || gate.can_decide} onApplied={load} />
+            )}
+            <GateAiCard c={gate.ai_check} />
+
             <Table<GateCheckResult>
               rowKey="type"
               size="small"
@@ -503,6 +509,27 @@ export default function ProjectGates({ projectId, initialStage }: { projectId: n
         width={720}
         destroyOnClose
       >
+        {gate?.ai_check && (
+          <div style={{ marginBottom: 12 }}>
+            <GateAiCard c={gate.ai_check} />
+            {gate.ai_check.conditions.length > 0 && (
+              <Button
+                size="small"
+                style={{ marginTop: 8 }}
+                data-testid="gate-ai-bring"
+                onClick={() => {
+                  const cur = (decideForm.getFieldValue("conditions") ?? []).filter((c: { text?: string }) => c?.text?.trim());
+                  decideForm.setFieldsValue({
+                    decision: "conditional",
+                    conditions: [...cur, ...(gate.ai_check?.conditions ?? []).map((text) => ({ text }))],
+                  });
+                }}
+              >
+                帶入建議條件
+              </Button>
+            )}
+          </div>
+        )}
         {gate && gate.light !== "green" && (
           <Alert
             style={{ marginBottom: 12 }}
