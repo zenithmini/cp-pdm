@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, FileAddOutlined, ReloadOutlined } from "@ant-design/icons";
+import { CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ExperimentOutlined, FileAddOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Radio, Space, Table, Typography } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import DocPicker from "@/components/DocPicker";
 import { CamExportButtons } from "@/components/CamCurveChart";
 import MechCalcResult, { fmtNum, OkTag } from "@/components/MechCalcResult";
 import { api, authUrl, CAM_TOOLS, type MechRun, type MechTools } from "@/lib/api";
+import { CAM_RUN_TOOLS } from "@/components/CamCaseModal";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 type Diff = Record<string, { before: number | null; after: number }>;
@@ -171,6 +172,13 @@ export default function RunPage() {
                 <Button icon={<CopyOutlined />} onClick={copy}>
                   複製
                 </Button>
+                {CAM_RUN_TOOLS.includes(run.tool) && (
+                  <Link href={`/cam-cases?new=1&runs=${run.id}`}>
+                    <Button icon={<ExperimentOutlined />} data-testid="mech-run-tocam">
+                      建立凸輪案例
+                    </Button>
+                  </Link>
+                )}
                 <Button type="primary" icon={<FileAddOutlined />} onClick={() => setToCalc(true)} data-testid="mech-run-tocalc">
                   寫入計算書
                 </Button>

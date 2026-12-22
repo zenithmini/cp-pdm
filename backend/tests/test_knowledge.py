@@ -93,7 +93,7 @@ def seed(client, admin):
 def test_search_all_sources_filters_and_permissions(client, admin, make_user):
     viewer = make_user("view", role="viewer")
     ids = seed(client, admin)
-    assert [s["key"] for s in ok(client.get(f"{K}/sources", headers=viewer))] == ALL
+    assert [s["key"] for s in ok(client.get(f"{K}/sources", headers=viewer))] == ALL + ["cam"]  # P87 凸輪案例
 
     r = ok(client.get(f"{K}/search", headers=viewer, params={"q": "蝸輪磨耗"}))
     types = {x["type"] for x in r["results"]}

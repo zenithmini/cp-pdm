@@ -1163,7 +1163,7 @@ export interface AskResult {
   model?: string;
   manual?: ManualPayload;
 }
-export type KnowledgeType = "document" | "calc" | "mech" | "lesson" | "quality" | "ecr" | "ecn" | "field" | "fmea" | "proto" | "review";
+export type KnowledgeType = "document" | "calc" | "mech" | "lesson" | "quality" | "ecr" | "ecn" | "field" | "fmea" | "proto" | "review" | "cam";
 export interface KnowledgeHit {
   type: KnowledgeType;
   type_label: string;
@@ -8190,4 +8190,106 @@ export interface AiSuggestResult {
   saved: number;
   missing?: number;
   manual?: ManualPayload;
+}
+
+// ---------------------------------------------------------------- P87 滾齒凸輪設計案例庫
+
+export type CamType = "lead" | "index";
+export interface CamCase {
+  id: number;
+  number: string;
+  title: string;
+  cam_type: CamType;
+  cam_type_label: string;
+  axis: string;
+  axis_label: string;
+  status: string;
+  status_label: string;
+  verdict: "good" | "issue" | "unknown";
+  verdict_label: string;
+  summary: string;
+  model: { id: number; number: string; title: string } | null;
+  project: { id: number; code: string; name: string } | null;
+  roller_part: { id: number; part_number: string; name: string; model_no: string } | null;
+  created_by: string;
+  updated_at: string | null;
+  acc_over: boolean;
+  issues?: { total: number; open: number };
+  [field: string]: unknown;
+}
+export interface CamCaseLink {
+  kind: "calc" | "document";
+  ref_id: number;
+  role: string;
+  role_label?: string;
+  number: string;
+  title: string;
+  tool?: string;
+  tool_label?: string;
+  ok?: boolean;
+  link: string;
+}
+export interface CamCaseDetail extends CamCase {
+  links: CamCaseLink[];
+  calc_query: string;
+}
+export interface CamField {
+  key: string;
+  label: string;
+  unit: string;
+  type: "int" | "float" | "str";
+}
+export interface CamMeta {
+  cam_types: Record<string, string>;
+  axes: Record<string, string>;
+  status: Record<string, string>;
+  verdict: Record<string, string>;
+  roles: Record<string, string>;
+  fields: CamField[];
+  weights: { key: string; label: string; weight: number }[];
+}
+export interface CamDiff {
+  key: string;
+  label: string;
+  query: number;
+  case: number;
+  pct: number | null;
+}
+export interface CamSimilarRow extends CamCase {
+  similarity: number;
+  diffs: CamDiff[];
+}
+export interface CamSimilar {
+  query: Record<string, number | string | null> | null;
+  results: CamSimilarRow[];
+  reason?: string;
+}
+export interface CamCompare {
+  cases: CamCase[];
+  rows: { key: string; label: string; unit: string; values: (string | number | null)[]; differs: boolean }[];
+}
+export interface CamRange {
+  cam_type: CamType;
+  label: string;
+  count: number;
+  good: number;
+  issue: number;
+  params: { key: string; label: string; unit: string; n: number; min: number; max: number; median: number }[];
+}
+export interface CamRelated {
+  total: number;
+  open: number;
+  groups: {
+    type: string;
+    label: string;
+    total: number;
+    open: number;
+    items: { id: number; number: string; title: string; status_label: string; is_open: boolean; date: string | null; link: string }[];
+  }[];
+}
+export interface CamFromRuns {
+  values: Record<string, number | string>;
+  sources: Record<string, { run_id: number; number: string; tool: string }>;
+  skipped: string[];
+  links: { kind: "calc"; ref_id: number }[];
 }
