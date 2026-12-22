@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Col, Descriptions, Empty, List, Popconfirm, R
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { CamAiPanel, CamChecksCard } from "@/components/CamAi";
 import CamCaseModal, { CAM_GROUPS } from "@/components/CamCaseModal";
 import { VERDICT_COLOR } from "@/components/CamShared";
 import { api, type CamCaseDetail, type CamMeta, type CamRelated, type CamSimilar } from "@/lib/api";
@@ -102,6 +103,8 @@ export default function CamCasePage() {
         )}
       </Card>
 
+      <CamAiPanel c={c} editor={editor} onApplied={load} />
+
       <Row gutter={[16, 16]}>
         {CAM_GROUPS.map((g) => (
           <Col xs={24} lg={12} key={g.title}>
@@ -163,6 +166,8 @@ export default function CamCasePage() {
           </Card>
         </Col>
       </Row>
+
+      <CamChecksCard c={c} editor={editor} onSaved={load} />
 
       <Card
         size="small"
