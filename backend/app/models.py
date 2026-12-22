@@ -1846,6 +1846,8 @@ class DesignReview(Base):
     status: Mapped[str] = mapped_column(String(16), default="planned", index=True)
     conclusion: Mapped[str] = mapped_column(String(16), default="")
     minutes: Mapped[str] = mapped_column(Text, default="")
+    # P91 AI 會前審查重點（套用後）：{text, focus:[{topic, text, refs}], questions:[{text, refs, asked}], by, at, review_id}
+    ai_prep: Mapped[dict | None] = mapped_column(JSON)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -3450,6 +3452,8 @@ class ProjectGate(Base):
     conditions: Mapped[list] = mapped_column(JSON, default=list)  # [{text, owner_id, due_date, done, done_at}]
     snapshot: Mapped[dict | None] = mapped_column(JSON, default=dict)
     history: Mapped[list] = mapped_column(JSON, default=list)
+    # P91 AI 閘門過關檢查（套用後）：{level, text, gaps:[{text, refs}], conditions:[text], by, at, review_id}
+    ai_check: Mapped[dict | None] = mapped_column(JSON)
     requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -4654,5 +4658,31 @@ class EcrAiReview(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     ecr: Mapped[ChangeRequest] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+
+class DrAiReview(Base):
+    """P91 設計審查 AI 助理草稿：會前審查重點（prep）、會後決議與待辦（minutes）、閘門過關檢查（gate）；人工勾選套用後才寫入。"""
+
+    __tablename__ = "dr_ai_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(8), index=True)  # dr / gate
+    target_id: Mapped[int] = mapped_column(Integer, index=True)  # dr：design_reviews.id；gate：projects.id
+    gate_key: Mapped[str] = mapped_column(String(32), default="")
+    kind: Mapped[str] = mapped_column(String(16), index=True)  # prep / minutes / gate
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    candidates: Mapped[dict] = mapped_column(JSON, default=dict)  # minutes：{users:[{u,id,name}], docs:[{d,id,number,title}]}
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft / applied / dismissed
+    applied: Mapped[dict | None] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])

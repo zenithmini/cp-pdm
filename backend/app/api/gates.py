@@ -173,3 +173,20 @@ def export_gate(db: DB, user: CurrentUser, pid: int, key: str):
     p = gates.load_project(db, pid)
     data = gates.export_gate(db, p, key, user)
     return Response(data, media_type=XLSX, headers={"Content-Disposition": disposition(f"{p.code}_{key}_閘門審查表.xlsx")})
+
+
+# ---------------------------------------------------------------- P91 AI 閘門過關檢查
+
+
+@router.get("/projects/{pid}/gates/{key}/ai")
+def gate_ai_current(db: DB, _: CurrentUser, pid: int, key: str):
+    from app.services.ai import dr_ai
+
+    return dr_ai.current(db, "gate", (gates.load_project(db, pid), key))
+
+
+@router.post("/projects/{pid}/gates/{key}/ai")
+def gate_ai_run(db: DB, user: Editor, pid: int, key: str):
+    from app.services.ai import dr_ai
+
+    return dr_ai.review(db, user, "gate", (gates.load_project(db, pid), key))

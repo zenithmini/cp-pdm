@@ -193,6 +193,7 @@ def review_out(r: DesignReview, user: User | None = None, full: bool = True) -> 
             "documents": [{**_doc_brief(x.document), "reviewed_revision": x.revision,
                            "revised": x.document.revision != x.revision} for x in r.documents],
             "actions": [action_out(a, user) for a in r.actions],
+            "ai_prep": r.ai_prep,
         })
     if user is not None:
         out["can_manage"] = can_manage(r, user)
@@ -636,6 +637,21 @@ def export_review(r: DesignReview) -> bytes:
     for a in r.actions:
         ws3.append(_action_row(a))
     _style(ws3, [14, 32, 32, 10, 12, 8, 18, 14, 32, 10, 12])
+    if r.ai_prep:  # P91 AI 審查重點
+        from app.services.ai.dr_ai import TOPICS
+
+        ws4 = wb.create_sheet("審查重點")
+        ws4.append(["類別", "面向", "內容", "出處", "已提問"])
+        if r.ai_prep.get("text"):
+            ws4.append(["摘要", "", r.ai_prep["text"], "", ""])
+        def refs(x: dict) -> str:
+            return "、".join(y.get("number", "") for y in x.get("refs") or [])
+
+        for f in r.ai_prep.get("focus") or []:
+            ws4.append(["審查重點", TOPICS.get(f.get("topic"), ""), f.get("text", ""), refs(f), ""])
+        for q in r.ai_prep.get("questions") or []:
+            ws4.append(["提問", "", q.get("text", ""), refs(q), "✔" if q.get("asked") else ""])
+        _style(ws4, [12, 12, 70, 24, 8])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

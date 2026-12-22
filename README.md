@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P90，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P91，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -94,6 +94,7 @@
 | P88 凸輪案例 AI 經驗彙整 | 案例頁「**AI 彙整經驗**」：AI 讀案例參數、連結計算與相關問題（未結案優先，最多 30 筆），草擬**經驗摘要、判定建議、主要問題（原因與對策）與設計檢查重點**，每項附出處編號；結果存成草稿，**勾選（可修改）後才寫入案例**，可不採用；支援手動模式貼回 JSON；案例可維護**設計檢查重點**；勾選相似案例「**整理設計檢查清單**」合併檢查重點與未結案問題，可再請 AI 整併並匯出 Excel | ✅ 完成 |
 | P89 線上系統更新與說明書 | 「系統設定 → **系統更新**」：上傳更新包或檢查 **GitHub Release** 新版本，驗證檢查碼與版號後一鍵更新；主機上的更新執行器（updater）依序**完整備份 → 保留還原點 → 建置（舊版照常運作）→ 重新啟動 → 健康檢查**，任何一步失敗**自動還原**程式與資料庫；可提前公告，同仁畫面顯示停機橫幅；版號顯示在頁首。說明中心可下載**使用說明書**（依角色＋依選單）與**安裝步驟說明書**（PDF／Word，repo 內 `docs/` 也有 Markdown 與 Word）；新增 `deploy/install.sh` 一鍵安裝 | ✅ 完成 |
 | P90 設計變更影響 AI 分析 | ECR 頁按「**AI 影響分析**」：AI 讀 ECR 內容、系統變更影響（上層組立、發圖、料號、管制計畫特殊特性、計算紀錄、出貨機台）與受影響零件過去的 ECR／ECN、8D、現場回報、試作問題、設計經驗、凸輪案例，草擬**影響程度與摘要**、**變更檢查清單**（ECR 審核／ECN 執行／生效後）、**過去類似變更與問題**、**建議補加的受影響文件**（只從系統候選中挑），每項附出處；存成草稿，勾選套用後才寫入 ECR。檢查清單可手動維護、勾選完成並寫備註、匯出 Excel；審核單與 ECN 頁都看得到，ECN 執行前提醒未完成項目；支援手動模式 | ✅ 完成 |
+| P91 設計審查 AI 助理 | 設計審查會議頁按「**AI 審查重點**」：AI 讀審查文件、專案需求、計算不通過項目、DFMEA 高優先項目與過去相關記錄，草擬**審查重點**（功能與規格、強度與計算、精度與剛性、潤滑與熱、製造與組裝、品質與檢驗、成本）與**提問清單**，會中可勾「已提問」、匯出 Excel 多「審查重點」工作表；會後填好紀要按「**AI 整理決議**」，草擬結論、決議摘要與待辦（負責人限與會人、文件限審查文件），可改負責人與期限，勾選後建立待辦並通知；設計階段閘門按「**AI 過關檢查**」，列出缺漏項目與建議附帶條件，核准人簽核時可「帶入建議條件」，AI 不簽核。全部先存草稿、附出處、勾選套用，支援手動模式 | ✅ 完成 |
 
 ## 架構
 
@@ -1108,6 +1109,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**設計審查 AI 助理（P91）**：
+- 資料表（migration 0073）：`design_reviews.ai_prep`（JSON：`{text, focus:[{topic, text, refs}], questions:[{text, refs, asked}], by, at, review_id}`）、`project_gates.ai_check`（JSON：`{level, text, gaps:[{text, refs}], conditions, by, at, review_id}`）、`dr_ai_reviews`（`target_type` dr／gate、`target_id`、`gate_key`、`kind` prep／minutes／gate、`data`、`sources`、`candidates`（與會人 U1…、審查文件 D1…）、`provider`、`model`、`status`、`applied`）。同一目標同一種類只保留一份草稿。
+- `app/services/ai/related.py`（共用）：依文件 id 收集相關記錄（8D、現場回報、試作問題、設計經驗、ECR／ECN、DR 待辦、DFMEA H／M 列、凸輪案例、機構計算紀錄 `mech`、計算書 `calc`），未結案優先、最多 30 筆；`ecr_ai.py` 改用此模組，並修正 P90 把機構計算紀錄 id 交給計算書轉接函式的問題。
+- `app/services/ai/dr_ai.py`：`prep`（審查文件、專案需求、計算判定、DFMEA AP=H、相關記錄；沒有審查文件 422）、`minutes`（會議紀要必填，否則 422；`clean` 只接受名單內的 U／D 編號，期限 1～180 天，否則 14 天）、`gate`（`gates.stage_eval` 的自動檢查、人工項目、附帶條件、該階段 DR 會議；交付清單沒有該階段文件時用專案全部文件找相關記錄）。`run(db, user, "dr", …)`，手動模式 task 為 `dr_prep`／`dr_minutes`／`gate_check`。套用：會前與會後限主持人、建立人或管理員，結案會議 409；會後待辦用 `design_reviews.add_action` 建立（沿用通知）、決議附加到紀要「【決議】」段落；閘門寫 `ai_check`，已通過的閘門 409。稽核 `dr_ai_review`、`dr_ai_apply`、`dr_ai_dismiss`、`dr_ai_asked`。
+- API：`GET/POST /api/design-reviews/{rid}/ai/{prep|minutes}`、`PUT /api/design-reviews/{rid}/ai-prep/questions/{i}`、`GET/POST /api/projects/{pid}/gates/{key}/ai`、`POST /api/dr-ai/{id}/apply`、`/dismiss`；`/api/ai/manual-result` 支援 `target_type` dr／gate（gate 另帶 `target_key`）。AI 設定功能加 `dr`（設計審查助理）。
+- 前端 `components/DrAi.tsx`：`DrAiPanel`（三種草稿共用）、`DrPrepCard`、`GateAiCard`；用在設計審查會議頁與專案「階段閘門」（簽核視窗「帶入建議條件」）。
 
 **設計變更影響 AI 分析（P90）**：
 - 資料表（migration 0072）：`change_requests.ai_summary`（JSON：`{level, text, areas:[{area, text, refs}], history:[{note, refs}], review_id, by, at}`）、`change_requests.checklist`（JSON：`[{id, text, phase: review|execute|after, refs, source: ai|manual, done, done_by, done_at, note}]`）、`ecr_ai_reviews`（`data`、`sources` 記錄快照、`candidates` 候選文件快照、`provider`、`model`、`status` draft／applied／dismissed、`applied`）。每份 ECR 只保留一份草稿。
