@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.api.common import disposition
 from app.deps import DB, CurrentUser
 from app.services import cam_cases
+from app.services.ai import cam_ai
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_FILE = 10 * 1024 * 1024
@@ -81,6 +82,38 @@ async def import_xlsx(db: DB, user: CurrentUser, file: UploadFile = File(...)):
     return cam_cases.import_xlsx(db, user, content)
 
 
+class ChecklistIn(BaseModel):
+    ids: list[int]
+    ai: bool = False
+
+
+@router.post("/checklist")
+def checklist(db: DB, user: CurrentUser, body: ChecklistIn):
+    return cam_ai.checklist(db, user, body.ids, ai=body.ai)
+
+
+@router.get("/checklist.xlsx")
+def checklist_xlsx(db: DB, user: CurrentUser, ids: str):
+    return Response(cam_ai.checklist_xlsx(db, user, _ids(ids)), media_type=XLSX,
+                    headers={"Content-Disposition": disposition("新設計檢查清單.xlsx")})
+
+
+class ApplyIn(BaseModel):
+    summary: bool | str | None = None
+    verdict: bool = False
+    checks: list[dict] = []
+
+
+@router.post("/reviews/{rid}/apply")
+def apply_review(db: DB, user: CurrentUser, rid: int, body: ApplyIn):
+    return cam_ai.apply(db, user, cam_ai.get_review(db, rid), body.model_dump())
+
+
+@router.post("/reviews/{rid}/dismiss")
+def dismiss_review(db: DB, user: CurrentUser, rid: int):
+    return cam_ai.dismiss(db, user, cam_ai.get_review(db, rid))
+
+
 @router.get("/{cid}")
 def detail(db: DB, _: CurrentUser, cid: int):
     c = cam_cases.get(db, cid)
@@ -112,3 +145,13 @@ def similar_to(db: DB, _: CurrentUser, cid: int, top: int = Query(5, ge=1, le=50
         if e.status_code == 422:
             return {"query": None, "results": [], "reason": e.detail}
         raise
+
+
+@router.post("/{cid}/ai-review")
+def ai_review(db: DB, user: CurrentUser, cid: int):
+    return cam_ai.review(db, user, cam_cases.get(db, cid))
+
+
+@router.get("/{cid}/ai-review")
+def ai_review_current(db: DB, _: CurrentUser, cid: int):
+    return cam_ai.current(db, cam_cases.get(db, cid))

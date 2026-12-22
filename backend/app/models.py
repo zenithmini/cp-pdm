@@ -4550,6 +4550,8 @@ class CamCase(Base):
     backlash: Mapped[float | None] = mapped_column(Float)
     verdict: Mapped[str] = mapped_column(String(16), default="unknown", index=True)  # good / issue / unknown
     summary: Mapped[str] = mapped_column(Text, default="")
+    # P88 設計檢查重點：[{id, text, refs:[{type,id,number}], source:"ai"|"manual"}]
+    checks: Mapped[list] = mapped_column(JSON, default=list)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -4574,3 +4576,26 @@ class CamCaseLink(Base):
     role: Mapped[str] = mapped_column(String(16), default="")
 
     case: Mapped[CamCase] = relationship(back_populates="links")
+
+
+class CamCaseReview(Base):
+    """P88 AI 經驗彙整草稿：AI 建議的摘要、判定、主要問題與檢查重點；人工套用後才寫入案例。"""
+
+    __tablename__ = "cam_case_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cam_cases.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # [{n, type, id, number, title, link}]
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft / applied / dismissed
+    applied: Mapped[dict | None] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    case: Mapped[CamCase] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])

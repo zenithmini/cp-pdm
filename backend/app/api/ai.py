@@ -155,8 +155,8 @@ def extract_part(db: DB, user: Editor, part_id: int):
 
 
 class ManualResultIn(BaseModel):
-    task: Literal["extract", "precheck"]
-    target_type: Literal["document", "part"]
+    task: Literal["extract", "precheck", "cam_review"]
+    target_type: Literal["document", "part", "cam_case"]
     target_id: int
     data: dict
 
@@ -164,6 +164,13 @@ class ManualResultIn(BaseModel):
 @router.post("/api/ai/manual-result")
 def manual_result(db: DB, user: Editor, body: ManualResultIn):
     """手動模式：把在自己 AI 對話得到的 JSON 貼回來。"""
+    if body.task == "cam_review" or body.target_type == "cam_case":
+        if body.task != "cam_review" or body.target_type != "cam_case":
+            raise HTTPException(422, "凸輪案例只能貼回 AI 彙整結果")
+        from app.services import cam_cases
+        from app.services.ai import cam_ai
+
+        return cam_ai.from_manual(db, user, cam_cases.get(db, body.target_id), body.data)
     if body.task == "extract":
         return extract.from_manual(db, user, body.target_type, body.target_id, body.data)
     if body.target_type != "document":
