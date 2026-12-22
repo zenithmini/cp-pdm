@@ -1,0 +1,26 @@
+name: Release
+
+# 推 v* tag（例如 v1.90.0）時產生 PDM 更新包，附在 GitHub Release 上；
+# 主機的「系統設定 → 系統更新 → GitHub 新版本」會列出並下載驗證。tag 版號要和 backend/app/version.py 一致。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 檢查 tag 與版號一致
+        run: |
+          v="$(python3 deploy/updater/pdm_package.py version .)"
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME 與 version.py 的 $v 不一致"; exit 1; }
+      - name: 產生更新包
+        run: deploy/make-update-package.sh --ref "$GITHUB_REF_NAME" --out dist
+      - name: 建立 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/pdm-update-*.tar.gz dist/pdm-update-*.tar.gz.sha256 --title "PDM $GITHUB_REF_NAME" --notes-file <(python3 -c "import json,tarfile,glob;t=tarfile.open(glob.glob('dist/*.tar.gz')[0]);m=next(x for x in t if x.name.endswith('/manifest.json'));print(json.load(t.extractfile(m))['notes'] or 'PDM 更新包')")

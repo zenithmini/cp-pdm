@@ -237,6 +237,12 @@ def check_performance(db: Session) -> dict:
     return _item("performance", "回應速度", "ok", f"最近 24 小時超過 {ms} 毫秒的請求：{n} 個", detail=detail)
 
 
+def check_update(db: Session) -> dict:
+    from app.services import system_update
+
+    return system_update.check(db)
+
+
 def status(db: Session) -> dict:
     items = [
         check_database(db),
@@ -252,6 +258,7 @@ def status(db: Session) -> dict:
         check_ldap(db),
         check_security(),
         check_performance(db),
+        check_update(db),
     ]
     items = [i for i in items if i]
     worst = "error" if any(i["status"] == "error" for i in items) else "warn" if any(i["status"] == "warn" for i in items) else "ok"

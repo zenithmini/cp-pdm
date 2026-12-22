@@ -51,13 +51,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 檢查腳本
-        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh
+        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh deploy/update.sh deploy/install.sh deploy/make-update-package.sh deploy/updater/agent.sh
       - name: 檢查 docker compose 設定
         working-directory: deploy
         run: |
           cp .env.example .env
           sed -i "s#^PDM_BACKUP_DIR=.*#PDM_BACKUP_DIR=$RUNNER_TEMP/nas#" .env
           docker compose config --quiet
+      - name: 更新包產生與驗證（P89）
+        run: |
+          deploy/make-update-package.sh --out "$RUNNER_TEMP/pkg"
+          v="$(python3 deploy/updater/pdm_package.py version .)"
+          python3 deploy/updater/pdm_package.py verify "$RUNNER_TEMP/pkg/pdm-update-$v.tar.gz" --current 1.0.0
+          (cd "$RUNNER_TEMP/pkg" && sha256sum -c "pdm-update-$v.tar.gz.sha256")
       - name: 備份與還原演練（資料庫＋本機檔案）
         working-directory: deploy/backup
         env:

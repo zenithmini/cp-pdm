@@ -2,10 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, File, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-from app.deps import DB, Admin
+from app.deps import DB, Admin, CurrentUser
 from app.services import audit, system
 
 router = APIRouter(tags=["system"])
@@ -114,3 +114,69 @@ def content_index_status(db: DB, _: Admin):
     from app.services import content
 
     return {"counts": content.status_counts(db), "tesseract": content.tesseract_info()}
+
+
+# ---------------------------------------------------------------- P89 線上系統更新
+
+
+class UpdateStartIn(BaseModel):
+    confirm: str
+    notice_minutes: int = 0
+
+
+@router.get("/api/system/updates")
+def updates(db: DB, _: Admin):
+    from app.services import system_update
+
+    return system_update.overview(db)
+
+
+@router.post("/api/system/updates/upload", status_code=201)
+async def update_upload(db: DB, user: Admin, file: UploadFile = File(...)):
+    from app.services import system_update
+
+    return system_update.out(await system_update.upload(db, user, file))
+
+
+@router.get("/api/system/updates/github")
+def update_github(db: DB, _: Admin):
+    from app.services import system_update
+
+    return system_update.github_releases()
+
+
+@router.post("/api/system/updates/github/{tag}/download", status_code=201)
+def update_github_download(db: DB, user: Admin, tag: str):
+    from app.services import system_update
+
+    return system_update.out(system_update.github_download(db, user, tag))
+
+
+@router.get("/api/system/updates/{uid}")
+def update_detail(db: DB, _: Admin, uid: int):
+    from app.services import system_update
+
+    system_update.sync(db)
+    return system_update.out(system_update.get(db, uid), log=True)
+
+
+@router.post("/api/system/updates/{uid}/start")
+def update_start(db: DB, user: Admin, uid: int, body: UpdateStartIn):
+    from app.services import system_update
+
+    return system_update.out(system_update.start(db, user, system_update.get(db, uid), body.confirm, body.notice_minutes))
+
+
+@router.post("/api/system/updates/{uid}/cancel")
+def update_cancel(db: DB, user: Admin, uid: int):
+    from app.services import system_update
+
+    return system_update.out(system_update.cancel(db, user, system_update.get(db, uid)))
+
+
+@router.get("/api/system/notice")
+def maintenance_notice(db: DB, _: CurrentUser):
+    from app.services import system_update
+    from app.version import VERSION
+
+    return {"version": VERSION, "notice": system_update.notice(db)}
