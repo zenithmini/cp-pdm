@@ -248,7 +248,7 @@ export function visibleGroups(isAdmin: boolean, aiOn: boolean): NavGroup[] {
 }
 
 /** 不在分類中的頁面（首頁、我的待辦、說明中心、我的帳號）也要能判斷選取。 */
-const EXTRA_PREFIXES = ["home", "help", "account"];
+const EXTRA_PREFIXES = ["home", "help", "training", "account"];
 
 /** 依網址判斷目前選取的選單 key。 */
 export function selectedKey(pathname: string, search: URLSearchParams): string {

@@ -81,6 +81,10 @@ export default function HomePage() {
     ...(c.dr_actions
       ? [{ key: "dr_actions", title: "我的設計審查待辦", value: c.dr_actions, href: "/design-reviews?tab=actions" }]
       : []),
+    ...(c.training_left ? [{ key: "training_left", title: "我的訓練未完成項目", value: c.training_left, href: "/training" }] : []),
+    ...(c.training_confirm || c.training_sign
+      ? [{ key: "training_mentor", title: "待我確認的新人任務與階段", value: (c.training_confirm ?? 0) + (c.training_sign ?? 0), href: "/training?tab=mentees" }]
+      : []),
     ...(c.go_live ? [{ key: "go_live", title: "上線驗收待測", value: c.go_live, href: "/go-live?mine=1" }] : []),
     ...(c.feedback ? [{ key: "feedback", title: "意見回報待處理", value: c.feedback, href: "/feedback?todo=1" }] : []),
     ...(c.feedback_replies
