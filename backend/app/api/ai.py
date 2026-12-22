@@ -155,8 +155,8 @@ def extract_part(db: DB, user: Editor, part_id: int):
 
 
 class ManualResultIn(BaseModel):
-    task: Literal["extract", "precheck", "cam_review", "ecr_review", "dr_prep", "dr_minutes", "gate_check", "training_quiz"]
-    target_type: Literal["document", "part", "cam_case", "ecr", "dr", "gate", "training_path"]
+    task: Literal["extract", "precheck", "cam_review", "ecr_review", "dr_prep", "dr_minutes", "gate_check", "training_quiz", "inquiry_eval"]
+    target_type: Literal["document", "part", "cam_case", "ecr", "dr", "gate", "training_path", "inquiry"]
     target_id: int
     target_key: str = ""  # gate：閘門階段 key
     data: dict
@@ -179,6 +179,13 @@ def manual_result(db: DB, user: Editor, body: ManualResultIn):
         if body.task != "training_quiz" or body.target_type != "training_path":
             raise HTTPException(422, "訓練題目只能貼回對應的 AI 結果")
         return training_ai.from_manual(db, user, training.get_path(db, body.target_id), body.target_key, body.data)
+    if body.task == "inquiry_eval" or body.target_type == "inquiry":
+        from app.services import inquiries
+        from app.services.ai import inquiry_ai
+
+        if body.task != "inquiry_eval" or body.target_type != "inquiry":
+            raise HTTPException(422, "詢價只能貼回 AI 評估結果")
+        return inquiry_ai.from_manual(db, user, inquiries.get(db, body.target_id, user), body.data)
     if body.task in ("dr_prep", "dr_minutes", "gate_check") or body.target_type in ("dr", "gate"):
         from app.services import design_reviews, gates
         from app.services.ai import dr_ai

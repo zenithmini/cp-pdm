@@ -211,6 +211,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             **control_plans.counts_for(db, user),
             **machine_params.counts_for(db, user),
             **_training_counts(db, user),
+            **_inquiry_counts(db, user),
         },
         "machine_params_deviation": machine_params.deviations_for(db, user, limit),
         "paper_recall": my_pc,
@@ -784,3 +785,10 @@ def _training_counts(db, user) -> dict:
     from app.services import training
 
     return training.todo_count(db, user)
+
+
+def _inquiry_counts(db, user) -> dict:
+    """P93 首頁待辦：待我評估的詢價與逾期件數。"""
+    from app.services import inquiries
+
+    return inquiries.todo_count(db, user)
