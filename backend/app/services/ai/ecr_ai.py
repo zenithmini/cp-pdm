@@ -11,13 +11,11 @@ from __future__ import annotations
 import io
 import uuid
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
     CalcRun,
-    CamCase,
-    CamCaseLink,
     ChangeNotice,
     ChangeRequest,
     ControlPlan,
@@ -28,7 +26,6 @@ from app.models import (
     Machine,
     Role,
     User,
-    ecr_documents,
     utcnow,
 )
 from app.services import audit, impact
@@ -50,9 +47,6 @@ LEVELS = {"low": "低", "medium": "中", "high": "高"}
 AREAS = {"drawing": "圖面", "bom": "BOM／料號", "calc": "計算與強度", "quality": "品質與管制", "production": "生產與庫存",
          "machine": "出貨機台與售後", "supplier": "供應商與發圖"}
 PHASES = {"review": "ECR 審核", "execute": "ECN 執行", "after": "生效後"}
-SOURCE_LABEL = {"quality": "品質異常／8D", "field": "現場回報", "proto": "試作問題", "lesson": "設計經驗", "ecn": "ECN", "ecr": "ECR",
-                "cam": "凸輪案例", "calc": "計算書"}
-SOURCE_ORDER = ("ecr", "ecn", "quality", "field", "proto", "lesson", "cam", "calc")
 
 SYSTEM = (
     "你是滾齒凸輪轉台（四軸、五軸）與搖擺頭等精密機構的設計變更審查助理，使用繁體中文與台灣用語。"
@@ -185,35 +179,19 @@ def _model_ids(e: ChangeRequest, imp: dict) -> list[int]:
 
 
 def collect(db: Session, e: ChangeRequest, imp: dict) -> list:
-    """相關記錄（knowledge.Hit）：過去的 ECR／ECN、8D、現場回報、試作問題、設計經驗、凸輪案例、計算書；
-    未結案優先、同狀態依來源順序與新到舊；最多 MAX_SOURCES 筆。"""
-    from app.services.cam_cases import _issue_ids
-    from app.services.knowledge import ADAPTERS, Filters
+    """相關記錄（knowledge.Hit）：受影響文件與上層組立的過去 ECR／ECN、8D、現場回報、試作問題、設計經驗、設計審查待辦、
+    DFMEA、凸輪案例、機構計算與計算書（app/services/ai/related.py）；未結案優先，最多 MAX_SOURCES 筆。"""
+    from app.services.ai.related import collect as related
 
     doc_ids = sorted({d.id for d in e.documents} | {p["id"] for p in imp["parents"]})
-    if not doc_ids:
-        return []
-    ids = {k: set(v) for k, v in _issue_ids(db, doc_ids, _model_ids(e, imp)).items()}
-    ids["ecr"] = set(db.scalars(select(ecr_documents.c.ecr_id).where(ecr_documents.c.document_id.in_(doc_ids)))) - {e.id}
-    ids["ecn"] -= {n.id for n in db.scalars(select(ChangeNotice).where(ChangeNotice.ecr_id == e.id))}
-    ids["cam"] = set(db.scalars(select(CamCase.id).where(or_(
-        CamCase.model_document_id.in_(doc_ids),
-        CamCase.id.in_(select(CamCaseLink.case_id).where(CamCaseLink.kind == "document", CamCaseLink.ref_id.in_(doc_ids)))))))
-    ids["calc"] = set(db.scalars(select(CalcRun.id).where(CalcRun.document_id.in_([d.id for d in e.documents]))))
-    hits = []
-    for i, t in enumerate(SOURCE_ORDER):
-        if ids.get(t) and t in ADAPTERS:
-            for h in ADAPTERS[t](db, Filters([], ids=sorted(ids[t]))):
-                hits.append((i, h))
-    hits.sort(key=lambda x: (not x[1].is_open, x[0], -(x[1].date.toordinal() if x[1].date else 0), -x[1].id))
-    return [h for _, h in hits[:MAX_SOURCES]]
+    own_ecn = {n.id for n in db.scalars(select(ChangeNotice).where(ChangeNotice.ecr_id == e.id))}
+    return related(db, doc_ids, _model_ids(e, imp), limit=MAX_SOURCES, exclude_ecr=e.id, exclude_ecn=own_ecn)
 
 
 def _source_meta(hits: list) -> list[dict]:
-    from app.services.knowledge import SOURCES
+    from app.services.ai.related import source_meta
 
-    return [{"n": i + 1, "type": h.type, "type_label": SOURCE_LABEL.get(h.type) or SOURCES.get(h.type, h.type), "id": h.id,
-             "number": h.number, "title": h.title, "link": h.link, "is_open": bool(h.is_open)} for i, h in enumerate(hits)]
+    return source_meta(hits)
 
 
 def candidates(e: ChangeRequest, imp: dict) -> list[dict]:

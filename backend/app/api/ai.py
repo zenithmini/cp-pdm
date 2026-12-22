@@ -155,9 +155,10 @@ def extract_part(db: DB, user: Editor, part_id: int):
 
 
 class ManualResultIn(BaseModel):
-    task: Literal["extract", "precheck", "cam_review", "ecr_review"]
-    target_type: Literal["document", "part", "cam_case", "ecr"]
+    task: Literal["extract", "precheck", "cam_review", "ecr_review", "dr_prep", "dr_minutes", "gate_check"]
+    target_type: Literal["document", "part", "cam_case", "ecr", "dr", "gate"]
     target_id: int
+    target_key: str = ""  # gate：閘門階段 key
     data: dict
 
 
@@ -171,6 +172,15 @@ def manual_result(db: DB, user: Editor, body: ManualResultIn):
         from app.services.ai import cam_ai
 
         return cam_ai.from_manual(db, user, cam_cases.get(db, body.target_id), body.data)
+    if body.task in ("dr_prep", "dr_minutes", "gate_check") or body.target_type in ("dr", "gate"):
+        from app.services import design_reviews, gates
+        from app.services.ai import dr_ai
+
+        kind = {"dr_prep": "prep", "dr_minutes": "minutes", "gate_check": "gate"}.get(body.task)
+        if kind is None or (body.target_type == "gate") != (kind == "gate"):
+            raise HTTPException(422, "設計審查與閘門只能貼回對應的 AI 結果")
+        target = (gates.load_project(db, body.target_id), body.target_key) if kind == "gate" else design_reviews.load(db, body.target_id)
+        return dr_ai.from_manual(db, user, kind, target, body.data)
     if body.task == "ecr_review" or body.target_type == "ecr":
         if body.task != "ecr_review" or body.target_type != "ecr":
             raise HTTPException(422, "ECR 只能貼回 AI 影響分析結果")

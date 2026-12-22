@@ -734,6 +734,7 @@ def gate_out(db: Session, p: Project, stage: dict, g: ProjectGate | None, user: 
         "decided_by": _user(g.decided_by) if g else None, "decided_at": g.decided_at if g else None,
         "snapshot": g.snapshot if g and g.snapshot else None, "changed_since": changed,
         "history": (g.history if g else None) or [],
+        "ai_check": g.ai_check if g else None,
         "can_decide": bool(user and can_decide(db, p, user)),
         "can_edit": bool(user and user.role in (Role.admin, Role.engineer)),
         "can_waive": bool(user and user.role == Role.admin),

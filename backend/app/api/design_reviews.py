@@ -210,3 +210,45 @@ def document_reviews(db: DB, user: CurrentUser, doc_id: int):
     if not d:
         raise HTTPException(404, "找不到文件")
     return dr.for_document(db, d, user)
+
+
+# ---------------------------------------------------------------- P91 設計審查 AI 助理
+
+
+class AskedIn(BaseModel):
+    asked: bool = True
+
+
+@router.get("/design-reviews/{rid}/ai/{kind}")
+def dr_ai_current(db: DB, _: CurrentUser, rid: int, kind: Literal["prep", "minutes"]):
+    from app.services.ai import dr_ai
+
+    return dr_ai.current(db, kind, dr.load(db, rid))
+
+
+@router.post("/design-reviews/{rid}/ai/{kind}")
+def dr_ai_run(db: DB, user: Editor, rid: int, kind: Literal["prep", "minutes"]):
+    from app.services.ai import dr_ai
+
+    return dr_ai.review(db, user, kind, dr.load(db, rid))
+
+
+@router.put("/design-reviews/{rid}/ai-prep/questions/{i}")
+def dr_ai_asked(db: DB, user: Editor, rid: int, i: int, body: AskedIn):
+    from app.services.ai import dr_ai
+
+    return dr_ai.mark_question(db, user, dr.load(db, rid), i, body.asked)
+
+
+@router.post("/dr-ai/{aid}/apply")
+def dr_ai_apply(db: DB, user: CurrentUser, aid: int, body: dict):
+    from app.services.ai import dr_ai
+
+    return dr_ai.apply(db, user, dr_ai.get_review(db, aid), body or {})
+
+
+@router.post("/dr-ai/{aid}/dismiss")
+def dr_ai_dismiss(db: DB, user: Editor, aid: int):
+    from app.services.ai import dr_ai
+
+    return dr_ai.dismiss(db, user, dr_ai.get_review(db, aid))
