@@ -127,6 +127,7 @@ def out(c: CamCase, issues: dict | None = None) -> dict:
         "created_by": c.created_by.display_name if c.created_by else "",
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
         **{k: getattr(c, k) for k, *_ in FIELDS},
+        "checks": c.checks or [],
         "acc_over": c.acc_design is not None and c.acc_measured is not None and c.acc_measured > c.acc_design,
     }
     if issues is not None:
@@ -221,6 +222,10 @@ def create(db: Session, user: User, data: dict) -> CamCase:
 def update(db: Session, user: User, c: CamCase, data: dict) -> CamCase:
     _editor(user)
     _clean(db, data, c)
+    if "checks" in data:
+        from app.services.ai.cam_ai import clean_checks
+
+        c.checks = clean_checks(data["checks"], c.checks)
     if "links" in data:
         _set_links(db, c, data["links"] or [])
     audit.log(db, user, "cam_case_update", "cam_case", c.id, number=c.number)

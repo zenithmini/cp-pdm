@@ -23,12 +23,13 @@ PROVIDERS: dict[str, dict] = {
     "off": {"label": "關閉", "key": None, "pdf": False, "citations": False, "vision": False},
 }
 EMBED_PROVIDERS = {"ollama": "bge-m3", "openai": "text-embedding-3-small", "gemini": "gemini-embedding-001"}
-FEATURES = {"ask": "規範問答", "extract": "資料擷取", "summary": "變更摘要與送審前檢查", "ocr": "掃描文字辨識（AI 引擎）", "translate": "翻譯建議"}
+FEATURES = {"ask": "規範問答", "extract": "資料擷取", "summary": "變更摘要與送審前檢查", "ocr": "掃描文字辨識（AI 引擎）", "translate": "翻譯建議",
+            "cam": "凸輪案例經驗彙整"}
 OCR_ENGINES = {"local": "本機 Tesseract", "ai": "AI 供應者", "off": "關閉"}
 
 DEFAULTS: dict = {
     "provider": "off",
-    "features": {"ask": "", "extract": "", "summary": "", "ocr": "", "translate": ""},  # 空字串 = 跟著預設供應者
+    "features": {"ask": "", "extract": "", "summary": "", "ocr": "", "translate": "", "cam": ""},  # 空字串 = 跟著預設供應者
     # 預設模型名稱可以在設定頁修改；各家推出新模型時請依官方文件更新
     "models": {
         "claude": "claude-opus-5-5",

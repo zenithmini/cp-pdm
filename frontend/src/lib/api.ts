@@ -1128,7 +1128,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1136,7 +1136,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
@@ -8214,8 +8214,64 @@ export interface CamCase {
   created_by: string;
   updated_at: string | null;
   acc_over: boolean;
+  checks: CamCheck[];
   issues?: { total: number; open: number };
   [field: string]: unknown;
+}
+export interface CamCheck {
+  id: string;
+  text: string;
+  refs: { type: string; id: number; number: string; link: string }[];
+  source: "ai" | "manual";
+}
+export interface CamReviewSource {
+  n: number;
+  type: string;
+  type_label: string;
+  id: number;
+  number: string;
+  title: string;
+  link: string;
+  is_open: boolean;
+}
+export interface CamReview {
+  id: number;
+  case_id: number;
+  status: "draft" | "applied" | "dismissed";
+  data: {
+    summary: string;
+    verdict: "good" | "issue" | "unknown";
+    verdict_reason: string;
+    key_issues: { issue: string; cause: string; countermeasure: string; refs: number[] }[];
+    checks: { text: string; refs: number[] }[];
+  };
+  sources: CamReviewSource[];
+  provider: string;
+  model: string;
+  applied: Record<string, unknown> | null;
+  created_by: string;
+  created_at: string | null;
+  decided_by: string;
+  decided_at: string | null;
+}
+export interface CamReviewRun {
+  review: CamReview | null;
+  manual: ManualPayload | null;
+}
+export interface CamChecklistItem {
+  n: number;
+  text: string;
+  cases: { id: number; number: string; title: string; verdict: string; verdict_label: string }[];
+  refs: { type: string; id: number; number: string; link: string }[];
+  issue: boolean;
+}
+export interface CamChecklist {
+  cases: { id: number; number: string; title: string; verdict: string; verdict_label: string }[];
+  items: CamChecklistItem[];
+  open_issues: { type: string; type_label: string; id: number; number: string; title: string; status_label: string; link: string; case: string }[];
+  merged: { text: string; refs: number[] }[] | null;
+  manual: ManualPayload | null;
+  note: string;
 }
 export interface CamCaseLink {
   kind: "calc" | "document";

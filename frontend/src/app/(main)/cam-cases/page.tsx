@@ -1,10 +1,11 @@
 "use client";
 
-import { DiffOutlined, DownloadOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
+import { CheckSquareOutlined, DiffOutlined, DownloadOutlined, PlusOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
 import { App, Button, Card, Col, Form, InputNumber, Input, Modal, Row, Select, Space, Table, Tabs, Tag, Tooltip, Typography, Upload } from "antd";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { CamChecklistModal } from "@/components/CamAi";
 import CamCaseModal from "@/components/CamCaseModal";
 import { CompareModal, Issues, VERDICT_COLOR } from "@/components/CamShared";
 import {
@@ -27,6 +28,7 @@ function SimilarTab({ meta, initial }: { meta: CamMeta | null; initial?: Record<
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<number[]>([]);
   const [cmp, setCmp] = useState<number[] | null>(null);
+  const [chk, setChk] = useState<number[] | null>(null);
   const camType = Form.useWatch("cam_type", form);
   useEffect(() => {
     form.setFieldsValue({ cam_type: "lead", same_type: false, ...initial });
@@ -81,6 +83,9 @@ function SimilarTab({ meta, initial }: { meta: CamMeta | null; initial?: Record<
             <Button icon={<DiffOutlined />} disabled={sel.length < 2 || sel.length > 4} onClick={() => setCmp(sel)} data-testid="sim-compare">
               並排比較（{sel.length}）
             </Button>
+            <Button icon={<CheckSquareOutlined />} disabled={sel.length < 1 || sel.length > 8} onClick={() => setChk(sel)} data-testid="sim-checklist">
+              整理設計檢查清單
+            </Button>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               權重：{meta?.weights.map((w) => `${w.label} ${w.weight}`).join("、")}；只比兩邊都有填的參數
             </Typography.Text>
@@ -121,6 +126,7 @@ function SimilarTab({ meta, initial }: { meta: CamMeta | null; initial?: Record<
         />
       )}
       <CompareModal ids={cmp} onClose={() => setCmp(null)} />
+      <CamChecklistModal ids={chk} onClose={() => setChk(null)} />
     </Space>
   );
 }
@@ -167,6 +173,7 @@ function CamCasesPage() {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [sel, setSel] = useState<number[]>([]);
   const [cmp, setCmp] = useState<number[] | null>(null);
+  const [chk, setChk] = useState<number[] | null>(null);
   const initialRuns = (params.get("runs") ?? "").split(",").filter(Boolean).map(Number);
   const [adding, setAdding] = useState(params.get("new") === "1");
   const tab = params.get("tab") ?? "list";
@@ -204,6 +211,9 @@ function CamCasesPage() {
         {filt("verdict", "判定", meta?.verdict)}
         <Button icon={<DiffOutlined />} disabled={sel.length < 2 || sel.length > 4} onClick={() => setCmp(sel)}>
           並排比較（{sel.length}）
+        </Button>
+        <Button icon={<CheckSquareOutlined />} disabled={sel.length < 1 || sel.length > 8} onClick={() => setChk(sel)} data-testid="cam-checklist-open-btn">
+          整理設計檢查清單
         </Button>
       </Space>
       <Table<CamCase>
@@ -302,6 +312,7 @@ function CamCasesPage() {
         }}
       />
       <CompareModal ids={cmp} onClose={() => setCmp(null)} />
+      <CamChecklistModal ids={chk} onClose={() => setChk(null)} />
     </Card>
   );
 }
