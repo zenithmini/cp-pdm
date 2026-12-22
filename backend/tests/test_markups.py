@@ -165,7 +165,7 @@ def test_approve_after_all_closed_and_export(client, admin, make_user):
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
     rows = list(ws.iter_rows(min_row=3, values_only=True))
-    assert len(rows) == 2 and rows[1][4] == 2 and rows[1][5] == "箭頭處倒角" and rows[1][8] == "不採納"
+    assert len(rows) == 2 and rows[1][4] == "第 2 頁" and rows[1][5] == "箭頭處倒角" and rows[1][8] == "不採納"
     r = decide(client, rev, rid, "approve")
     assert r.status_code == 200 and r.json()["warnings"] == []
     assert reply(client, rev, a, "reopened").status_code == 409

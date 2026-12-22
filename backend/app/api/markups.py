@@ -56,6 +56,14 @@ def version_pages(db: DB, user: CurrentUser, doc_id: int, version_id: int):
     return {**meta, "version": {"id": v.id, "label": v.label}}
 
 
+@router.get("/api/documents/{doc_id}/versions/{version_id}/model")
+def version_model(db: DB, user: CurrentUser, doc_id: int, version_id: int):
+    """P94：這個版本能不能用 3D 檢視、要載入哪個檔"""
+    doc = _load(db, doc_id)
+    v = _version(doc, version_id)
+    return {**markups.model_source(db, v), "version": {"id": v.id, "label": v.label}}
+
+
 @router.get("/api/documents/{doc_id}/versions/{version_id}/pages/{page}.png")
 def version_page_png(db: DB, user: CurrentUser, doc_id: int, version_id: int, page: int):
     doc = _load(db, doc_id)
