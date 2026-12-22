@@ -1,6 +1,6 @@
 "use client";
 
-import { FileSearchOutlined, HomeOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined, SearchOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
+import { FileSearchOutlined, HomeOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined, ReadOutlined, SearchOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
 import { App, Badge, Button, Input, Layout, Menu, Space, Tooltip, Typography } from "antd";
 import type { MenuProps } from "antd";
 import Link from "next/link";
@@ -150,6 +150,7 @@ export default function SideNav({
     },
   ];
   const help: MenuItem = { key: "help", icon: <QuestionCircleOutlined />, label: <Link href="/help">說明中心</Link> };
+  const training: MenuItem = { key: "training", icon: <ReadOutlined />, label: <Link href="/training" data-testid="nav-training">新人訓練</Link> };
 
   const results = searchNav(groups, q);
   let items: MenuItem[];
@@ -192,6 +193,7 @@ export default function SideNav({
       })),
       { type: "divider" as const },
       help,
+      training,
     ];
   }
 

@@ -1219,7 +1219,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1227,7 +1227,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check" | "training_quiz";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
@@ -1469,6 +1469,9 @@ export interface Dashboard {
     /** 我負責的未結設計審查待辦（P36） */
     dr_actions?: number;
     dr_actions_overdue?: number;
+    training_left?: number;
+    training_confirm?: number;
+    training_sign?: number;
     /** 待我簽核的閘門、我負責的閘門附帶條件（P57） */
     gates_to_sign?: number;
     gate_conditions?: number;
@@ -8593,3 +8596,128 @@ export const UPDATE_STATUS_COLOR: Record<UpdateStatus, string> = {
   rolled_back: "orange",
   cancelled: "default",
 };
+
+// P92 新進工程師訓練
+export type TrainingItemType = "help" | "lesson" | "cam" | "document" | "task";
+export const TRAINING_TYPES: Record<TrainingItemType, string> = {
+  help: "說明文章",
+  lesson: "設計經驗",
+  cam: "凸輪案例",
+  document: "規範與文件",
+  task: "實作任務",
+};
+export const TRAINING_ITEM_STATE: Record<string, { label: string; color: string }> = {
+  todo: { label: "未完成", color: "default" },
+  submitted: { label: "待導師確認", color: "processing" },
+  rejected: { label: "退回", color: "error" },
+  done: { label: "已完成", color: "success" },
+};
+export interface TrainingQuestion {
+  q: string;
+  options: string[];
+  answer: number;
+  explain: string;
+}
+export interface TrainingPathItem {
+  key?: string;
+  type: TrainingItemType;
+  ref_id: number | null;
+  title: string;
+  note: string;
+  required: boolean;
+}
+export interface TrainingStage {
+  key?: string;
+  name: string;
+  items: TrainingPathItem[];
+  quiz: { pass_score: number; questions: TrainingQuestion[] };
+}
+export interface TrainingPath {
+  id: number;
+  name: string;
+  description: string;
+  audience: string;
+  is_active: boolean;
+  stage_count: number;
+  item_count: number;
+  question_count: number;
+  active_enrollments: number;
+  created_by: string;
+  updated_at: string | null;
+  stages?: TrainingStage[];
+}
+export interface TrainingSign {
+  by: string;
+  at: string;
+  comment: string;
+}
+export interface TrainingItemView extends TrainingPathItem {
+  key: string;
+  type_label: string;
+  state: "todo" | "submitted" | "rejected" | "done";
+  auto?: boolean;
+  at?: string;
+  by?: string;
+  reason?: string;
+  memo: string;
+  checked_by?: string;
+  comment?: string;
+  link: string;
+}
+export interface TrainingStageView {
+  key: string;
+  name: string;
+  items: TrainingItemView[];
+  quiz: { count: number; pass_score: number; tries: number; best: number | null; last: number | null; passed: boolean };
+  ready: boolean;
+  missing: string[];
+  done: number;
+  total: number;
+  signoff: TrainingSign | null;
+  pending: number;
+}
+export interface TrainingSummary {
+  id: number;
+  user: { id: number; display_name: string };
+  path_id: number | null;
+  path_name: string;
+  mentor: { id: number; display_name: string } | null;
+  manager: { id: number; display_name: string } | null;
+  start_on: string;
+  due_on: string | null;
+  overdue: boolean;
+  days_left: number | null;
+  status: "active" | "completed" | "cancelled";
+  status_label: string;
+  percent: number;
+  stages_signed: number;
+  stage_count: number;
+  current_stage: string;
+  pending_confirm: number;
+  ready_to_sign: number;
+  quiz_avg: number | null;
+  final_signoff: TrainingSign | null;
+}
+export interface TrainingEnrollment extends TrainingSummary {
+  stages: TrainingStageView[];
+  role: { trainee: boolean; mentor: boolean; manager: boolean };
+  can_final: boolean;
+  can_sign: boolean;
+}
+export interface TrainingSettings {
+  manager_ids: number[];
+  remind_days: number;
+  default_pass_score: number;
+  managers: { id: number; display_name: string }[];
+}
+export interface TrainingQuizDraft {
+  id: number;
+  path_id: number;
+  stage_key: string;
+  status: string;
+  data: { questions: (TrainingQuestion & { refs: number[] })[] };
+  sources: CamReviewSource[];
+  provider: string;
+  model: string;
+  created_by: string;
+}

@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P91，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P92，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -95,6 +95,7 @@
 | P89 線上系統更新與說明書 | 「系統設定 → **系統更新**」：上傳更新包或檢查 **GitHub Release** 新版本，驗證檢查碼與版號後一鍵更新；主機上的更新執行器（updater）依序**完整備份 → 保留還原點 → 建置（舊版照常運作）→ 重新啟動 → 健康檢查**，任何一步失敗**自動還原**程式與資料庫；可提前公告，同仁畫面顯示停機橫幅；版號顯示在頁首。說明中心可下載**使用說明書**（依角色＋依選單）與**安裝步驟說明書**（PDF／Word，repo 內 `docs/` 也有 Markdown 與 Word）；新增 `deploy/install.sh` 一鍵安裝 | ✅ 完成 |
 | P90 設計變更影響 AI 分析 | ECR 頁按「**AI 影響分析**」：AI 讀 ECR 內容、系統變更影響（上層組立、發圖、料號、管制計畫特殊特性、計算紀錄、出貨機台）與受影響零件過去的 ECR／ECN、8D、現場回報、試作問題、設計經驗、凸輪案例，草擬**影響程度與摘要**、**變更檢查清單**（ECR 審核／ECN 執行／生效後）、**過去類似變更與問題**、**建議補加的受影響文件**（只從系統候選中挑），每項附出處；存成草稿，勾選套用後才寫入 ECR。檢查清單可手動維護、勾選完成並寫備註、匯出 Excel；審核單與 ECN 頁都看得到，ECN 執行前提醒未完成項目；支援手動模式 | ✅ 完成 |
 | P91 設計審查 AI 助理 | 設計審查會議頁按「**AI 審查重點**」：AI 讀審查文件、專案需求、計算不通過項目、DFMEA 高優先項目與過去相關記錄，草擬**審查重點**（功能與規格、強度與計算、精度與剛性、潤滑與熱、製造與組裝、品質與檢驗、成本）與**提問清單**，會中可勾「已提問」、匯出 Excel 多「審查重點」工作表；會後填好紀要按「**AI 整理決議**」，草擬結論、決議摘要與待辦（負責人限與會人、文件限審查文件），可改負責人與期限，勾選後建立待辦並通知；設計階段閘門按「**AI 過關檢查**」，列出缺漏項目與建議附帶條件，核准人簽核時可「帶入建議條件」，AI 不簽核。全部先存草稿、附出處、勾選套用，支援手動模式 | ✅ 完成 |
+| P92 新進工程師訓練 | 側欄「**新人訓練**」：主管（管理員或設定的訓練主管）建立分階段**學習路徑**（說明文章、設計經驗、凸輪案例、規範與文件、實作任務；可建立「機構設計新人」預設路徑），每階段可出四選一**小測驗**並設及格分數，題目可人工編輯或用 **AI 草擬**後勾選加入；**指派**學員、導師與到期日（路徑複製快照）。學員讀說明文章自動打勾、其他項目按「已讀完」、實作任務提出後由導師確認或退回；測驗可重考、記錄最高分；必修項目完成且測驗及格後**導師簽核階段**，全部簽核後**主管結訓**並匯出訓練紀錄 Excel。**進度看板**顯示完成率、目前階段、測驗平均、待確認與逾期；到期前與逾期提醒；首頁待辦顯示訓練與待確認項目 | ✅ 完成 |
 
 ## 架構
 
@@ -1109,6 +1110,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**新進工程師訓練（P92）**：
+- 資料表（migration 0074）：`training_paths`（`stages` JSON：`[{key, name, items:[{key, type: help|lesson|cam|document|task, ref_id, title, note, required}], quiz:{pass_score, questions:[{q, options[4], answer, explain}]}}]`）、`training_enrollments`（`path_snapshot` 指派時複製、`mentor_id`、`manager_id`、`start_on`、`due_on`、`status` active／completed／cancelled、`progress` `{stage:{item:{state todo|submitted|rejected|done, at, by, note, reason, checked_by}}}`、`quiz` `{stage:{tries, best, last, passed}}`、`stage_signoff`、`final_signoff`、`reminded_on`）、`training_quiz_drafts`（AI 草稿）；SystemSetting `training`：`manager_ids`、`remind_days`、`default_pass_score`。
+- `app/services/training.py`：主管＝管理員或 `manager_ids`；路徑驗證（類型、ref 存在、四選項、答案 0～3、及格 50～100、每階段最多 30 項 20 題）；`help` 依 `HelpRead` 自動完成；任務提出／確認／退回（學員不能確認自己的任務）；測驗題目送出時不含答案，交卷後回傳每題答案與解說；階段簽核需必修完成且測驗及格（409），簽核後鎖定、可撤回；結訓需全部階段簽核；`board()`、`mine()`、`todo_count()`（首頁待辦 `training_left`／`training_confirm`／`training_sign`）、`send_reminders()`（接每日排程）、`export()`（訓練紀錄、項目、測驗與簽核三張工作表）。稽核 `training_path_*`、`training_enroll`、`training_item_done`、`training_task_confirm`、`training_quiz`、`training_stage_sign`、`training_final_sign`。
+- `app/services/ai/training_ai.py`：依階段項目內容（說明文章內文、設計經驗問題／原因／建議、凸輪案例摘要、文件標題、實作任務）草擬最多 8 題，`clean` 只留四個不重複選項且答案 0～3 的題目；AI 功能 `training`（訓練出題），手動模式 task `training_quiz`（`target_type=training_path`、`target_key`=階段）。
+- API `/api/training/*`：`settings`、`paths`（CRUD、`template`、`{id}/copy`、`{id}/ai-quiz/{stage}`）、`ai-quiz/{id}/apply|dismiss`、`enrollments`（建立、修改、`items/{stage}/{item}`、`quiz/{stage}`、`sign/{stage}`、`final`、`export.xlsx`）、`board`、`mine`、`todo`。
+- 前端 `/training` 頁與 `components/training/`（`EnrollmentView`、`QuizModal`、`PathEditor`，含 AI 草擬題目）；側欄「新人訓練」。
 
 **設計審查 AI 助理（P91）**：
 - 資料表（migration 0073）：`design_reviews.ai_prep`（JSON：`{text, focus:[{topic, text, refs}], questions:[{text, refs, asked}], by, at, review_id}`）、`project_gates.ai_check`（JSON：`{level, text, gaps:[{text, refs}], conditions, by, at, review_id}`）、`dr_ai_reviews`（`target_type` dr／gate、`target_id`、`gate_key`、`kind` prep／minutes／gate、`data`、`sources`、`candidates`（與會人 U1…、審查文件 D1…）、`provider`、`model`、`status`、`applied`）。同一目標同一種類只保留一份草稿。

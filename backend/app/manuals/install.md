@@ -92,7 +92,7 @@ sudo ./install.sh
 | --- | --- | --- |
 | AD 登入 | `.env` 的 `PDM_LDAP_*`；DC 憑證放 `deploy/certs/ad-root.crt` | 「系統狀態 → 測試 AD 帳號」 |
 | Email 通知 | `.env` 的 `PDM_SMTP_*` | 「系統狀態 → 寄測試信給我」 |
-| AI 輔助 | `.env` 填供應者金鑰，或 `docker compose --profile ai-local up -d` 啟動本機模型 | 「AI 設定」選供應者並重建索引；各功能（含凸輪案例經驗彙整、設計變更影響分析、設計審查助理）可以單獨指定供應者 |
+| AI 輔助 | `.env` 填供應者金鑰，或 `docker compose --profile ai-local up -d` 啟動本機模型 | 「AI 設定」選供應者並重建索引；各功能（含凸輪案例經驗彙整、設計變更影響分析、設計審查助理、訓練出題）可以單獨指定供應者 |
 | CAD Worker | 「API 金鑰」建立金鑰，依 `cad-worker/install.md` 在 Windows 主機安裝 | 「CAD Worker」頁顯示在線 |
 | 舊圖匯入 | 唯讀掛載 NAS 圖面資料夾，`.env` 設 `PDM_IMPORT_DIR` | 「舊圖匯入」精靈 |
 
