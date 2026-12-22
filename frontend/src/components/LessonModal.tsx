@@ -37,12 +37,14 @@ export default function LessonModal({
   open,
   lesson,
   draft,
+  initialTitle,
   onClose,
   onSaved,
 }: {
   open: boolean;
   lesson?: Lesson | null;
   draft?: LessonDraft | null;
+  initialTitle?: string;
   onClose: () => void;
   onSaved: (x: Lesson) => void;
 }) {
@@ -72,9 +74,9 @@ export default function LessonModal({
     } else if (draft) {
       form.setFieldsValue({ ...draft, category_id: draft.category_id ?? null });
     } else {
-      form.setFieldsValue({ severity: "important", tags: [], doc_types: [], document_ids: [] });
+      form.setFieldsValue({ title: initialTitle ?? "", severity: "important", tags: [], doc_types: [], document_ids: [] });
     }
-  }, [open, lesson, draft, form]);
+  }, [open, lesson, draft, form, initialTitle]);
 
   const save = async () => {
     const v = await form.validateFields();

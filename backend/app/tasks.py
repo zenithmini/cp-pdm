@@ -14,6 +14,9 @@ celery_app.conf.timezone = settings.timezone
 celery_app.conf.beat_schedule = {
     "deliverable-reminders": {"task": "pdm.deliverable_reminders", "schedule": crontab(hour=settings.deliverable_remind_hour, minute=7)},
     "erp-retry": {"task": "pdm.erp_retry", "schedule": crontab(minute="*/10")},
+    # P86：知識向量增量更新（向量搜尋未開啟時直接跳過）、搜尋紀錄保留 365 天
+    "knowledge-embed": {"task": "pdm.knowledge_embed", "schedule": crontab(minute="3-59/15")},
+    "knowledge-purge": {"task": "pdm.knowledge_purge", "schedule": crontab(hour=3, minute=17)},
 }
 if settings.ldap_enabled:
     celery_app.conf.beat_schedule["ldap-sync"] = {"task": "pdm.ldap_sync", "schedule": crontab(hour=settings.ldap_sync_hour, minute=7)}
@@ -168,6 +171,32 @@ def erp_retry_task() -> int:
         n = retry_due(db)
         db.commit()
     return n
+
+
+@celery_app.task(name="pdm.knowledge_embed")
+def knowledge_embed_task() -> dict:
+    from app.db import SessionLocal
+    from app.services import knowledge_vectors
+
+    with SessionLocal() as db:
+        return knowledge_vectors.sync(db)
+
+
+def schedule_knowledge_embed() -> dict:
+    """管理員按「重建知識向量」：inline 模式直接執行並回傳結果，否則排入背景。"""
+    if settings.task_mode == "inline":
+        return knowledge_embed_task()
+    knowledge_embed_task.delay()
+    return {"queued": True}
+
+
+@celery_app.task(name="pdm.knowledge_purge")
+def knowledge_purge_task() -> int:
+    from app.db import SessionLocal
+    from app.services import knowledge_log
+
+    with SessionLocal() as db:
+        return knowledge_log.purge(db)
 
 
 @celery_app.task(name="pdm.ai_index")
