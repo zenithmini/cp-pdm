@@ -1,6 +1,15 @@
 "use client";
 
-import { DeleteOutlined, EditOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined } from "@ant-design/icons";
+import {
+  DeleteOutlined,
+  DownOutlined,
+  EditOutlined,
+  FilePdfOutlined,
+  PictureOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RollbackOutlined,
+} from "@ant-design/icons";
 import {
   Alert,
   App,
@@ -9,6 +18,7 @@ import {
   Card,
   Col,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -548,8 +558,28 @@ export default function HelpPage() {
             操作教學。任何頁面右上角按 <QuestionMark /> 可以直接看「這頁怎麼用」；找不到答案請按右下角「意見回報」。
           </Typography.Text>
         </Space>
+        <Space wrap>
+          <Dropdown
+            menu={{
+              items: [
+                { key: "pdf", label: <a href="/api/help/manual.pdf" data-testid="manual-pdf">使用說明書（PDF）</a> },
+                { key: "docx", label: <a href="/api/help/manual.docx" data-testid="manual-docx">使用說明書（Word）</a> },
+                ...(isAdmin
+                  ? [
+                      { type: "divider" as const },
+                      { key: "ipdf", label: <a href="/api/help/install-guide.pdf" data-testid="install-pdf">安裝步驟說明書（PDF）</a> },
+                      { key: "idocx", label: <a href="/api/help/install-guide.docx" data-testid="install-docx">安裝步驟說明書（Word）</a> },
+                    ]
+                  : []),
+              ],
+            }}
+          >
+            <Button icon={<FilePdfOutlined />} data-testid="manual-download">
+              下載說明書 <DownOutlined />
+            </Button>
+          </Dropdown>
         {isAdmin && (
-          <Space>
+          <>
             <Button icon={<ReloadOutlined />} loading={busy} onClick={loadDefaults} data-testid="help-defaults">
               載入預設文章
             </Button>
@@ -561,8 +591,9 @@ export default function HelpPage() {
             >
               新增文章
             </Button>
-          </Space>
+          </>
         )}
+        </Space>
       </Space>
       {isAdmin ? (
         <Tabs

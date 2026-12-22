@@ -16,6 +16,9 @@ cad-worker/work/
 deploy/certs/*
 !deploy/certs/README.md
 deploy/backups/
+# 線上更新（P89）：還原點、暫存與更新包；install.sh 產生的初始密碼
+deploy/updates/
+deploy/.admin-initial-password
 
 # 舊圖匯入精靈的預設來源資料夾（放檔案用，不進版控）
 deploy/import/*

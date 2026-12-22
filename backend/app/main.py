@@ -15,6 +15,7 @@ from app.security import hash_password
 from app.services import perf
 from app.services.ai import index as _ai_index  # noqa: F401  註冊索引的 session 事件
 from app.services.versioning import VersioningError
+from app.version import VERSION
 
 log = logging.getLogger("pdm")
 
@@ -97,7 +98,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="PDM 工程資料管理系統", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="PDM 工程資料管理系統", version=VERSION, lifespan=lifespan)
 perf.install(engine)
 app.add_middleware(perf.TimingMiddleware)  # P73：Server-Timing 標頭與慢請求紀錄
 
@@ -109,7 +110,7 @@ async def versioning_error_handler(request: Request, exc: VersioningError):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": VERSION}
 
 
 app.include_router(auth.router)

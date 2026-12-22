@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     ai_timeout_seconds: int = 180
     # 只給自動化測試：提供不連網的假供應者「fake」
     ai_fake: bool = False
+    # P89 線上更新：與 updater 容器共用的資料夾、GitHub Releases 來源（私有 repo 需唯讀 token）
+    update_dir: str = "./data/update"
+    update_github_repo: str = "zenithmini/cp-pdm"
+    update_github_token: str = ""
+    update_github_api: str = "https://api.github.com"
+    update_max_mb: int = 3072
 
     @property
     def revision_in_number_set(self) -> set[str]:

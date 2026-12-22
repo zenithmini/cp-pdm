@@ -4599,3 +4599,33 @@ class CamCaseReview(Base):
     case: Mapped[CamCase] = relationship()
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+
+class SystemUpdate(Base):
+    """P89 線上更新紀錄：更新包驗證結果、執行狀態與步驟記錄（由 updater 容器回寫的 status.json 同步）。"""
+
+    __tablename__ = "system_updates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), default="package")  # package / github
+    from_version: Mapped[str] = mapped_column(String(32), default="")
+    to_version: Mapped[str] = mapped_column(String(32), default="")
+    commit: Mapped[str] = mapped_column(String(64), default="")
+    package_name: Mapped[str] = mapped_column(String(200), default="")
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    has_images: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # validated / queued / running / succeeded / failed / rolled_back / cancelled
+    status: Mapped[str] = mapped_column(String(16), default="validated", index=True)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    log: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    notice_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    requested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    requested_by: Mapped[User | None] = relationship()

@@ -101,6 +101,34 @@ def reset(db: DB, user: Admin, aid: int):
     return _full(db, user, a)
 
 
+# ---------------------------------------------------------------- P89 說明書下載
+
+
+def _manual(db, user, kind: str, fmt: str):
+    from fastapi import HTTPException
+
+    from app.services import audit, manuals
+
+    if fmt not in ("pdf", "docx", "md"):
+        raise HTTPException(404, "格式只有 pdf、docx、md")
+    data, name, mime = manuals.render(kind, fmt, db, user)
+    audit.log(db, user, "manual_download", "help", None, kind=kind, format=fmt)
+    db.commit()
+    return Response(data, media_type=mime, headers={"Content-Disposition": disposition(name)})
+
+
+@router.get("/manual.{fmt}")
+def manual(db: DB, user: CurrentUser, fmt: str):
+    """使用說明書（依角色過濾：非管理員不含管理員章節）。"""
+    return _manual(db, user, "manual", fmt)
+
+
+@router.get("/install-guide.{fmt}")
+def install_guide(db: DB, user: Admin, fmt: str):
+    """安裝步驟說明書（限管理員）。"""
+    return _manual(db, user, "install", fmt)
+
+
 @router.get("/{slug}")
 def read(db: DB, user: CurrentUser, slug: str):
     r = hs.read(db, user, slug)
