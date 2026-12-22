@@ -29,12 +29,13 @@ import { useCallback, useEffect, useState } from "react";
 import FileViewer from "@/components/FileViewer";
 import ReviewChecklistCard from "@/components/ReviewChecklistCard";
 import ReviewSelfCheckCard from "@/components/ReviewSelfCheckCard";
-import { useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser } from "@/lib/session";
+import { EcrChecklistCard, EcrSummaryCard } from "@/components/EcrAi";
 import { api, DECISIONS, DOC_STATES, DOC_TYPES, fileUrl, REVIEW_KINDS, REVIEW_STATUS, STEP_MODES, TITLEBLOCK_STATUS, type Review, type Version } from "@/lib/api";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
 import ImpactPanel from "@/components/ImpactPanel";
-import type { ECRImpact } from "@/lib/api";
+import type { ECR, ECRImpact } from "@/lib/api";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 
@@ -301,6 +302,7 @@ export default function ReviewPage() {
       {r.checklist && <ReviewChecklistCard data={r.checklist} />}
       {r.kind === "release" && <ReviewSelfCheckCard reviewId={r.id} refreshKey={`${r.status}-${r.current_step_name}`} />}
 
+      {r.ecr && <EcrAiCard ecrId={r.ecr.id} editor={canEdit(me)} />}
       {r.ecr && <EcrImpactCard ecrId={r.ecr.id} />}
 
       {r.kind === "release" && (
@@ -511,6 +513,23 @@ export default function ReviewPage() {
           </Form.Item>
         </Form>
       </Modal>
+    </Space>
+  );
+}
+
+/** ECR 審核單：AI 影響摘要與變更檢查清單（P90）。 */
+function EcrAiCard({ ecrId, editor }: { ecrId: number; editor: boolean }) {
+  const [e, setE] = useState<ECR | null>(null);
+  useEffect(() => {
+    api<ECR>(`/api/changes/ecr/${ecrId}`).then(setE).catch(() => {});
+  }, [ecrId]);
+  if (!e || (!e.ai_summary && !e.checklist.total)) return null;
+  return (
+    <Space direction="vertical" style={{ width: "100%" }} data-testid="review-ecr-ai">
+      <EcrSummaryCard s={e.ai_summary} />
+      {e.checklist.total > 0 && (
+        <EcrChecklistCard ecrId={e.id} list={e.checklist} editor={editor} onChange={(c) => setE({ ...e, checklist: c })} />
+      )}
     </Space>
   );
 }

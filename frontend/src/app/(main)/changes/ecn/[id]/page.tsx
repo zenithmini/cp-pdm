@@ -16,6 +16,7 @@ import EcnEolCases from "@/components/EcnEolCases";
 import EcnMachines from "@/components/EcnMachines";
 import { canEdit, useCurrentUser } from "@/lib/session";
 import EcnSummary from "@/components/ai/EcnSummary";
+import { EcrChecklistCard } from "@/components/EcrAi";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
 type Item = ECN["items"][number];
@@ -71,7 +72,16 @@ export default function ECNPage() {
           !n.executed_at && (
             <Popconfirm
               title="執行 ECN？"
-              description="每份受影響文件都會從最新發行版開新版次（例如 00 → 01），狀態回到工作中"
+              description={
+                <>
+                  每份受影響文件都會從最新發行版開新版次（例如 00 → 01），狀態回到工作中
+                  {!!n.ecr_checklist?.open_execute && (
+                    <div style={{ color: "#d46b08", marginTop: 4 }} data-testid="ecn-check-warn">
+                      注意：來源 ECR 還有 {n.ecr_checklist.open_execute} 條「ECN 執行」檢查項目沒完成
+                    </div>
+                  )}
+                </>
+              }
               onConfirm={execute}
             >
               <Button type="primary" icon={<ThunderboltOutlined />} loading={busy}>
@@ -147,6 +157,16 @@ export default function ECNPage() {
           ]}
         />
       </Card>
+      {n.ecr && n.ecr_checklist && n.ecr_checklist.total > 0 && (
+        <EcrChecklistCard
+          ecrId={n.ecr.id}
+          list={n.ecr_checklist}
+          editor={canEdit(user)}
+          readOnly={n.status === "closed" ? true : false}
+          title={`來源 ${n.ecr.number} 的變更檢查清單`}
+          onChange={(c) => setN({ ...n, ecr_checklist: c })}
+        />
+      )}
       <EcnEolCases ecnId={n.id} />
       <EcnEffectivityPanel key={n.executed_at ?? "draft"} ecnId={n.id} />
       <EcnMachines ecnId={n.id} refreshKey={`${n.executed_at ?? ""}-${done}`} />

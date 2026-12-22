@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -20,6 +21,7 @@ from app.schemas import (
     ReviewOut,
     VersionRef,
 )
+from app.services.ai.ecr_ai import checklist_out
 from app.services import audit, changes, prototypes, visual_compare, workflow
 from app.api.reviews import load_review, review_out
 
@@ -51,6 +53,8 @@ def _ecr_out(db, e: ChangeRequest) -> ECROut:
         notices=[ECNBrief.build(n) for n in e.notices],
         reviews=[ReviewBrief.build(r) for r in reviews],
         prototype_issues=prototypes.ecr_sources(db, e.id),
+        ai_summary=e.ai_summary,
+        checklist=checklist_out(e),
     )
 
 
@@ -70,6 +74,7 @@ def _ecn_out(db, n: ChangeNotice) -> ECNOut:
             for i in n.items
         ],
         reviews=[ReviewBrief.build(r) for r in reviews],
+        ecr_checklist=checklist_out(n.ecr) if n.ecr else None,
     )
 
 
@@ -195,3 +200,75 @@ def ecn_bom_diff(db: DB, _: CurrentUser, ecn_id: int):
     from app.services import bom_compare
 
     return bom_compare.for_ecn(db, _ecn(db, ecn_id))
+
+
+# ---------------------------------------------------------------- P90 AI 影響分析與變更檢查清單
+
+
+class EcrApplyIn(BaseModel):
+    summary: bool | str = False
+    areas: list[int] = []
+    checks: list[dict] = []
+    history: list[int] = []
+    add_docs: list[int] = []
+
+
+class ChecklistIn(BaseModel):
+    items: list[dict]
+
+
+class ChecklistMarkIn(BaseModel):
+    done: bool = True
+    note: str = Field(default="", max_length=300)
+
+
+@router.get("/ecr/{ecr_id}/ai-review")
+def ecr_ai_current(db: DB, _: CurrentUser, ecr_id: int):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.current(db, _ecr(db, ecr_id))
+
+
+@router.post("/ecr/{ecr_id}/ai-review")
+def ecr_ai_run(db: DB, user: Editor, ecr_id: int):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.review(db, user, _ecr(db, ecr_id))
+
+
+@router.post("/ecr/reviews/{rid}/apply")
+def ecr_ai_apply(db: DB, user: Editor, rid: int, body: EcrApplyIn):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.apply(db, user, ecr_ai.get_review(db, rid), body.model_dump())
+
+
+@router.post("/ecr/reviews/{rid}/dismiss")
+def ecr_ai_dismiss(db: DB, user: Editor, rid: int):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.dismiss(db, user, ecr_ai.get_review(db, rid))
+
+
+@router.put("/ecr/{ecr_id}/checklist")
+def ecr_checklist_set(db: DB, user: Editor, ecr_id: int, body: ChecklistIn):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.set_checklist(db, user, _ecr(db, ecr_id), body.items)
+
+
+@router.post("/ecr/{ecr_id}/checklist/{item_id}/done")
+def ecr_checklist_mark(db: DB, user: Editor, ecr_id: int, item_id: str, body: ChecklistMarkIn):
+    from app.services.ai import ecr_ai
+
+    return ecr_ai.mark(db, user, _ecr(db, ecr_id), item_id, body.done, body.note)
+
+
+@router.get("/ecr/{ecr_id}/checklist.xlsx")
+def ecr_checklist_xlsx(db: DB, _: CurrentUser, ecr_id: int):
+    from app.api.common import disposition
+    from app.services.ai import ecr_ai
+
+    e = _ecr(db, ecr_id)
+    return Response(ecr_ai.checklist_xlsx(e), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": disposition(f"{e.number or 'ECR'}-變更檢查清單.xlsx")})

@@ -665,6 +665,9 @@ class ChangeRequest(Base):
     # 送審時凍結的變更影響清單（P22）
     impact_snapshot: Mapped[dict | None] = mapped_column(JSON)
     impact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # P90 AI 影響分析：套用後的摘要 {level, text, areas:[{area, text, refs}]} 與變更檢查清單
+    ai_summary: Mapped[dict | None] = mapped_column(JSON)
+    checklist: Mapped[list | None] = mapped_column(JSON)
 
     project: Mapped[Project | None] = relationship()
     raised_by: Mapped[User] = relationship()
@@ -4629,3 +4632,27 @@ class SystemUpdate(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     requested_by: Mapped[User | None] = relationship()
+
+
+class EcrAiReview(Base):
+    """P90 設計變更影響 AI 分析草稿：影響摘要、檢查清單、過去類似變更與問題、建議補加文件；人工勾選套用後才寫入 ECR。"""
+
+    __tablename__ = "ecr_ai_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ecr_id: Mapped[int] = mapped_column(ForeignKey("change_requests.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # [{n, type, id, number, title, link}]
+    candidates: Mapped[list] = mapped_column(JSON, default=list)  # [{d, id, number, title, reason}]
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft / applied / dismissed
+    applied: Mapped[dict | None] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    ecr: Mapped[ChangeRequest] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])

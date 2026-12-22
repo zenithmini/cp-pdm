@@ -843,6 +843,8 @@ class ECROut(ECRBrief):
     notices: list[ECNBrief]
     reviews: list[ReviewBrief]
     prototype_issues: list[dict] = []  # P51 來源試作問題
+    ai_summary: dict | None = None  # P90 AI 影響摘要（套用後）
+    checklist: dict = {}  # P90 變更檢查清單 {items, total, done, open_execute}
 
 
 class ECNIn(BaseModel):
@@ -864,6 +866,7 @@ class ECNOut(ECNBrief):
     description: str
     items: list[ECNItemOut]
     reviews: list[ReviewBrief]
+    ecr_checklist: dict | None = None  # P90 來源 ECR 的變更檢查清單
 
 
 class NotificationOut(ORM):

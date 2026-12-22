@@ -912,11 +912,102 @@ export interface ECR extends ECRBrief {
   notices: ECNBrief[];
   reviews: ReviewBrief[];
   prototype_issues?: { id: number; number: string; title: string; build_id: number; build_code: string; status: string; status_label: string }[];
+  ai_summary: EcrAiSummary | null;
+  checklist: EcrChecklist;
 }
 export interface ECN extends ECNBrief {
   description: string;
   items: { document: DocRef; from_revision: string; from_version_id: number | null; to_version: VersionRef | null; done: boolean }[];
   reviews: ReviewBrief[];
+  ecr_checklist: EcrChecklist | null;
+}
+
+// P90 設計變更影響 AI 分析
+export type EcrLevel = "low" | "medium" | "high";
+export type EcrArea = "drawing" | "bom" | "calc" | "quality" | "production" | "machine" | "supplier";
+export type EcrPhase = "review" | "execute" | "after";
+export const ECR_LEVEL: Record<EcrLevel, { label: string; color: string }> = {
+  low: { label: "低", color: "green" },
+  medium: { label: "中", color: "orange" },
+  high: { label: "高", color: "red" },
+};
+export const ECR_AREA: Record<EcrArea, string> = {
+  drawing: "圖面",
+  bom: "BOM／料號",
+  calc: "計算與強度",
+  quality: "品質與管制",
+  production: "生產與庫存",
+  machine: "出貨機台與售後",
+  supplier: "供應商與發圖",
+};
+export const ECR_PHASE: Record<EcrPhase, { label: string; color: string }> = {
+  review: { label: "ECR 審核", color: "blue" },
+  execute: { label: "ECN 執行", color: "purple" },
+  after: { label: "生效後", color: "cyan" },
+};
+export interface EcrRef {
+  type: string;
+  id: number;
+  number: string;
+  link: string;
+}
+export interface EcrAiSummary {
+  level: EcrLevel;
+  text: string;
+  areas: { area: EcrArea; text: string; refs: EcrRef[] }[];
+  history: { note: string; refs: EcrRef[] }[];
+  review_id: number;
+  by: string;
+  at: string;
+}
+export interface EcrCheckItem {
+  id: string;
+  text: string;
+  phase: EcrPhase;
+  refs: EcrRef[];
+  source: "ai" | "manual";
+  done: boolean;
+  done_by: string;
+  done_at: string | null;
+  note: string;
+}
+export interface EcrChecklist {
+  items: EcrCheckItem[];
+  total: number;
+  done: number;
+  open_execute: number;
+}
+export interface EcrAiReview {
+  id: number;
+  ecr_id: number;
+  status: "draft" | "applied" | "dismissed";
+  data: {
+    level: EcrLevel;
+    summary: string;
+    areas: { area: EcrArea; text: string; refs: number[] }[];
+    checks: { text: string; phase: EcrPhase; refs: number[] }[];
+    history: { ref: number; note: string }[];
+    add_docs: { doc: string; reason: string }[];
+  };
+  sources: CamReviewSource[];
+  candidates: { d: string; id: number; number: string; title: string; reason: string }[];
+  provider: string;
+  model: string;
+  applied: Record<string, unknown> | null;
+  created_by: string;
+  created_at: string | null;
+  decided_by: string;
+  decided_at: string | null;
+}
+export interface EcrAiRun {
+  review: EcrAiReview | null;
+  manual: ManualPayload | null;
+}
+export interface EcrAiCurrent {
+  draft: EcrAiReview | null;
+  history: EcrAiReview[];
+  summary: EcrAiSummary | null;
+  checklist: EcrChecklist;
 }
 export interface Notification {
   id: number;
@@ -1128,7 +1219,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1136,7 +1227,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;

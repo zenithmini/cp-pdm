@@ -155,8 +155,8 @@ def extract_part(db: DB, user: Editor, part_id: int):
 
 
 class ManualResultIn(BaseModel):
-    task: Literal["extract", "precheck", "cam_review"]
-    target_type: Literal["document", "part", "cam_case"]
+    task: Literal["extract", "precheck", "cam_review", "ecr_review"]
+    target_type: Literal["document", "part", "cam_case", "ecr"]
     target_id: int
     data: dict
 
@@ -171,6 +171,12 @@ def manual_result(db: DB, user: Editor, body: ManualResultIn):
         from app.services.ai import cam_ai
 
         return cam_ai.from_manual(db, user, cam_cases.get(db, body.target_id), body.data)
+    if body.task == "ecr_review" or body.target_type == "ecr":
+        if body.task != "ecr_review" or body.target_type != "ecr":
+            raise HTTPException(422, "ECR 只能貼回 AI 影響分析結果")
+        from app.services.ai import ecr_ai
+
+        return ecr_ai.from_manual(db, user, ecr_ai.get_ecr(db, body.target_id), body.data)
     if body.task == "extract":
         return extract.from_manual(db, user, body.target_type, body.target_id, body.data)
     if body.target_type != "document":
