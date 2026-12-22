@@ -11,6 +11,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import FeedbackButton from "@/components/FeedbackButton";
 import HelpButton from "@/components/HelpButton";
+import MaintenanceBanner, { useMaintenanceNotice } from "@/components/MaintenanceNotice";
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
@@ -27,6 +28,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [accountTodo, setAccountTodo] = useState(0); // 管理員：待核准的申請＋申請重設密碼
   const mustChange = !!user?.must_change_password;
   const aiStatus = useAiStatus(!!user && !mustChange);
+  const notice = useMaintenanceNotice(!!user);
 
   useEffect(() => {
     if (!auth.token) {
@@ -105,10 +107,14 @@ function Shell({ children }: { children: React.ReactNode }) {
               background: "#fff",
               padding: "0 24px",
               display: "flex",
-              justifyContent: "flex-end",
+              justifyContent: "space-between",
+              alignItems: "center",
               borderBottom: "1px solid #f0f0f0",
             }}
           >
+            <span style={{ color: "#999", fontSize: 12 }} data-testid="app-version" title="PDM 版本">
+              {notice ? `PDM ${notice.version}` : ""}
+            </span>
             <Space>
               {!mustChange && <HelpButton />}
               {!mustChange && <NotificationBell onChange={refreshInbox} />}
@@ -129,6 +135,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               </Button>
             </Space>
           </Layout.Header>
+          <MaintenanceBanner data={notice} />
           <Layout.Content style={{ padding: "24px 24px 80px" }}>
             {mustChange && pathname !== "/account" ? <Spin /> : children}
           </Layout.Content>

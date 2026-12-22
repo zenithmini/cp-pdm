@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P88，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P89，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -92,6 +92,7 @@
 | P86 知識搜尋語意強化 | 以**滾齒凸輪**機構用語為主的**同義詞庫**（滾子凸輪／滾齒凸輪／roller gear cam、轉塔滾子／從動滾子／cam follower、剝離／點蝕／pitting、預壓／預緊／preload 等預設組；工程師維護、Excel 匯入匯出、從對照詞庫帶入），查詢自動擴展同義詞並顯示「也搜尋了」；開啟向量搜尋時，設計經驗、8D、ECR／ECN 等記錄建立**知識向量**（每 15 分鐘增量更新、可手動重建），字面不同但意思相近的記錄標「語意相近」，失敗時自動退回關鍵字；**收藏搜尋與團隊常見問題**；**搜尋紀錄與統計**（熱門、找不到資料的查詢、點擊率、各來源點擊、每週量，Excel 匯出，紀錄保留 365 天），零結果可直接建立設計經驗 | ✅ 完成 |
 | P87 滾齒凸輪設計案例庫 | 每個滾齒凸輪設計（等導程／分度凸輪）一筆**案例**：滾子數、中心距、滾子節圓半徑、滾子尺寸、包角、壓力角、預壓與調整方式、扭矩、轉速、材料、**設計與實測分度精度**、判定與經驗摘要；**從機構計算紀錄帶入**（等導程／分度凸輪、滾齒凸輪傳動、馬達選型、精度誤差預算、ISO 230-2）並連結計算與圖面；**自動彙整相關問題**（連結圖面與同機種機台的 8D、現場回報、試作問題、設計經驗、ECN）；**依參數找相似設計**（加權相對差、只比兩邊都有填的參數、不同型式打折）、2～4 筆**並排比較**與 Excel、**設計範圍表**、Excel 匯入匯出、**帶進凸輪計算**；設計知識搜尋可找到案例 | ✅ 完成 |
 | P88 凸輪案例 AI 經驗彙整 | 案例頁「**AI 彙整經驗**」：AI 讀案例參數、連結計算與相關問題（未結案優先，最多 30 筆），草擬**經驗摘要、判定建議、主要問題（原因與對策）與設計檢查重點**，每項附出處編號；結果存成草稿，**勾選（可修改）後才寫入案例**，可不採用；支援手動模式貼回 JSON；案例可維護**設計檢查重點**；勾選相似案例「**整理設計檢查清單**」合併檢查重點與未結案問題，可再請 AI 整併並匯出 Excel | ✅ 完成 |
+| P89 線上系統更新與說明書 | 「系統設定 → **系統更新**」：上傳更新包或檢查 **GitHub Release** 新版本，驗證檢查碼與版號後一鍵更新；主機上的更新執行器（updater）依序**完整備份 → 保留還原點 → 建置（舊版照常運作）→ 重新啟動 → 健康檢查**，任何一步失敗**自動還原**程式與資料庫；可提前公告，同仁畫面顯示停機橫幅；版號顯示在頁首。說明中心可下載**使用說明書**（依角色＋依選單）與**安裝步驟說明書**（PDF／Word，repo 內 `docs/` 也有 Markdown 與 Word）；新增 `deploy/install.sh` 一鍵安裝 | ✅ 完成 |
 
 ## 架構
 
@@ -127,7 +128,9 @@ deploy/docker-compose.yml  一鍵部署
 
 ## 部署（公司內網）
 
-需要一台裝好 Docker 的 Linux 主機（建議 4 核心、16 GB RAM，磁碟依圖檔量配置），以及放備份的 NAS 共用資料夾。**正式上線請逐項照 [deploy/上線檢查清單.md](deploy/上線檢查清單.md) 做**，以下是摘要：
+完整步驟請看 **[docs/安裝步驟說明書.md](docs/安裝步驟說明書.md)**（系統內「說明中心」也可下載 PDF／Word）；同仁操作請看 **[docs/使用說明書.md](docs/使用說明書.md)**。第一次安裝可以直接執行 `deploy/install.sh`（自動產生 `.env` 隨機密碼、建立備份標記檔、建置並等待就緒）；之後的更新在網頁「系統設定 → 系統更新」完成。
+
+需要一台裝好 Docker 的 Linux 主機（建議 4 核心、16 GB RAM，磁碟依圖檔量配置），以及放備份的 NAS 共用資料夾。**正式上線請逐項照 [deploy/上線檢查清單.md](deploy/上線檢查清單.md) 做**，以下是手動安裝的摘要：
 
 ```bash
 cd deploy
@@ -1104,6 +1107,16 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**線上系統更新與說明書（P89）**：
+- 版號：`backend/app/version.py` 的 `VERSION` 是唯一來源（主版號 1＝上線版，次版號＝階段），`/api/health` 回傳 `version`，頁首顯示。
+- 更新包（`deploy/make-update-package.sh [--ref v1.90.0] [--with-images] [--min-from] [--notes-file]`）：`git archive` 取出程式，放在單一最上層資料夾 `pdm-<版號>/`，加 `manifest.json`（format、product、version、commit、min_from、notes、每個檔案的 sha256、選用的 `images.tar` 與其 sha256），輸出 `pdm-update-<版號>.tar.gz` 與 `.sha256`。推 `v*` tag 時 `.github/workflows/release.yml` 自動產生並附在 GitHub Release（tag 要和 version.py 一致）。
+- 驗證（`app/services/update_package.py`，只用標準函式庫；`deploy/updater/pdm_package.py` 是同一份檔案，測試會比對）：只接受一般檔案（拒絕連結、裝置檔）、路徑不能是絕對路徑或含 `..`、檔案清單與 manifest 完全一致且 sha256 相符、不能包含本機設定（`deploy/.env`、`deploy/certs/`、`deploy/import/`、`deploy/updates/`、`backend/data/` 等）、版號必須比目前新且符合 `min_from`。
+- 後端（`app/services/system_update.py`，migration 0071 `system_updates`）不操作 docker：上傳（串流寫入、上限 `PDM_UPDATE_MAX_MB` 預設 3072）或 GitHub（Releases API，選用唯讀 token，下載附件與 `.sha256` 比對）通過驗證後建立 validated 紀錄；`start` 要輸入「更新」、同時只能一個，寫 `request.json`（含 `start_after` 公告時間）與 SystemSetting `maintenance_notice`；讀取 `status.json`／`log.txt`（保留最後 200 KB）同步狀態；`agent.json` 心跳超過 60 秒視為執行器未連線；系統狀態頁新增「系統更新」項目；全部寫稽核紀錄。共用資料夾是 docker volume `pdmupdate`（`PDM_UPDATE_DIR=/data/update`）。
+- 更新執行器（compose 服務 `updater`，`deploy/updater/`）：docker CLI＋compose，掛 docker.sock，程式資料夾以主機上相同的完整路徑（`PDM_REPO_DIR`）掛載，`COMPOSE_PROJECT_NAME=${PDM_COMPOSE_PROJECT:-deploy}`；`agent.sh` 每 5 秒寫心跳、到時間就把 `update.sh` 複製到 /tmp 再執行。
+- `deploy/update.sh`（也可在主機手動執行，`--dry-run` 只驗證）：驗證與磁碟空間 → `backup.sh`（失敗就停止）→ 還原點 `deploy/updates/rollback-<舊版>-<時間>.tar.gz` → 解壓並覆蓋程式（保留本機檔案）、`docker load` 或 `compose build` → `up -d --no-build`（不含 updater）→ 健康檢查（後端版號等於新版且前端回應，預設 600 秒）→ 清理 30 天前的還原點、背景重建 updater。失敗時刪除新版新增的檔案、還原舊程式、重建、以更新前的備份 `restore-inner.sh` 還原資料庫、重新啟動，狀態 `rolled_back`。退出碼 0／1（未變更）／2（已還原）／3（還原失敗）。`PDM_UPDATE_DOCKER` 可換成假的 docker 指令（測試用）。
+- 說明書（`app/manuals/`、`app/services/manuals.py`）：使用說明書由 `roles.py`（四種角色入門）、`menu.py`（與 `nav.tsx` 一致，測試比對）與說明文章組成，資料庫有文章時用資料庫的（管理員改過的也會反映），非管理員版不含管理員章節；安裝步驟說明書是 `install.md`。簡化 Markdown 轉 PDF（reportlab，封面、目錄、書籤、頁首版號、頁碼）與 Word（python-docx，標題樣式、目錄欄位、表格、頁碼）。API `/api/help/manual.{pdf,docx,md}`、`/api/help/install-guide.{pdf,docx,md}`（限管理員）。`python -m app.tools.manuals` 重新產生 `docs/` 下的檔案，測試會檢查 Markdown 是否為最新。
+- API：`GET /api/system/updates`、`POST /upload`、`GET /github`、`POST /github/{tag}/download`、`GET /{id}`、`POST /{id}/start`、`POST /{id}/cancel`（限管理員）；`GET /api/system/notice`（登入者，版號與停機公告）。
 
 **凸輪案例 AI 經驗彙整（P88）**：
 - 資料表（migration 0070）：`cam_cases.checks`（JSON：`{id, text, refs:[{type,id,number,link}], source: ai|manual}`）、`cam_case_reviews`（`data` 摘要／判定／理由／主要問題／檢查重點、`sources` 送給 AI 的記錄快照、`provider`、`model`、`status` draft／applied／dismissed、`applied` 套用了哪些項目、建立與決定者）。每個案例只保留一份草稿，重新彙整會讓舊草稿變成 dismissed。

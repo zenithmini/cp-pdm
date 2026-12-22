@@ -8349,3 +8349,89 @@ export interface CamFromRuns {
   skipped: string[];
   links: { kind: "calc"; ref_id: number }[];
 }
+
+// ---------------------------------------------------------------- P89 線上系統更新與說明書
+
+export type UpdateStatus = "validated" | "queued" | "running" | "succeeded" | "failed" | "rolled_back" | "cancelled";
+export interface UpdateStep {
+  name: string;
+  state: "running" | "ok" | "failed";
+  message: string;
+  started_at?: string;
+  finished_at?: string;
+}
+export interface SystemUpdateRow {
+  id: number;
+  source: "package" | "github";
+  from_version: string;
+  to_version: string;
+  commit: string;
+  package_name: string;
+  sha256: string;
+  size: number;
+  has_images: boolean;
+  notes: string;
+  status: UpdateStatus;
+  status_label: string;
+  steps: UpdateStep[];
+  error: string;
+  notice_minutes: number;
+  requested_by: string;
+  created_at: string | null;
+  queued_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  log?: string;
+}
+export interface UpdateAgent {
+  online: boolean;
+  heartbeat: string | null;
+  version: string;
+  error: string;
+  hint: string;
+}
+export interface UpdateOverview {
+  version: string;
+  agent: UpdateAgent;
+  current: SystemUpdateRow | null;
+  last: SystemUpdateRow | null;
+  history: SystemUpdateRow[];
+  confirm_text: string;
+  github_repo: string;
+  max_mb: number;
+}
+export interface GithubRelease {
+  tag: string;
+  version: string;
+  name: string;
+  notes: string;
+  published_at: string | null;
+  prerelease: boolean;
+  newer: boolean;
+  asset: string | null;
+  size: number | null;
+  has_sha256: boolean;
+}
+export interface MaintenanceNotice {
+  version: string;
+  notice: { update_id: number; to_version: string; at: string | null; running: boolean; estimate_minutes: number } | null;
+}
+export const UPDATE_STEPS: Record<string, string> = {
+  verify: "驗證更新包",
+  backup: "完整備份",
+  snapshot: "保留還原點",
+  build: "套用新版並建置",
+  switch: "重新啟動服務",
+  health: "健康檢查",
+  cleanup: "清理",
+  rollback: "自動還原",
+};
+export const UPDATE_STATUS_COLOR: Record<UpdateStatus, string> = {
+  validated: "blue",
+  queued: "gold",
+  running: "processing",
+  succeeded: "green",
+  failed: "red",
+  rolled_back: "orange",
+  cancelled: "default",
+};

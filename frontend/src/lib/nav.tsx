@@ -73,6 +73,7 @@ import {
   DatabaseOutlined,
   FundOutlined,
   ControlOutlined,
+  SyncOutlined,
 } from "@ant-design/icons";
 import type { ReactNode } from "react";
 
@@ -233,6 +234,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "go-live", href: "/go-live", label: "上線驗收", icon: <FlagOutlined />, admin: true },
       { key: "rollout", href: "/rollout", label: "全面上線", icon: <RocketOutlined />, admin: true },
       { key: "maintenance", href: "/maintenance", label: "例行維護", icon: <ScheduleOutlined />, admin: true, alias: "備份" },
+      { key: "system-update", href: "/system-update", label: "系統更新", icon: <SyncOutlined />, admin: true, alias: "更新 升級 版本 安裝" },
       { key: "imports", href: "/imports", label: "舊圖匯入", icon: <CloudUploadOutlined />, admin: true },
       { key: "ai-settings", href: "/ai-settings", label: "AI 設定", icon: <SettingOutlined />, admin: true },
       { key: "watermark", href: "/watermark", label: "浮水印與核准章", icon: <SafetyCertificateOutlined />, admin: true },
