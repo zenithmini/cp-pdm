@@ -54,6 +54,7 @@ import {
   ScheduleOutlined,
   SendOutlined,
   SettingOutlined,
+  SolutionOutlined,
   ShopOutlined,
   SlidersOutlined,
   TranslationOutlined,
@@ -103,6 +104,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "設計開發",
     icon: <DeploymentUnitOutlined />,
     items: [
+      { key: "inquiries", href: "/inquiries", label: "客戶詢價", icon: <SolutionOutlined />, alias: "詢價 報價 客製 規格 業務 評估" },
       { key: "knowledge", href: "/knowledge", label: "設計知識搜尋", icon: <FileSearchOutlined />, alias: "搜尋 經驗 8D 案例 知識 對策" },
       { key: "requirements", href: "/requirements", label: "需求追溯", icon: <AimOutlined />, alias: "規格書 需求" },
       { key: "standards", href: "/standards", label: "設計規範", icon: <BookOutlined />, alias: "規範 型錄" },

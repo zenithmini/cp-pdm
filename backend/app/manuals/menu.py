@@ -7,6 +7,8 @@ tests/test_manuals.py 會比對。每一項附一段簡短說明；有對應說�
 # (key, 分類名稱, [(key, 網址, 名稱, 限管理員, 說明)])
 GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
     ("g-design", "設計開發", [
+        ("inquiries", "/inquiries", "客戶詢價", False,
+         "登記客戶的客製需求，系統自動對照各機種規格表、凸輪案例與設計經驗，工程師評估回覆並產生技術評估書；接單可直接轉專案與成本估算。"),
         ("knowledge", "/knowledge", "設計知識搜尋", False,
          "一次搜尋設計經驗、8D 對策、設計規範、凸輪案例與文件內容，用自然語言描述問題就能找到過去的做法。"),
         ("requirements", "/requirements", "需求追溯", False, "把客戶規格書拆成一條條需求，追蹤每條需求對應到哪些圖面、計算書與驗證結果。"),

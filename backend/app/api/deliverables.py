@@ -247,6 +247,9 @@ def run_reminders(db: DB, user: Admin):
     from app.services import training
 
     stats.update(training.send_reminders(db))
+    from app.services import inquiries
+
+    stats.update(inquiries.send_reminders(db))
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats

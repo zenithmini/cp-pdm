@@ -1219,7 +1219,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training" | "inquiry";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1227,7 +1227,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check" | "training_quiz";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check" | "training_quiz" | "inquiry_eval";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
@@ -1472,6 +1472,8 @@ export interface Dashboard {
     training_left?: number;
     training_confirm?: number;
     training_sign?: number;
+    inquiry_eval?: number;
+    inquiry_overdue?: number;
     /** 待我簽核的閘門、我負責的閘門附帶條件（P57） */
     gates_to_sign?: number;
     gate_conditions?: number;
@@ -8721,3 +8723,161 @@ export interface TrainingQuizDraft {
   model: string;
   created_by: string;
 }
+
+// ---------------------------------------------------------------- P93 客戶詢價
+
+export type InquiryStatus = "draft" | "evaluating" | "replied" | "won" | "lost" | "cancelled";
+export type InquiryVerdict = "feasible" | "conditional" | "infeasible";
+export type MatchState = "ok" | "tight" | "ng" | "unknown";
+export const INQUIRY_STATUS: Record<InquiryStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  evaluating: { label: "評估中", color: "processing" },
+  replied: { label: "已回覆", color: "blue" },
+  won: { label: "接單", color: "green" },
+  lost: { label: "未成交", color: "orange" },
+  cancelled: { label: "已取消", color: "default" },
+};
+export const INQUIRY_VERDICT: Record<InquiryVerdict, { label: string; color: string }> = {
+  feasible: { label: "可行", color: "green" },
+  conditional: { label: "有條件可行", color: "gold" },
+  infeasible: { label: "不可行", color: "red" },
+};
+export const MATCH_STATE: Record<MatchState, { label: string; color: string }> = {
+  ok: { label: "符合", color: "green" },
+  tight: { label: "勉強", color: "gold" },
+  ng: { label: "不符", color: "red" },
+  unknown: { label: "無資料", color: "default" },
+};
+export const PRODUCT_TYPES: Record<string, string> = { rotary4: "四軸轉台", rotary5: "五軸轉台", head: "搖擺頭", other: "其他" };
+export interface InquiryItem {
+  key: string;
+  label: string;
+  unit: string;
+  value: number | null;
+  criterion: ">=" | "<=" | "text";
+  priority: "must" | "should";
+  note: string;
+}
+export interface SpecKey {
+  key: string;
+  label: string;
+  label_en: string;
+  unit: string;
+  criterion: ">=" | "<=";
+}
+export interface InquiryEvaluation {
+  verdict?: InquiryVerdict | "";
+  pack_id?: number | null;
+  pack?: { id: number; number: string; title: string } | null;
+  summary?: string;
+  risks?: string[];
+  questions?: string[];
+  reply?: string;
+  internal_note?: string;
+  by?: string;
+  at?: string;
+}
+export interface InquiryRow {
+  id: number;
+  number: string;
+  title: string;
+  customer: string;
+  contact: string;
+  product_type: string;
+  product_label: string;
+  quantity: number | null;
+  reply_due: string | null;
+  days_left: number | null;
+  status: InquiryStatus;
+  status_label: string;
+  assignee: { id: number; name: string } | null;
+  created_by: { id: number; name: string } | null;
+  verdict: InquiryVerdict | null;
+  item_count: number;
+  project: { id: number; code: string; name: string } | null;
+  created_at: string;
+  submitted_at: string | null;
+  replied_at: string | null;
+}
+export interface Inquiry extends InquiryRow {
+  application: string;
+  notes: string;
+  items: InquiryItem[];
+  lost_reason: string;
+  documents: { id: number; number: string; title: string }[];
+  evaluation: InquiryEvaluation | null;
+  history: (InquiryEvaluation & { by: string; at: string })[];
+  estimate: { id: number; number: string } | null;
+  can: { edit: boolean; submit: boolean; evaluate: boolean; convert: boolean; reopen: boolean; cancel: boolean; delete: boolean; pdf: boolean };
+}
+export interface PackMatch {
+  id: number;
+  number: string;
+  title: string;
+  variant: string;
+  type: string;
+  model: string;
+  rev: number | null;
+  released: boolean;
+  counts: Record<MatchState, number>;
+  must_ng: number;
+  fit: MatchState;
+  median_margin: number | null;
+  details: { i: number; state: MatchState | null; value: number | null; margin: number | null }[];
+}
+export interface CamRange {
+  i: number;
+  label: string;
+  unit: string;
+  value: number;
+  n: number;
+  min: number | null;
+  max: number | null;
+  within: boolean | null;
+}
+export interface CamHit {
+  id: number;
+  number: string;
+  title: string;
+  axis: string;
+  verdict: string;
+  summary: string;
+  met: number;
+  checked: number;
+  model: string;
+}
+export interface InquiryMatch {
+  margin_tight: number;
+  items: InquiryItem[];
+  packs: PackMatch[];
+  cam: { case_count: number; ranges: CamRange[]; out_of_range: string[]; cases: CamHit[]; issues: CamHit[] };
+  lessons: { id: number; number: string; title: string; severity: string; problem: string; recommendation: string }[];
+  similar: { id: number; number: string; title: string; customer: string; status: InquiryStatus; verdict: InquiryVerdict | null; project: string | null; common: number; diff: number }[];
+}
+export interface InquiryStats {
+  total: number;
+  by_status: Record<InquiryStatus, number>;
+  win_rate: number | null;
+  avg_reply_days: number | null;
+  verdicts: Record<InquiryVerdict, number>;
+  overdue: number;
+}
+export interface InquiryAiDraft {
+  id: number;
+  inquiry_id: number;
+  status: "draft" | "applied" | "dismissed";
+  data: {
+    verdict: InquiryVerdict | "";
+    pack: { id: number; number: string; title: string } | null;
+    summary: string;
+    risks: { text: string; refs: number[] }[];
+    questions: string[];
+    reply: string;
+  };
+  sources: { n: number; type: string; type_label: string; number: string; title: string; link: string }[];
+  provider: string;
+  model: string;
+  created_by: string;
+  created_at: string;
+}
+
