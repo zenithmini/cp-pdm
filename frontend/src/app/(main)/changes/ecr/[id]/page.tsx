@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import DocRefTable from "@/components/DocRefTable";
+import { EcrAiPanel, EcrChecklistCard, EcrSummaryCard } from "@/components/EcrAi";
 import ImpactPanel from "@/components/ImpactPanel";
 import LessonFromSource from "@/components/LessonFromSource";
 import {
@@ -173,6 +174,22 @@ export default function ECRPage() {
           />
         </Card>
       )}
+      <EcrAiPanel
+        ecrId={e.id}
+        editor={canEdit(user)}
+        canAddDocs={editable}
+        hasDocs={e.documents.length > 0}
+        onApplied={() => load().catch((err) => message.error(err.message))}
+      />
+      <EcrSummaryCard s={e.ai_summary} />
+      <EcrChecklistCard
+        ecrId={e.id}
+        list={e.checklist}
+        editor={canEdit(user)}
+        canEditItems={e.status !== "closed"}
+        readOnly={e.status === "closed" ? true : undefined}
+        onChange={(c) => setE({ ...e, checklist: c })}
+      />
       {(e.reviews.length > 0 || e.notices.length > 0 || !!e.prototype_issues?.length) && (
         <Card title="相關單據">
           <Space direction="vertical">

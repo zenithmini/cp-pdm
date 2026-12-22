@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P89，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P90，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -93,6 +93,7 @@
 | P87 滾齒凸輪設計案例庫 | 每個滾齒凸輪設計（等導程／分度凸輪）一筆**案例**：滾子數、中心距、滾子節圓半徑、滾子尺寸、包角、壓力角、預壓與調整方式、扭矩、轉速、材料、**設計與實測分度精度**、判定與經驗摘要；**從機構計算紀錄帶入**（等導程／分度凸輪、滾齒凸輪傳動、馬達選型、精度誤差預算、ISO 230-2）並連結計算與圖面；**自動彙整相關問題**（連結圖面與同機種機台的 8D、現場回報、試作問題、設計經驗、ECN）；**依參數找相似設計**（加權相對差、只比兩邊都有填的參數、不同型式打折）、2～4 筆**並排比較**與 Excel、**設計範圍表**、Excel 匯入匯出、**帶進凸輪計算**；設計知識搜尋可找到案例 | ✅ 完成 |
 | P88 凸輪案例 AI 經驗彙整 | 案例頁「**AI 彙整經驗**」：AI 讀案例參數、連結計算與相關問題（未結案優先，最多 30 筆），草擬**經驗摘要、判定建議、主要問題（原因與對策）與設計檢查重點**，每項附出處編號；結果存成草稿，**勾選（可修改）後才寫入案例**，可不採用；支援手動模式貼回 JSON；案例可維護**設計檢查重點**；勾選相似案例「**整理設計檢查清單**」合併檢查重點與未結案問題，可再請 AI 整併並匯出 Excel | ✅ 完成 |
 | P89 線上系統更新與說明書 | 「系統設定 → **系統更新**」：上傳更新包或檢查 **GitHub Release** 新版本，驗證檢查碼與版號後一鍵更新；主機上的更新執行器（updater）依序**完整備份 → 保留還原點 → 建置（舊版照常運作）→ 重新啟動 → 健康檢查**，任何一步失敗**自動還原**程式與資料庫；可提前公告，同仁畫面顯示停機橫幅；版號顯示在頁首。說明中心可下載**使用說明書**（依角色＋依選單）與**安裝步驟說明書**（PDF／Word，repo 內 `docs/` 也有 Markdown 與 Word）；新增 `deploy/install.sh` 一鍵安裝 | ✅ 完成 |
+| P90 設計變更影響 AI 分析 | ECR 頁按「**AI 影響分析**」：AI 讀 ECR 內容、系統變更影響（上層組立、發圖、料號、管制計畫特殊特性、計算紀錄、出貨機台）與受影響零件過去的 ECR／ECN、8D、現場回報、試作問題、設計經驗、凸輪案例，草擬**影響程度與摘要**、**變更檢查清單**（ECR 審核／ECN 執行／生效後）、**過去類似變更與問題**、**建議補加的受影響文件**（只從系統候選中挑），每項附出處；存成草稿，勾選套用後才寫入 ECR。檢查清單可手動維護、勾選完成並寫備註、匯出 Excel；審核單與 ECN 頁都看得到，ECN 執行前提醒未完成項目；支援手動模式 | ✅ 完成 |
 
 ## 架構
 
@@ -1107,6 +1108,15 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**設計變更影響 AI 分析（P90）**：
+- 資料表（migration 0072）：`change_requests.ai_summary`（JSON：`{level, text, areas:[{area, text, refs}], history:[{note, refs}], review_id, by, at}`）、`change_requests.checklist`（JSON：`[{id, text, phase: review|execute|after, refs, source: ai|manual, done, done_by, done_at, note}]`）、`ecr_ai_reviews`（`data`、`sources` 記錄快照、`candidates` 候選文件快照、`provider`、`model`、`status` draft／applied／dismissed、`applied`）。每份 ECR 只保留一份草稿。
+- `app/services/ai/ecr_ai.py`：
+  - `build_parts`：ECR 本身（標題、原因、內容、受影響文件與材質）＋ `impact.for_ecr` 重點（上層組立與頂層、發圖單位、料號、外購件、公差分析、DFMEA、需求、警示）＋已發行管制計畫的特殊特性、計算紀錄判定、使用這些機種的機台數；相關記錄 `collect` 以受影響文件與上層組立的 id 查（沿用 P87 `_issue_ids`、P85 轉接函式），另加同文件的其他 ECR（排除自己）、ECN（排除本 ECR 開的）、凸輪案例、計算書，未結案優先、最多 30 筆、每筆 2000 字；候選文件 D1… 來自 impact 的同圖號文件與上層組立（還沒加入 ECR 的，最多 30）。沒有受影響文件時 422。
+  - `run(db, user, "ecr", …)`；`clean` 檢查：程度只接受 low／medium／high（其他改 medium），面向與階段只接受列舉值，出處只保留 1～來源數的整數，補加文件只接受候選清單中的 D 編號；面向 8、檢查 15、過去記錄 8、補加文件 10。手動模式 `manual_payload(task="ecr_review")`，貼回 `/api/ai/manual-result`（`target_type=ecr`）。
+  - `apply(take)`：只寫勾選項目；檢查項目相同文字不重複、每份 ECR 最多 40 條；補加文件限草稿／退回／被拒的 ECR 且限提出人或管理員（否則 409／403）。稽核 `ecr_ai_review`、`ecr_ai_apply`、`ecr_ai_dismiss`、`ecr_checklist`、`ecr_checklist_done`／`_undo`。
+- API：`GET/POST /api/changes/ecr/{id}/ai-review`、`POST /api/changes/ecr/reviews/{rid}/apply`、`/dismiss`、`PUT /api/changes/ecr/{id}/checklist`（整份更新，保留原 id、出處與完成狀態）、`POST /api/changes/ecr/{id}/checklist/{item}/done`、`GET /api/changes/ecr/{id}/checklist.xlsx`；ECROut 加 `ai_summary`、`checklist`，ECNOut 加 `ecr_checklist`。AI 設定的功能加上 `ecr`。
+- 前端 `components/EcrAi.tsx`：`EcrAiPanel`（草稿四區塊勾選、可改文字）、`EcrSummaryCard`、`EcrChecklistCard`；用在 ECR 頁、審核單（ECR 類）與 ECN 頁（執行確認視窗提醒未完成的「ECN 執行」項目）。
 
 **線上系統更新與說明書（P89）**：
 - 版號：`backend/app/version.py` 的 `VERSION` 是唯一來源（主版號 1＝上線版，次版號＝階段），`/api/health` 回傳 `version`，頁首顯示。
