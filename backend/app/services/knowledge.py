@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import (
     CalcRun,
     CalcSheet,
+    CamCase,
     ChangeNotice,
     ChangeRequest,
     DesignReview,
@@ -65,6 +66,7 @@ SOURCES = {
     "fmea": "DFMEA",
     "proto": "試作問題",
     "review": "設計審查待辦",
+    "cam": "凸輪案例",
 }
 
 DOC_STATE = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "作廢"}
@@ -372,9 +374,31 @@ def _reviews(db: Session, f: Filters) -> list[Hit]:
     ]
 
 
+def _cams(db: Session, f: Filters) -> list[Hit]:
+    from app.services.cam_cases import CAM_TYPES, VERDICT
+
+    stmt = select(CamCase).options(selectinload(CamCase.model_document))
+    if f.project_id:
+        stmt = stmt.where(CamCase.project_id == f.project_id)
+    if f.open_only:
+        stmt = stmt.where(CamCase.status != "obsolete")
+    stmt = _date_range(stmt, CamCase.updated_at, f)
+    cols = [CamCase.number, CamCase.title, CamCase.summary, CamCase.cam_material, CamCase.preload_note]
+    rows = db.scalars(stmt.where(_match(f, CamCase.id, _like(cols, f.terms))).order_by(CamCase.id.desc()).limit(_lim(f))).all()
+    out = []
+    for c in rows:
+        spec = "、".join(x for x in [f"Z={c.z}" if c.z else "", f"N={c.stops}" if c.stops else "",
+                                     f"C={c.center:g}" if c.center else "", f"R={c.turret_r:g}" if c.turret_r else ""] if x)
+        out.append(Hit("cam", c.id, c.number, c.title, c.verdict, VERDICT.get(c.verdict, ""), _day(c.updated_at), f"/cam-cases/{c.id}",
+                       [c.summary, CAM_TYPES.get(c.cam_type, ""), c.model_document.title if c.model_document else "", spec,
+                        c.cam_material, c.preload_note], {"spec": spec}, is_open=c.status != "obsolete"))
+    return out
+
+
 ADAPTERS = {
     "document": _documents, "calc": _calcs, "mech": _mech, "lesson": _lessons, "quality": _quality, "ecr": _ecrs, "ecn": _ecns,
     "field": _field, "fmea": _fmea, "proto": _proto, "review": _reviews,
+    "cam": _cams,
 }
 
 

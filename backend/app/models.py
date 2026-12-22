@@ -4506,3 +4506,71 @@ class KnowledgeQuery(Base):
     clicked_id: Mapped[int | None] = mapped_column(Integer)
     clicked_rank: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+# ---------------------------------------------------------------- P87 滾齒凸輪設計案例庫
+
+
+class CamCase(Base):
+    """一個滾齒凸輪設計案例：關鍵參數、設計與實測精度、判定與經驗摘要；數值欄位都可空白（舊案只填部分）。"""
+
+    __tablename__ = "cam_cases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    cam_type: Mapped[str] = mapped_column(String(16), default="lead", index=True)  # lead / index
+    axis: Mapped[str] = mapped_column(String(16), default="c")  # c / tilt / head
+    model_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="design", index=True)
+    z: Mapped[int | None] = mapped_column(Integer)
+    starts: Mapped[int | None] = mapped_column(Integer)
+    stops: Mapped[int | None] = mapped_column(Integer)
+    turret_r: Mapped[float | None] = mapped_column(Float)
+    center: Mapped[float | None] = mapped_column(Float)
+    roller_d: Mapped[float | None] = mapped_column(Float)
+    roller_w: Mapped[float | None] = mapped_column(Float)
+    wrap: Mapped[float | None] = mapped_column(Float)
+    theta_h: Mapped[float | None] = mapped_column(Float)
+    curve: Mapped[str] = mapped_column(String(16), default="")
+    pressure_max: Mapped[float | None] = mapped_column(Float)
+    preload: Mapped[float | None] = mapped_column(Float)
+    preload_note: Mapped[str] = mapped_column(String(200), default="")
+    ratio: Mapped[float | None] = mapped_column(Float)
+    max_rpm: Mapped[float | None] = mapped_column(Float)
+    t_rated: Mapped[float | None] = mapped_column(Float)
+    t_max: Mapped[float | None] = mapped_column(Float)
+    cam_material: Mapped[str] = mapped_column(String(100), default="")
+    cam_hardness: Mapped[str] = mapped_column(String(50), default="")
+    roller_part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id", ondelete="SET NULL"))
+    acc_design: Mapped[float | None] = mapped_column(Float)
+    acc_measured: Mapped[float | None] = mapped_column(Float)
+    repeat_measured: Mapped[float | None] = mapped_column(Float)
+    backlash: Mapped[float | None] = mapped_column(Float)
+    verdict: Mapped[str] = mapped_column(String(16), default="unknown", index=True)  # good / issue / unknown
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model_document: Mapped[Document | None] = relationship(foreign_keys=[model_document_id])
+    project: Mapped[Project | None] = relationship()
+    roller_part: Mapped["PurchasedPart | None"] = relationship()
+    created_by: Mapped[User | None] = relationship()
+    links: Mapped[list["CamCaseLink"]] = relationship(back_populates="case", order_by="CamCaseLink.id", cascade="all, delete-orphan")
+
+
+class CamCaseLink(Base):
+    """案例連結：calc 計算紀錄（calc_runs）或 document 圖面；role 為圖面用途。"""
+
+    __tablename__ = "cam_case_links"
+    __table_args__ = (UniqueConstraint("case_id", "kind", "ref_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cam_cases.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    ref_id: Mapped[int] = mapped_column(Integer, index=True)
+    role: Mapped[str] = mapped_column(String(16), default="")
+
+    case: Mapped[CamCase] = relationship(back_populates="links")

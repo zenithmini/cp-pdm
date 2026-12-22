@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     CalcRun,
     CalcSheet,
+    CamCase,
     ChangeNotice,
     ChangeRequest,
     DesignReviewAction,
@@ -37,6 +38,7 @@ log = logging.getLogger("pdm.knowledge")
 MODELS = {
     "calc": CalcSheet, "mech": CalcRun, "lesson": Lesson, "quality": QualityIssue, "ecr": ChangeRequest, "ecn": ChangeNotice,
     "field": FieldReport, "fmea": FmeaRow, "proto": PrototypeIssue, "review": DesignReviewAction,
+    "cam": CamCase,
 }
 VECTOR_TYPES = list(MODELS)
 PAGE = 500
