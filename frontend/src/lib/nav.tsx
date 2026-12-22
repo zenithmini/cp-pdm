@@ -107,6 +107,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "standards", href: "/standards", label: "設計規範", icon: <BookOutlined />, alias: "規範 型錄" },
       { key: "lessons", href: "/lessons", label: "設計經驗", icon: <BulbOutlined />, alias: "經驗庫" },
       { key: "mech-calc", href: "/mech-calc", label: "機構計算", icon: <CalculatorOutlined />, alias: "齒輪 凸輪 軸承 螺栓 蝸桿 油封" },
+      { key: "cam-cases", href: "/cam-cases", label: "凸輪案例庫", icon: <ExperimentOutlined />, alias: "滾齒凸輪 滾子凸輪 案例 相似設計 分割器" },
       { key: "calcs", href: "/calcs", label: "計算書", icon: <CalculatorOutlined /> },
       { key: "tolerance-stacks", href: "/tolerance-stacks", label: "公差分析", icon: <ColumnWidthOutlined />, alias: "公差 尺寸鏈" },
       { key: "fmeas", href: "/fmeas", label: "DFMEA", icon: <AlertOutlined />, alias: "失效模式 FMEA" },

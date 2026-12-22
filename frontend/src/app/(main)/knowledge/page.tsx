@@ -34,6 +34,7 @@ const COLORS: Record<KnowledgeType, string> = {
   fmea: "orange",
   proto: "lime",
   review: "green",
+  cam: "#8c6d1f",
 };
 
 /** 片段中的命中詞標亮 */
