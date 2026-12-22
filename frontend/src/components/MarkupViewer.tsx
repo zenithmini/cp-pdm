@@ -12,11 +12,14 @@ import {
   ZoomOutOutlined,
 } from "@ant-design/icons";
 import { Alert, App, Button, Checkbox, Input, Modal, Pagination, Select, Space, Spin, Tooltip, Typography } from "antd";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MarkupList, { type ListFilter } from "@/components/MarkupList";
-import { api, type Markup, type MarkupCounts, type MarkupGeometry, type MarkupKind, type PageMeta } from "@/lib/api";
+import { api, type Markup, type MarkupCounts, type MarkupGeometry, type MarkupKind, type ModelInfo, type PageMeta } from "@/lib/api";
 
-type Tool = "select" | MarkupKind;
+const Markups3D = dynamic(() => import("@/components/model3d/Markups3D"), { ssr: false });
+
+type Tool = "select" | Exclude<MarkupKind, "pin3d">;
 const TOOLS: { key: Tool; label: string; icon: React.ReactNode }[] = [
   { key: "select", label: "選取", icon: <DragOutlined /> },
   { key: "rect", label: "矩形", icon: <BorderOutlined /> },
@@ -42,6 +45,28 @@ type Props = {
 };
 
 type Draft = { kind: MarkupKind; geometry: MarkupGeometry };
+
+export type ViewerProps = Omit<Props, "defaultVersionId"> & { versionId: number; onVersion: (id: number) => void };
+
+/** 審查標註：所選版本是 3D 模型時用 3D 標註（P94），否則標在 PDF／圖片頁面上 */
+export default function MarkupViewer(props: Props) {
+  const [versionId, setVersionId] = useState(props.defaultVersionId);
+  const [info, setInfo] = useState<ModelInfo | null>(null);
+  useEffect(() => {
+    setInfo(null);
+    api<ModelInfo>(`/api/documents/${props.docId}/versions/${versionId}/model`)
+      .then(setInfo)
+      .catch(() => setInfo({ is_model: false, version: { id: versionId, label: "" } }));
+  }, [props.docId, versionId]);
+  if (!info || info.version.id !== versionId)
+    return (
+      <div style={{ padding: 48, textAlign: "center" }}>
+        <Spin />
+      </div>
+    );
+  const p: ViewerProps = { ...props, versionId, onVersion: setVersionId };
+  return info.is_model ? <Markups3D {...p} model={info} /> : <MarkupViewer2D {...p} />;
+}
 
 /** 雲形：沿矩形順時針畫一圈向外凸的小弧。 */
 function cloudPath(x: number, y: number, w: number, h: number, unit: number) {
@@ -73,9 +98,8 @@ function normRect(a: [number, number], b: [number, number]): MarkupGeometry {
 }
 
 /** 圖面審查標註：頁面圖上疊 SVG，右側是意見清單。座標以頁面比例（0～1）存。 */
-export default function MarkupViewer({ docId, versions, defaultVersionId, reviewId, canAdd, onChanged, height = 680 }: Props) {
+function MarkupViewer2D({ docId, versions, versionId, onVersion: setVersionId, reviewId, canAdd, onChanged, height = 680 }: ViewerProps) {
   const { message } = App.useApp();
-  const [versionId, setVersionId] = useState(defaultVersionId);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -140,6 +164,7 @@ export default function MarkupViewer({ docId, versions, defaultVersionId, review
 
   const visible = items.filter(
     (m) =>
+      m.kind !== "pin3d" &&
       m.page === page &&
       (m.version.id === versionId || showOther) &&
       (filter === "all" || (filter === "unresolved" ? m.status === "open" || m.status === "answered" : m.status === "closed" || m.status === "rejected") || m.id === selected),
