@@ -62,6 +62,9 @@ def init_db() -> None:
                 )
             )
             db.commit()
+        from app.services import knowledge_synonyms
+
+        knowledge_synonyms.seed_defaults(db)  # P86：滾齒凸輪機構常用同義詞（只建一次）
 
 
 def check_production() -> None:

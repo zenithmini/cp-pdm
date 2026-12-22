@@ -4445,3 +4445,64 @@ class Translation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     updated_by: Mapped[User | None] = relationship()
+
+
+class KnowledgeSynonym(Base):
+    """設計知識搜尋的同義詞組（P86）：同組任一詞都會擴展成其他詞一起搜尋。"""
+
+    __tablename__ = "knowledge_synonyms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    terms: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class KnowledgeVector(Base):
+    """設計知識記錄的向量（P86）：text_hash 不同時重算。"""
+
+    __tablename__ = "knowledge_vectors"
+    __table_args__ = (UniqueConstraint("type", "ref_id", "model", name="uq_knowledge_vectors_type_ref_model"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str] = mapped_column(String(16), index=True)
+    ref_id: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String(100))
+    text_hash: Mapped[str] = mapped_column(String(40), default="")
+    embedding: Mapped[bytes] = mapped_column(LargeBinary)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class KnowledgeSaved(Base):
+    """收藏的知識搜尋（P86）；shared＝團隊常見問題。"""
+
+    __tablename__ = "knowledge_saved"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    q: Mapped[str] = mapped_column(String(200))
+    types: Mapped[list] = mapped_column(JSON, default=list)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    shared: Mapped[bool] = mapped_column(default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship()
+
+
+class KnowledgeQuery(Base):
+    """設計知識搜尋紀錄（P86）：統計熱門與零結果查詢；點擊時回填。"""
+
+    __tablename__ = "knowledge_queries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    q: Mapped[str] = mapped_column(String(200))
+    types: Mapped[list] = mapped_column(JSON, default=list)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    semantic: Mapped[bool] = mapped_column(default=False)
+    clicked_type: Mapped[str] = mapped_column(String(16), default="")
+    clicked_id: Mapped[int | None] = mapped_column(Integer)
+    clicked_rank: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
