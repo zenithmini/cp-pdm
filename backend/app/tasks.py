@@ -60,6 +60,9 @@ def deliverable_reminders_task() -> dict:
         stats.update(part_eol.send_reminders(db))
         stats.update(prototypes.send_reminders(db))
         stats.update(gates.send_reminders(db))
+        from app.services import training
+
+        stats.update(training.send_reminders(db))  # P92：新人訓練到期與逾期
         stats.update(feedback.send_reminders(db))
         stats.update(maintenance.run_auto(db))
         stats.update(maintenance.send_reminders(db))

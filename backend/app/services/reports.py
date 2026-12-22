@@ -210,6 +210,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             **spc.counts_for(db, user),
             **control_plans.counts_for(db, user),
             **machine_params.counts_for(db, user),
+            **_training_counts(db, user),
         },
         "machine_params_deviation": machine_params.deviations_for(db, user, limit),
         "paper_recall": my_pc,
@@ -776,3 +777,10 @@ def export_excel(data: dict, project_label: str) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _training_counts(db, user) -> dict:
+    """P92 首頁待辦：自己的訓練未完成項目、導師待確認任務與待簽核階段。"""
+    from app.services import training
+
+    return training.todo_count(db, user)

@@ -4686,3 +4686,70 @@ class DrAiReview(Base):
 
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+
+
+class TrainingPath(Base):
+    """P92 新人訓練學習路徑：分階段，每階段有項目（help／lesson／cam／document／task）與小測驗。"""
+
+    __tablename__ = "training_paths"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    audience: Mapped[str] = mapped_column(String(100), default="")
+    # [{key, name, items:[{key, type, ref_id, title, note, required}], quiz:{pass_score, questions:[{q, options[4], answer, explain}]}}]
+    stages: Mapped[list] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    created_by: Mapped[User | None] = relationship()
+
+
+class TrainingEnrollment(Base):
+    """P92 學員的訓練：指派時複製路徑（path_snapshot），進度、測驗、導師階段簽核與主管結訓。"""
+
+    __tablename__ = "training_enrollments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    path_id: Mapped[int | None] = mapped_column(ForeignKey("training_paths.id", ondelete="SET NULL"), index=True)
+    path_name: Mapped[str] = mapped_column(String(100), default="")
+    path_snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    mentor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    start_on: Mapped[date] = mapped_column(Date)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)  # active / completed / cancelled
+    progress: Mapped[dict] = mapped_column(JSON, default=dict)  # {stage: {item: {state, at, by, note, reason}}}
+    quiz: Mapped[dict] = mapped_column(JSON, default=dict)  # {stage: {tries, best, last, passed, at}}
+    stage_signoff: Mapped[dict] = mapped_column(JSON, default=dict)  # {stage: {by, by_id, at, comment}}
+    final_signoff: Mapped[dict | None] = mapped_column(JSON)
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    mentor: Mapped[User | None] = relationship(foreign_keys=[mentor_id])
+    manager: Mapped[User | None] = relationship(foreign_keys=[manager_id])
+
+
+class TrainingQuizDraft(Base):
+    """P92 AI 草擬的訓練測驗題目：主管勾選後才加入路徑題庫。"""
+
+    __tablename__ = "training_quiz_drafts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    path_id: Mapped[int] = mapped_column(ForeignKey("training_paths.id", ondelete="CASCADE"), index=True)
+    stage_key: Mapped[str] = mapped_column(String(32), default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft / applied / dismissed
+    applied: Mapped[dict | None] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    created_by: Mapped[User | None] = relationship()
