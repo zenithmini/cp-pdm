@@ -4856,3 +4856,101 @@ class InquiryAiDraft(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     created_by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P97 出貨精度檢驗
+
+
+class _PrecisionItemCols:
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    group: Mapped[str] = mapped_column(String(12), default="geometry")  # index / geometry / backlash / run
+    name: Mapped[str] = mapped_column(String(200))
+    method: Mapped[str] = mapped_column(Text, default="")
+    standard: Mapped[str] = mapped_column(String(100), default="")
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    kind: Mapped[str] = mapped_column(String(12), default="value")  # iso230 / value / readings / temp / stiffness
+    spec_max: Mapped[float | None] = mapped_column(Float)
+    spec_min: Mapped[float | None] = mapped_column(Float)
+    spec_a: Mapped[float | None] = mapped_column(Float)
+    spec_r: Mapped[float | None] = mapped_column(Float)
+    spec_b: Mapped[float | None] = mapped_column(Float)
+    required: Mapped[bool] = mapped_column(default=True, server_default=true())
+    params: Mapped[dict | None] = mapped_column(JSON, default=dict)
+
+
+class PrecisionTemplate(Base):
+    """機種（頂層組立）的出貨精度檢驗範本。"""
+
+    __tablename__ = "precision_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    environment: Mapped[str] = mapped_column(Text, default="")
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+    items: Mapped[list["PrecisionTemplateItem"]] = relationship(
+        order_by="PrecisionTemplateItem.seq", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class PrecisionTemplateItem(_PrecisionItemCols, Base):
+    __tablename__ = "precision_template_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    template_id: Mapped[int] = mapped_column(ForeignKey("precision_templates.id", ondelete="CASCADE"), index=True)
+
+
+class PrecisionTest(Base):
+    """機台的出貨精度檢驗單：建立時從範本複製項目。"""
+
+    __tablename__ = "precision_tests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    template_rev: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / completed / approved / cancelled
+    result: Mapped[str] = mapped_column(String(10), default="")  # pass / fail / deviation
+    ambient_temp: Mapped[float | None] = mapped_column(Float)
+    tested_on: Mapped[date | None] = mapped_column(Date)
+    gauge_ids: Mapped[list | None] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
+    deviation_note: Mapped[str] = mapped_column(Text, default="")
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    tested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    tested_by: Mapped[User | None] = relationship(foreign_keys=[tested_by_id])
+    approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    items: Mapped[list["PrecisionTestItem"]] = relationship(
+        order_by="PrecisionTestItem.seq", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class PrecisionTestItem(_PrecisionItemCols, Base):
+    __tablename__ = "precision_test_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = mapped_column(ForeignKey("precision_tests.id", ondelete="CASCADE"), index=True)
+    template_spec: Mapped[dict | None] = mapped_column(JSON)  # 範本原本的容許值（覆寫比對用）
+    override_reason: Mapped[str] = mapped_column(Text, default="")
+    na: Mapped[bool] = mapped_column(default=False, server_default=false())
+    data: Mapped[dict | None] = mapped_column(JSON)
+    results: Mapped[dict | None] = mapped_column(JSON)
+    judge: Mapped[str] = mapped_column(String(8), default="")
+    photo_key: Mapped[str] = mapped_column(String(255), default="")
+    measured_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    measured_by: Mapped[User | None] = relationship()

@@ -285,6 +285,10 @@ def preview(db: Session, m: Machine) -> dict:
              "record": {k: x["record"][k] for k in ("id", "number", "status", "done", "step_total", "fail", "deviation",
                                                     "completed_by", "completed_at")} if x["record"] else None}
             for x in items]))
+    from app.services import precision
+
+    ps = precision.ship_section(db, m)
+    sections.append(_section("precision", "出貨精度檢驗報告", ps["status"], ps["note"], test_id=ps["test_id"]))
     revs = _config_revs(m)
     lang = machine_lang(m)
     docs = [_resolve_doc(d, revs) for d in defs(db, m.model_document_id) if not d.lang or d.lang == lang]
@@ -762,6 +766,11 @@ def build(db: Session, p: ShipPackage, m: Machine, pv: dict, cfg: dict) -> tuple
     parts.append((L("出貨組態清單"), f"02_{F('出貨組態清單')}.pdf", config_pdf(m, company, tr), note("config")))
     if sec["final_test"]["items"]:
         parts.append((L("出廠檢驗報告"), f"03_{F('出廠檢驗報告')}.pdf", records_pdf(db, m, "final_test", company, tr), note("final_test")))
+    if sec.get("precision", {}).get("test_id") and sec["precision"]["status"] == "ok":
+        from app.services import precision
+
+        pdf, _ = precision.report_pdf(db, precision.load(db, sec["precision"]["test_id"]))
+        parts.append((L("出貨精度檢驗報告"), f"03b_{F('出貨精度檢驗報告')}.pdf", pdf, note("precision")))
     if sec["assembly"]["items"]:
         parts.append((L("組裝紀錄摘要"), f"04_{F('組裝紀錄摘要')}.pdf", records_pdf(db, m, "assembly", company, tr), note("assembly")))
     for n, x in enumerate(sec["docs"]["items"], 1):

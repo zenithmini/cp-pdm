@@ -11,6 +11,7 @@ import MachineFormModal from "@/components/MachineFormModal";
 import MachineSpares from "@/components/MachineSpares";
 import MachineAssembly from "@/components/MachineAssembly";
 import MachineShipPackage from "@/components/MachineShipPackage";
+import MachinePrecision from "@/components/MachinePrecision";
 import MachineService from "@/components/MachineService";
 import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
@@ -270,6 +271,8 @@ export default function MachinePage() {
       </Card>
 
       <MachineAssembly serial={m.serial} key={`asm-${m.status}`} />
+
+      <MachinePrecision machineId={m.id} modelId={m.model.id} />
 
       <MachineShipPackage serial={m.serial} key={`ship-${m.status}-${m.config_frozen_at ?? ""}-${m.doc_lang}-${m.doc_bilingual}`} />
 
