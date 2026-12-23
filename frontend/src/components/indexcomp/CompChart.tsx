@@ -16,7 +16,7 @@ export interface CompSeries {
   values: number[];
 }
 
-export default function CompChart({ series, title }: { series: CompSeries[]; title: string }) {
+export default function CompChart({ series, title, unit = "″", hint = "雙向平均偏差（角秒）；滑過目標位置看數值", testid = "cj-chart" }: { series: CompSeries[]; title: string; unit?: string; hint?: string; testid?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 640;
   const H = 230;
@@ -34,7 +34,7 @@ export default function CompChart({ series, title }: { series: CompSeries[]; tit
   const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
   const step = tg.length > 1 ? (x(tg[1]) - x(tg[0])) / 2 : 20;
   return (
-    <div data-testid="cj-chart">
+    <div data-testid={testid}>
       <Typography.Text strong style={{ color: TEXT }}>
         {title}
       </Typography.Text>
@@ -76,8 +76,8 @@ export default function CompChart({ series, title }: { series: CompSeries[]; tit
       </svg>
       <div style={{ minHeight: 20, fontSize: 12, color: TEXT2 }}>
         {hover !== null
-          ? `${tg[hover]}°：` + series.map((s) => `${s.label} ${s.values[s.targets.indexOf(tg[hover])]?.toFixed(2) ?? "—"}″`).join("、")
-          : "雙向平均偏差（角秒）；滑過目標位置看數值"}
+          ? `${tg[hover]}°：` + series.map((s) => `${s.label} ${s.values[s.targets.indexOf(tg[hover])]?.toFixed(2) ?? "—"}${unit}`).join("、")
+          : hint}
       </div>
     </div>
   );

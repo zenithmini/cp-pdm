@@ -29,6 +29,7 @@ import Step3DButton from "@/components/wi/Step3D";
 import MachineParams from "@/components/MachineParams";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import PrecisionTablet from "@/components/precision/PrecisionTablet";
+import PreloadView from "@/components/preload/PreloadView";
 import {
   api,
   ApiError,
@@ -776,6 +777,18 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
     (numeric ? num !== (e?.value ?? null) || gauge !== (e?.gauge_id ?? null) : c.kind === "text" ? text.trim() !== (e?.text ?? "") : pick !== (e?.result ?? ""));
   const noteDirty = note.trim() !== (e?.note ?? "");
 
+  async function openPreload() {
+    setBusy(true);
+    setErr("");
+    try {
+      const p = await api<{ id: number }>(`/api/assembly/records/${recordId}/steps/${seq}/preload?key=${encodeURIComponent(c.key)}`, { method: "POST" });
+      go(`/shop?pl=${p.id}`);
+    } catch (x) {
+      setErr(isNetworkError(x) ? "連線中斷，請連線後再按一次。" : (x as Error).message);
+      setBusy(false);
+    }
+  }
+
   async function save(result?: "pass" | "fail" | "na") {
     setBusy(true);
     setErr("");
@@ -843,6 +856,14 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
             {predicted && dirty && <ResultBadge result={predicted} />}
           </>
         )}
+        {c.kind === "preload" && (
+          <>
+            <Button type="primary" disabled={busy} onClick={openPreload} style={{ height: 64, fontSize: 22, fontWeight: 700 }} data-testid="asm-preload">
+              {e?.result ? "查看預壓調整紀錄" : "開啟預壓調整"}
+            </Button>
+            {e?.text ? <span style={{ fontSize: 18 }} data-testid="asm-preload-text">{e.text}</span> : <span style={{ fontSize: 17, color: "#ad4e00" }}>預壓調整紀錄接受後自動填入</span>}
+          </>
+        )}
         {c.kind === "text" && (
           <Input size="large" data-testid="asm-text" value={text} disabled={disabled || busy} onChange={(x) => setText(x.target.value)} style={{ width: 360, height: 64, fontSize: 24 }} placeholder="輸入內容" />
         )}
@@ -893,7 +914,7 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
           autoSize={{ minRows: 2 }}
         />
       )}
-      {(c.kind !== "check" || pick === "fail") && (dirty || noteDirty) && (
+      {c.kind !== "preload" && (c.kind !== "check" || pick === "fail") && (dirty || noteDirty) && (
         <Button
           type="primary"
           data-testid="asm-save"
@@ -1215,6 +1236,7 @@ function Shop() {
   const r = Number(params.get("r")) || null;
   const so = Number(params.get("so")) || null;
   const pt = Number(params.get("pt")) || null;
+  const pl = Number(params.get("pl")) || null;
   const gnum = params.get("g");
 
   return (
@@ -1251,6 +1273,8 @@ function Shop() {
           <ShopGaugeView number={gnum} />
         ) : so ? (
           <ServiceTabletView id={so} />
+        ) : pl ? (
+          <PreloadTabletView id={pl} />
         ) : pt ? (
           <PrecisionTablet id={pt} onBack={(serial) => go(`/shop?m=${encodeURIComponent(serial)}`)} />
         ) : r ? (
@@ -1264,6 +1288,28 @@ function Shop() {
         )}
       </div>
     </ConfigProvider>
+  );
+}
+
+// ---------------------------------------------------------------- 凸輪預壓調整（P99）
+
+function PreloadTabletView({ id }: { id: number }) {
+  const [back, setBack] = useState<string>("/shop");
+  return (
+    <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }} data-testid="shop-preload">
+      <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18, marginBottom: 12 }} onClick={() => go(back)}>
+        返回
+      </Button>
+      <PreloadView
+        id={id}
+        tablet
+        onLoaded={(r) =>
+          setBack(
+            r.assembly ? `/shop?r=${r.assembly.id}&s=${r.assembly.step_seq}` : r.service_order ? `/shop?so=${r.service_order.id}` : `/shop?m=${encodeURIComponent(r.machine.serial)}`,
+          )
+        }
+      />
+    </div>
   );
 }
 

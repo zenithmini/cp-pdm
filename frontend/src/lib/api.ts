@@ -7143,8 +7143,8 @@ export interface ShopSettings {
 
 // ---------------------------------------------------------------- 組立作業指導書與組裝紀錄（P75）
 
-export type WiCheckKind = "torque" | "measure" | "check" | "text";
-export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄" };
+export type WiCheckKind = "torque" | "measure" | "check" | "text" | "preload";
+export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄", preload: "預壓調整" };
 export interface WiCheck {
   key: string;
   label: string;
@@ -9361,4 +9361,174 @@ export interface CompJob extends CompJobBrief {
   written_by: string | null;
   written_at: string | null;
   can_edit: boolean;
+}
+
+// ---------------------------------------------------------------- 滾齒凸輪預壓調整（P99）
+
+export type PreloadItemKey = "backlash" | "start_torque" | "stiffness" | "bearing_torque" | "temp_rise";
+export const PRELOAD_ITEMS: Record<PreloadItemKey, { label: string; unit: string; limits: ("min" | "max" | "spread")[] }> = {
+  backlash: { label: "各位置背隙", unit: "″", limits: ["max", "spread"] },
+  start_torque: { label: "輸入軸啟動扭矩", unit: "N·cm", limits: ["min", "max", "spread"] },
+  stiffness: { label: "輸出軸扭轉剛性", unit: "N·m/arcmin", limits: ["min"] },
+  bearing_torque: { label: "軸承摩擦扭矩", unit: "N·m", limits: ["min", "max"] },
+  temp_rise: { label: "試運轉溫升", unit: "°C", limits: ["max"] },
+};
+export type PreloadStatus = "open" | "accepted" | "cancelled";
+export const PRELOAD_STATUS: Record<PreloadStatus, { label: string; color: string }> = {
+  open: { label: "調整中", color: "processing" },
+  accepted: { label: "已接受", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export const PRELOAD_JUDGE: Record<string, { label: string; color: string }> = {
+  pass: { label: "合格", color: "success" },
+  fail: { label: "不合格", color: "error" },
+  incomplete: { label: "未完成", color: "warning" },
+};
+export interface PreloadGeometry {
+  R: number;
+  alpha: number;
+  ecc: number;
+  scale_deg: number;
+  indicator_r: number;
+  axial_coef: number | null;
+  target_ratio: number;
+}
+export interface PreloadItemSpec {
+  enabled: boolean;
+  required: boolean;
+  min?: number | null;
+  max?: number | null;
+  spread?: number | null;
+}
+export interface PreloadSpecData {
+  geometry: PreloadGeometry;
+  positions: number;
+  items: Record<PreloadItemKey, PreloadItemSpec>;
+  note: string;
+  rev?: number;
+}
+export interface PreloadHistoryCoef {
+  n_backlash: number;
+  n_torque: number;
+  backlash: { per_mm: number; axial: number | null; r2: number; n: number; used: boolean } | null;
+  torque: { per_mm: number; axial: number | null; r2: number; n: number; used: boolean } | null;
+}
+export interface PreloadSpecOut {
+  model: { id: number; doc_number: string; title: string };
+  spec: PreloadSpecData | null;
+  theory_coef: number | null;
+  updated_by: string | null;
+  updated_at: string | null;
+  history: PreloadHistoryCoef | null;
+}
+export interface PreloadRoundData {
+  backlash_um: (number | null)[];
+  torque: (number | null)[];
+  stiffness: number[][];
+  bearing_torque: number | null;
+  temp: { start: number | null; end: number | null; minutes: number | null };
+}
+export interface PreloadStat {
+  values?: (number | null)[];
+  max?: number;
+  min?: number;
+  mean?: number;
+  range?: number;
+  value?: number;
+  r2?: number;
+  judge: string;
+}
+export type PreloadResults = Partial<Record<PreloadItemKey, PreloadStat>> & { _missing?: string[] };
+export interface PreloadSuggestion {
+  source: "theory" | "history";
+  k_theory: number;
+  k_used: number;
+  k_torque: number | null;
+  history: { n: number; r2: number | null };
+  action: "tighten" | "loosen" | "keep" | "";
+  da: number | null;
+  angle: number | null;
+  divisions: number | null;
+  axial_pos: number | null;
+  predicted: { backlash_mean?: number; torque_mean?: number };
+  warnings: string[];
+}
+export interface PreloadRound {
+  seq: number;
+  ecc_angle: number | null;
+  axial_pos: number | null;
+  data: PreloadRoundData;
+  results: PreloadResults;
+  judge: string;
+  judge_label: string;
+  suggestion: PreloadSuggestion | null;
+  note: string;
+  photo_url: string | null;
+  by: string | null;
+  at: string | null;
+}
+export interface PreloadFinal {
+  seq: number;
+  ecc_angle: number | null;
+  axial_pos: number | null;
+  backlash_max: number | null;
+  backlash_mean: number | null;
+  torque_mean: number | null;
+  torque_max: number | null;
+}
+export interface PreloadBrief {
+  id: number;
+  number: string;
+  kind: "assembly" | "service";
+  kind_label: string;
+  status: PreloadStatus;
+  status_label: string;
+  result: "" | "pass" | "deviation";
+  result_label: string;
+  machine: { id: number; serial: string; customer: string };
+  model_document_id: number | null;
+  rounds: number;
+  last_judge: string;
+  final: PreloadFinal | null;
+  assembly_record_id: number | null;
+  service_order_id: number | null;
+  created_by: string | null;
+  created_at: string | null;
+  accepted_at: string | null;
+}
+export interface PreloadRecord extends PreloadBrief {
+  spec: PreloadSpecData;
+  theory_coef: number;
+  history_coef: PreloadHistoryCoef | null;
+  rounds_detail: PreloadRound[];
+  deviation_note: string;
+  note: string;
+  cancel_reason: string;
+  accepted_by: string | null;
+  assembly: { id: number; number: string; step_seq: number } | null;
+  service_order: { id: number; number: string } | null;
+  machine_history: PreloadBrief[];
+  can_edit: boolean;
+  can_reopen: boolean;
+  can_approve: boolean;
+}
+export interface PreloadPreview {
+  ecc_angle: number | null;
+  axial_pos: number | null;
+  data: PreloadRoundData;
+  results: PreloadResults;
+  judge: string;
+  suggestion: PreloadSuggestion | null;
+}
+export interface PreloadStats {
+  count: number;
+  assembly: number;
+  service: number;
+  deviation: number;
+  avg_rounds: number | null;
+  ecc_angles: number[];
+  backlash_max: number[];
+  torque_mean: number[];
+  theory_coef: number | null;
+  history: PreloadHistoryCoef;
 }
