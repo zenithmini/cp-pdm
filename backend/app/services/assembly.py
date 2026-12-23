@@ -5,6 +5,12 @@
 - 紀錄開始時凍結指導書內容，指導書之後改版不影響進行中的紀錄
 - 有 NG 的紀錄要工程師以上寫原因特採放行才能完成；已完成的紀錄只有管理員能重新開啟
 - 機台改成已出貨時檢查應做的組裝紀錄（關閉／提醒／擋下）
+
+P95：
+- 步驟可存 3D 畫面（視角、隱藏與本步新裝零件的 path、爆炸、剖面），依據的模型版次記在指導書上
+- 零件改由 BOM 勾選（bom_items），「用料檢查」列出漏用與數量不符的 BOM 項目，發行時只提醒
+- 螺絲鎖付（fasteners）依鎖緊扭力表帶入扭力，可自動產生扭力檢查項；扭力表管理員可修改
+- PDF 指導書見 wi_pdf.py，AI 草擬見 ai/wi_ai.py
 """
 
 from __future__ import annotations
@@ -35,6 +41,17 @@ from app.services.versioning import VersioningError
 
 KEY = "assembly_settings"
 DEFAULTS = {"ship_check": "warn"}
+# 鎖緊扭力表（N·m）：ISO 公制粗牙，VDI 2230 μG＝μK＝0.12、利用率 90% 的常用值；公司實際值請品保確認後在組裝設定修改
+TORQUE_GRADES = ["8.8", "10.9", "12.9"]
+TORQUE_TABLE = {
+    "M3": [1.4, 2.0, 2.3], "M4": [3.0, 4.4, 5.1], "M5": [5.9, 8.7, 10], "M6": [10, 15, 18], "M8": [25, 37, 43],
+    "M10": [49, 72, 84], "M12": [85, 125, 145], "M14": [135, 200, 235], "M16": [210, 310, 365], "M20": [425, 610, 710],
+    "M24": [730, 1050, 1220], "M30": [1450, 2100, 2450],
+}
+TORQUE_TOL = 10.0  # 扭力檢查項預設上下公差 ±%
+MAX_PATHS = 3000
+MAX_BOM_ITEMS = 200
+MAX_FASTENERS = 30
 SHIP_CHECK = {"off": "關閉", "warn": "提醒", "block": "擋下"}
 WI_STATUS = {"draft": "草稿", "released": "已發行", "obsolete": "已作廢"}
 WI_KINDS = {"assembly": "組裝", "final_test": "出廠檢驗"}
@@ -73,25 +90,81 @@ def _check_editor(user: User) -> None:
 # ---------------------------------------------------------------- 設定
 
 
+def default_torque() -> dict:
+    return {"grades": list(TORQUE_GRADES), "tol": TORQUE_TOL,
+            "rows": [{"size": k, "values": dict(zip(TORQUE_GRADES, v))} for k, v in TORQUE_TABLE.items()]}
+
+
 def get_config(db: Session) -> dict:
     row = db.get(SystemSetting, KEY)
     v = dict(row.value) if row else {}
     mode = v.get("ship_check", DEFAULTS["ship_check"])
-    return {"ship_check": mode if mode in SHIP_CHECK else DEFAULTS["ship_check"]}
+    return {"ship_check": mode if mode in SHIP_CHECK else DEFAULTS["ship_check"], "torque": v.get("torque") or default_torque()}
+
+
+def clean_torque(raw) -> dict:
+    """扭力表：grades 強度等級或材質（8.8、10.9、A2-70…），rows 每個規格一列，values 依等級填 N·m（可空白）。"""
+    if not isinstance(raw, dict):
+        fail(422, "扭力表格式不正確")
+    grades = []
+    for g in raw.get("grades") or []:
+        g = str(g or "").strip()[:12]
+        if g and g not in grades:
+            grades.append(g)
+    if not grades or len(grades) > 10:
+        fail(422, "扭力表要有 1～10 個強度等級")
+    tol = _num(raw.get("tol"), "扭力公差")
+    tol = TORQUE_TOL if tol is None else tol
+    if not 0 < tol <= 50:
+        fail(422, "扭力公差要在 0～50% 之間")
+    rows, seen = [], set()
+    for r in raw.get("rows") or []:
+        if not isinstance(r, dict):
+            fail(422, "扭力表格式不正確")
+        size = str(r.get("size") or "").strip().upper()[:20]
+        if not size:
+            continue
+        if size in seen:
+            fail(422, f"扭力表規格 {size} 重複")
+        seen.add(size)
+        vals = {}
+        for g in grades:
+            x = _num((r.get("values") or {}).get(g), f"{size} {g} 的扭力")
+            if x is not None:
+                if not 0 < x < 100000:
+                    fail(422, f"{size} {g} 的扭力要大於 0")
+                vals[g] = x
+        rows.append({"size": size, "values": vals})
+    if len(rows) > 100:
+        fail(422, "扭力表最多 100 個規格")
+    return {"grades": grades, "tol": tol, "rows": rows}
 
 
 def save_config(db: Session, value: dict, user: User) -> dict:
-    mode = (value or {}).get("ship_check", DEFAULTS["ship_check"])
+    value = value or {}
+    mode = value.get("ship_check", DEFAULTS["ship_check"])
     if mode not in SHIP_CHECK:
         fail(422, "出貨檢查要是關閉、提醒或擋下")
-    cfg = {"ship_check": mode}
     row = db.get(SystemSetting, KEY) or SystemSetting(key=KEY)
+    cfg = {"ship_check": mode, "torque": (dict(row.value or {}).get("torque") if row.value else None) or default_torque()}
+    if value.get("torque") is not None:
+        cfg["torque"] = default_torque() if value["torque"] == "default" else clean_torque(value["torque"])
     row.value = cfg
     row.updated_by_id = user.id
     db.add(row)
-    audit.log(db, user, "assembly_settings", "system", None, **cfg)
+    audit.log(db, user, "assembly_settings", "system", None, ship_check=mode, torque_rows=len(cfg["torque"]["rows"]))
     db.flush()
     return cfg
+
+
+def torque_for(table: dict, size: str, grade: str) -> float | None:
+    size = (size or "").strip().upper()
+    base = size.split("X")[0]  # M8X1.0 細牙沒有另列時用粗牙值
+    for key in (size, base):
+        for r in table.get("rows") or []:
+            if r["size"] == key and grade in r["values"]:
+                return r["values"][grade]
+    return None
 
 
 # ---------------------------------------------------------------- 檢查項規格與判定
@@ -179,6 +252,105 @@ def judge(c: dict, value: float) -> str:
     return "pass"
 
 
+def _paths(v, label: str) -> list[str]:
+    if v is None:
+        return []
+    if not isinstance(v, list) or len(v) > MAX_PATHS:
+        fail(422, f"3D 畫面的{label}格式不正確")
+    out = []
+    for x in v:
+        if not isinstance(x, str) or not x or len(x) > 500:
+            fail(422, f"3D 畫面的{label}格式不正確")
+        out.append(x)
+    return list(dict.fromkeys(out))
+
+
+def clean_view3d(v) -> dict | None:
+    """步驟 3D 畫面：pos／target 視角、hidden 隱藏零件、highlight 本步新裝零件（零件 path）、explode、section。"""
+    from app.services.markups import _vec
+
+    if v in (None, {}):
+        return None
+    if not isinstance(v, dict):
+        fail(422, "3D 畫面格式不正確")
+    out = {"pos": _vec(v.get("pos"), True), "target": _vec(v.get("target"), True),
+           "hidden": _paths(v.get("hidden"), "隱藏零件"), "highlight": _paths(v.get("highlight"), "本步零件")}
+    ex = v.get("explode") or {}
+    if not isinstance(ex, dict):
+        fail(422, "爆炸設定格式不正確")
+    f = _num(ex.get("f"), "爆炸程度") or 0.0
+    if not 0 <= f <= 1:
+        fail(422, "爆炸程度要在 0～1 之間")
+    out["explode"] = {"f": round(f, 3), "level": "all" if ex.get("level") == "all" else "top"}
+    sec = v.get("section")
+    if sec:
+        if not isinstance(sec, dict) or sec.get("axis") not in ("x", "y", "z"):
+            fail(422, "剖面設定格式不正確")
+        pos = _num(sec.get("pos"), "剖面位置")
+        out["section"] = {"axis": sec["axis"], "pos": round(pos or 0.0, 4), "flip": bool(sec.get("flip"))}
+    else:
+        out["section"] = None
+    return out
+
+
+def clean_bom_items(v) -> list[dict]:
+    if not v:
+        return []
+    if not isinstance(v, list) or len(v) > MAX_BOM_ITEMS:
+        fail(422, f"每個步驟的 BOM 零件最多 {MAX_BOM_ITEMS} 項")
+    out = []
+    for x in v:
+        if not isinstance(x, dict):
+            fail(422, "BOM 零件格式不正確")
+        number = str(x.get("number") or "").strip()[:64]
+        name = str(x.get("name") or "").strip()[:255]
+        if not number and not name:
+            fail(422, "BOM 零件要有料號或名稱")
+        qty = _num(x.get("qty"), f"「{name or number}」的數量")
+        if qty is None or not 0 < qty <= 1e6:
+            fail(422, f"「{name or number}」的數量要大於 0")
+        lid, did = x.get("line_id"), x.get("document_id")
+        out.append({"line_id": lid if isinstance(lid, int) and not isinstance(lid, bool) else None,
+                    "find_no": str(x.get("find_no") or "").strip()[:20], "number": number, "name": name,
+                    "qty": qty, "unit": str(x.get("unit") or "PCS").strip()[:16] or "PCS",
+                    "document_id": did if isinstance(did, int) and not isinstance(did, bool) else None})
+    return out
+
+
+def clean_fasteners(v, table: dict | None = None) -> list[dict]:
+    """螺絲鎖付：規格、等級、數量、扭力（沒填時依扭力表帶入）、備註（例如塗螺絲膠、對角鎖付）。"""
+    if not v:
+        return []
+    if not isinstance(v, list) or len(v) > MAX_FASTENERS:
+        fail(422, f"每個步驟的螺絲最多 {MAX_FASTENERS} 種")
+    out = []
+    for x in v:
+        if not isinstance(x, dict):
+            fail(422, "螺絲格式不正確")
+        size = str(x.get("size") or "").strip().upper()[:20]
+        if not size:
+            fail(422, "螺絲要填規格（例如 M8）")
+        grade = str(x.get("grade") or "").strip()[:12]
+        qty = _num(x.get("qty"), f"{size} 的數量")
+        if qty is None or qty != int(qty) or not 1 <= qty <= 999:
+            fail(422, f"{size} 的數量要是 1～999 的整數")
+        torque = _num(x.get("torque"), f"{size} 的扭力")
+        if torque is None and table is not None:
+            torque = torque_for(table, size, grade)
+        if torque is not None and not 0 < torque < 100000:
+            fail(422, f"{size} 的扭力要大於 0")
+        out.append({"size": size, "grade": grade, "qty": int(qty), "torque": torque, "note": str(x.get("note") or "").strip()[:200]})
+    return out
+
+
+def torque_check(f: dict, n: int, tol: float = TORQUE_TOL) -> dict:
+    """依螺絲鎖付產生扭力檢查項（上下公差 ±tol%）。"""
+    nom = f["torque"]
+    d = round(nom * tol / 100, 3)
+    return clean_check({"key": f"t{n}", "label": f"{f['size']}{' ' + f['grade'] if f['grade'] else ''} 鎖付扭力（{f['qty']} 處）",
+                        "kind": "torque", "nominal": nom, "upper": d, "lower": -d, "unit": "N·m"}, n)
+
+
 def release_problems(steps: list[dict]) -> list[str]:
     out = []
     if not steps:
@@ -192,6 +364,9 @@ def release_problems(steps: list[dict]) -> list[str]:
                 out.append(f"步驟 {s['seq']} 有檢查項沒寫名稱")
             if c["kind"] in NUMERIC and (c["nominal"] is None or (c["upper"] is None and c["lower"] is None)):
                 out.append(f"{name} 要填規定值與上公差或下公差")
+        for f in s.get("fasteners") or []:
+            if f.get("torque") is None:
+                out.append(f"步驟 {s['seq']} 的螺絲 {f['size']} 沒有扭力（扭力表查不到，請自己填）")
     return out
 
 
@@ -247,7 +422,8 @@ def step_out(s: WorkInstructionStep | dict) -> dict:
     key = g("image_key") or ""
     return {"seq": g("seq"), "title": g("title") or "", "body": g("body") or "", "caution": g("caution") or "",
             "tools": g("tools") or "", "parts": g("parts") or "", "image_key": key, "image_url": image_url(key),
-            "image_w": g("image_w") or 0, "image_h": g("image_h") or 0, "checks": checks}
+            "image_w": g("image_w") or 0, "image_h": g("image_h") or 0, "checks": checks,
+            "view3d": g("view3d") or None, "bom_items": list(g("bom_items") or []), "fasteners": list(g("fasteners") or [])}
 
 
 def wi_brief(wi: WorkInstruction) -> dict:
@@ -275,10 +451,89 @@ def wi_brief(wi: WorkInstruction) -> dict:
 def wi_out(wi: WorkInstruction) -> dict:
     from app.services import control_plans
 
+    db = control_plans.session_of(wi)
     steps = [step_out(s) for s in wi.steps]
-    control_plans.annotate_steps(control_plans.session_of(wi), wi.document_id, steps)  # P81：CC／SC 標記
-    return {**wi_brief(wi), "note": wi.note, "steps": steps,
-            "problems": release_problems([{**s, "checks": s["checks"]} for s in steps]) if wi.status == "draft" else []}
+    control_plans.annotate_steps(db, wi.document_id, steps)  # P81：CC／SC 標記
+    usage = bom_usage(db, wi, steps) if wi.kind == "assembly" else None
+    return {**wi_brief(wi), "note": wi.note, "steps": steps, "model": wi_model(db, wi),
+            "problems": release_problems([{**s, "checks": s["checks"]} for s in steps]) if wi.status == "draft" else [],
+            "warnings": usage["warnings"] if usage and wi.status == "draft" else []}
+
+
+# ---------------------------------------------------------------- P95：模型與用料檢查
+
+
+def _model_version(db: Session, wi: WorkInstruction):
+    """3D 畫面依據的版次：指導書記錄的版次；沒有時用文件最新版（可 3D 檢視時）。"""
+    from app.services import markups
+
+    if wi.model_version_id:
+        return wi.model_version
+    v = wi.document.latest_version
+    return v if v and markups.is_model(db, v) else None
+
+
+def model_info(db: Session, doc: Document, v) -> dict | None:
+    from app.services import markups
+
+    if not v:
+        return None
+    src = markups.model_source(db, v)
+    if not src["is_model"]:
+        return None
+    latest = doc.latest_version
+    return {**src, "version": {"id": v.id, "label": v.label}, "document_id": doc.id,
+            "stale": bool(latest and latest.id != v.id and markups.is_model(db, latest))}
+
+
+def wi_model(db: Session, wi: WorkInstruction) -> dict | None:
+    return model_info(db, wi.document, _model_version(db, wi))
+
+
+def bom_lines(db: Session, wi: WorkInstruction) -> list[dict]:
+    """組立第一階 BOM（依 3D 模型版次，沒有時用最新版）。"""
+    v = _model_version(db, wi) or wi.document.latest_version
+    if not v:
+        return []
+    tree = bom.expand(db, wi.document, v, levels=1)
+    return [{"line_id": n["line_id"], "find_no": n["find_no"], "number": n["number"], "name": n["name"], "qty": n["quantity"],
+             "unit": n["unit"], "kind": n["kind"], "document_id": (n.get("document") or {}).get("id")} for n in tree["lines"]]
+
+
+def _match(item: dict, line: dict) -> bool:
+    if item.get("line_id") and item["line_id"] == line["line_id"]:
+        return True
+    return not item.get("line_id") and bool(item.get("number")) and item["number"] == line["number"]
+
+
+def bom_usage(db: Session, wi: WorkInstruction, steps: list[dict] | None = None) -> dict:
+    """用料檢查：每個 BOM 項目用在哪些步驟、合計數量；漏用與數量不符列為警告（發行時只提醒）。"""
+    steps = steps if steps is not None else [step_out(s) for s in wi.steps]
+    lines = bom_lines(db, wi)
+    rows, warnings, extra = [], [], []
+    for ln in lines:
+        used, seqs = 0.0, []
+        for s in steps:
+            for it in s.get("bom_items") or []:
+                if _match(it, ln):
+                    used += it["qty"]
+                    seqs.append(s["seq"])
+        state = "missing" if not seqs else "ok" if abs(used - ln["qty"]) < 1e-6 else "over" if used > ln["qty"] else "short"
+        rows.append({**ln, "used": round(used, 6), "steps": sorted(set(seqs)), "state": state})
+        label = f"{ln['find_no'] + ' ' if ln['find_no'] else ''}{ln['number']} {ln['name']}".strip()
+        if state == "missing":
+            warnings.append(f"BOM {label} 沒有任何步驟用到")
+        elif state != "ok":
+            warnings.append(f"BOM {label} 數量 {ln['qty']:g}，步驟合計 {used:g}")
+    for s in steps:
+        for it in s.get("bom_items") or []:
+            if not any(_match(it, ln) for ln in lines):
+                extra.append({"seq": s["seq"], **it})
+    for x in extra:
+        warnings.append(f"步驟 {x['seq']} 的零件 {x['number'] or x['name']} 不在 BOM 裡")
+    return {"lines": rows, "extra": extra, "warnings": warnings,
+            "summary": {"total": len(rows), "missing": sum(r["state"] == "missing" for r in rows),
+                        "mismatch": sum(r["state"] in ("over", "short") for r in rows), "extra": len(extra)}}
 
 
 def _kind(kind: str | None) -> str:
@@ -369,7 +624,19 @@ def update_wi(db: Session, wi: WorkInstruction, user: User, data: dict) -> WorkI
         wi.title = title
     if "note" in data:
         wi.note = str(data.get("note") or "")[:4000]
+    if "model_version_id" in data:
+        mv = data.get("model_version_id")
+        if mv is None:
+            wi.model_version_id = None
+        else:
+            from app.models import DocumentVersion
+
+            v = db.get(DocumentVersion, mv) if isinstance(mv, int) and not isinstance(mv, bool) else None
+            if not v or v.document_id != wi.document_id:
+                fail(422, "3D 模型版次要是這份文件的版本")
+            wi.model_version_id = v.id
     if "steps" in data:
+        table = get_config(db)["torque"]
         raw = data.get("steps") or []
         if len(raw) > MAX_STEPS:
             fail(422, f"步驟最多 {MAX_STEPS} 個")
@@ -388,11 +655,24 @@ def update_wi(db: Session, wi: WorkInstruction, user: User, data: dict) -> WorkI
             key = str(s.get("image_key") or "")
             if key and key not in old_keys and not key.startswith(f"assembly/wi/{wi.id}/"):
                 fail(422, "步驟圖片不正確，請重新上傳")
+            fasteners = clean_fasteners(s.get("fasteners"), table)
+            if s.get("torque_checks"):  # 依螺絲產生扭力檢查項（同規格已有的不重複產生）
+                have = {c["label"] for c in checks}
+                for f in fasteners:
+                    if f["torque"] is None:
+                        continue
+                    c = torque_check(f, len(checks) + 1, table.get("tol") or TORQUE_TOL)
+                    while c["key"] in keys:
+                        c["key"] += "x"
+                    if c["label"] not in have and len(checks) < MAX_CHECKS:
+                        checks.append(c)
+                        keys.append(c["key"])
             steps.append(WorkInstructionStep(
                 seq=i, title=str(s.get("title") or "").strip()[:200], body=str(s.get("body") or "")[:4000],
                 caution=str(s.get("caution") or "")[:2000], tools=str(s.get("tools") or "")[:2000],
                 parts=str(s.get("parts") or "")[:2000], image_key=key, image_w=int(s.get("image_w") or 0),
-                image_h=int(s.get("image_h") or 0), checks=checks,
+                image_h=int(s.get("image_h") or 0), checks=checks, view3d=clean_view3d(s.get("view3d")),
+                bom_items=clean_bom_items(s.get("bom_items")), fasteners=fasteners,
             ))
         wi.steps.clear()
         db.flush()
@@ -427,6 +707,9 @@ def release_wi(db: Session, wi: WorkInstruction, user: User) -> WorkInstruction:
     for old in db.scalars(select(WorkInstruction).where(WorkInstruction.document_id == wi.document_id, WorkInstruction.kind == wi.kind,
                                                         WorkInstruction.status == "released")).all():
         old.status = "obsolete"
+    if not wi.model_version_id and any(st.view3d for st in wi.steps):
+        mv = _model_version(db, wi)
+        wi.model_version_id = mv.id if mv else None  # 發行時固定 3D 畫面依據的版次
     wi.status = "released"
     wi.released_by_id = user.id
     wi.released_at = utcnow()
@@ -448,10 +731,13 @@ def revise_wi(db: Session, wi: WorkInstruction, user: User) -> WorkInstruction:
         fail(409, f"這份文件已經有{WI_KINDS[wi.kind]}指導書草稿")
     latest = wi.document.latest_released_version
     new = WorkInstruction(number=wi.number, document_id=wi.document_id, rev=wi.rev + 1, kind=wi.kind, title=wi.title, note=wi.note,
-                          based_on_revision=latest.revision if latest else wi.based_on_revision, created_by_id=user.id)
+                          based_on_revision=latest.revision if latest else wi.based_on_revision, created_by_id=user.id,
+                          model_version_id=wi.model_version_id)
     new.steps = [WorkInstructionStep(seq=s.seq, title=s.title, body=s.body, caution=s.caution, tools=s.tools, parts=s.parts,
                                      image_key=s.image_key, image_w=s.image_w, image_h=s.image_h,
-                                     checks=[dict(c) for c in s.checks or []]) for s in wi.steps]
+                                     checks=[dict(c) for c in s.checks or []], view3d=s.view3d,
+                                     bom_items=[dict(x) for x in s.bom_items or []],
+                                     fasteners=[dict(x) for x in s.fasteners or []]) for s in wi.steps]
     db.add(new)
     db.flush()
     audit.log(db, user, "wi_revise", "work_instruction", new.id, number=new.number, rev=new.rev, from_id=wi.id)
@@ -532,7 +818,9 @@ def start(db: Session, user: User, machine_id: int, document_id: int, kind: str 
                                                    AssemblyRecord.kind == kind, AssemblyRecord.slot == slot))
     if exist:
         return exist
+    mv = _model_version(db, wi)
     snap = {"wi_id": wi.id, "number": wi.number, "rev": wi.rev, "title": wi.title, "based_on_revision": wi.based_on_revision,
+            "model_version_id": mv.id if mv else None,
             "steps": [{k: v for k, v in step_out(s).items() if k != "image_url"} for s in wi.steps]}
     for s in snap["steps"]:
         for c in s["checks"]:
@@ -797,7 +1085,14 @@ def record_out(r: AssemblyRecord) -> dict:
     from app.services import control_plans
 
     control_plans.annotate_steps(control_plans.session_of(r), r.document_id, steps)  # P81：CC／SC 標記
-    return {**record_brief(r), "based_on_revision": (r.snapshot or {}).get("based_on_revision"), "steps": steps,
+    db = control_plans.session_of(r)
+    mvid = (r.snapshot or {}).get("model_version_id")
+    from app.models import DocumentVersion
+
+    model = model_info(db, r.document, db.get(DocumentVersion, mvid)) if mvid else None
+    if model:
+        model["stale"] = False  # 紀錄凍結在開始時的模型版次
+    return {**record_brief(r), "based_on_revision": (r.snapshot or {}).get("based_on_revision"), "steps": steps, "model": model,
             "deviation_note": r.deviation_note, "deviation_by": _name(r.deviation_by)}
 
 

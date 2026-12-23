@@ -3645,6 +3645,8 @@ class WorkInstruction(Base):
     status: Mapped[str] = mapped_column(String(10), default="draft", index=True)  # draft / released / obsolete
     based_on_revision: Mapped[str | None] = mapped_column(String(8))
     note: Mapped[str] = mapped_column(Text, default="")
+    # P95：步驟 3D 畫面依據的模型版次（文件的某一版）
+    model_version_id: Mapped[int | None] = mapped_column(ForeignKey("document_versions.id", ondelete="SET NULL"), nullable=True)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -3652,6 +3654,7 @@ class WorkInstruction(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     document: Mapped[Document] = relationship()
+    model_version: Mapped["DocumentVersion | None"] = relationship(foreign_keys=[model_version_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
     steps: Mapped[list["WorkInstructionStep"]] = relationship(
@@ -3676,8 +3679,31 @@ class WorkInstructionStep(Base):
     image_w: Mapped[int] = mapped_column(Integer, default=0)
     image_h: Mapped[int] = mapped_column(Integer, default=0)
     checks: Mapped[list] = mapped_column(JSON, default=list)  # [{key,label,kind,nominal,upper,lower,unit,required,photo}]
+    # P95：3D 畫面 {pos,target,hidden,highlight,explode,section}、BOM 零件 [{line_id,...,qty}]、螺絲 [{size,grade,qty,torque,note}]
+    view3d: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    bom_items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    fasteners: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     instruction: Mapped[WorkInstruction] = relationship(back_populates="steps")
+
+
+class WorkInstructionAiDraft(Base):
+    """P95 AI 草擬的指導書步驟說明：工程師逐步、逐欄勾選後才寫入草稿。"""
+
+    __tablename__ = "work_instruction_ai_drafts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    wi_id: Mapped[int] = mapped_column(ForeignKey("work_instructions.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft / applied / dismissed
+    applied: Mapped[dict | None] = mapped_column(JSON)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    created_by: Mapped[User | None] = relationship()
 
 
 class AssemblyRecord(Base):

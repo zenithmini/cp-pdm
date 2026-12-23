@@ -25,6 +25,7 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 class SettingsIn(BaseModel):
     ship_check: str = "warn"
+    torque: dict | str | None = None  # P95 扭力表；"default" 還原預設
 
 
 class WiIn(BaseModel):
@@ -128,6 +129,66 @@ def revise_instruction(db: DB, user: Editor, wi_id: int):
 def obsolete_instruction(db: DB, user: Editor, wi_id: int):
     asm.obsolete_wi(db, asm.load_wi(db, wi_id), user)
     db.commit()
+
+
+# ---------------------------------------------------------------- P95：扭力、用料檢查、PDF、AI 草擬
+
+
+@router.get(f"{P}/torque")
+def torque_table(db: DB, user: CurrentUser, size: str = "", grade: str = ""):
+    table = asm.get_config(db)["torque"]
+    if size:
+        return {"size": size.upper(), "grade": grade, "torque": asm.torque_for(table, size, grade), "tol": table.get("tol")}
+    return table
+
+
+@router.get(f"{P}/instructions/{{wi_id}}/bom")
+def instruction_bom(db: DB, user: CurrentUser, wi_id: int):
+    return asm.bom_usage(db, asm.load_wi(db, wi_id))
+
+
+@router.get(f"{P}/instructions/{{wi_id}}/pdf")
+def instruction_pdf(db: DB, user: CurrentUser, wi_id: int):
+    from urllib.parse import quote
+
+    from app.services.wi_pdf import wi_pdf
+
+    wi = asm.load_wi(db, wi_id)
+    name = f"{wi.number}-{wi.rev} {wi.title}.pdf"
+    return Response(wi_pdf(db, wi), media_type="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(name)}"})
+
+
+class AiApplyIn(BaseModel):
+    take: dict
+
+
+@router.get(f"{P}/instructions/{{wi_id}}/ai")
+def instruction_ai_current(db: DB, user: Editor, wi_id: int):
+    from app.services.ai import wi_ai
+
+    return wi_ai.current(db, user, asm.load_wi(db, wi_id))
+
+
+@router.post(f"{P}/instructions/{{wi_id}}/ai")
+def instruction_ai_generate(db: DB, user: Editor, wi_id: int):
+    from app.services.ai import wi_ai
+
+    return wi_ai.generate(db, user, asm.load_wi(db, wi_id))
+
+
+@router.post(f"{P}/ai-drafts/{{did}}/apply")
+def instruction_ai_apply(db: DB, user: Editor, did: int, body: AiApplyIn):
+    from app.services.ai import wi_ai
+
+    return wi_ai.apply(db, user, wi_ai.get_draft(db, did), body.take)
+
+
+@router.post(f"{P}/ai-drafts/{{did}}/dismiss")
+def instruction_ai_dismiss(db: DB, user: Editor, did: int):
+    from app.services.ai import wi_ai
+
+    return wi_ai.dismiss(db, user, wi_ai.get_draft(db, did))
 
 
 @router.get("/api/documents/{doc_id}/work-instruction")
