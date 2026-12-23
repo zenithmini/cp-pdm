@@ -1,9 +1,9 @@
 "use client";
 
-import { App, Checkbox, Col, Form, Input, InputNumber, Modal, Row } from "antd";
+import { App, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Typography } from "antd";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
-import { api, type ToleranceStack } from "@/lib/api";
+import { api, type ToleranceStack, type TsTemplate } from "@/lib/api";
 
 /** 新增公差分析：組立、標題、設計要求；可從組立 BOM 帶入子件。 */
 export function NewToleranceStackModal({
@@ -20,6 +20,16 @@ export function NewToleranceStackModal({
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const [templates, setTemplates] = useState<TsTemplate[]>([]);
+  const template = Form.useWatch("template", form) as string | undefined;
+  const tpl = templates.find((t) => t.code === template);
+
+  useEffect(() => {
+    if (open && !templates.length)
+      api<{ items: TsTemplate[] }>("/api/tolerance-stacks/templates")
+        .then((r) => setTemplates(r.items))
+        .catch(() => undefined);
+  }, [open, templates.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -34,7 +44,14 @@ export function NewToleranceStackModal({
       const { document_ids, ...rest } = v;
       const s = await api<ToleranceStack>("/api/tolerance-stacks", {
         method: "POST",
-        json: { ...rest, document_id: document_ids[0], req_lower: v.req_lower ?? null, req_upper: v.req_upper ?? null, from_bom: !!v.from_bom },
+        json: {
+          ...rest,
+          document_id: document_ids[0],
+          req_lower: v.req_lower ?? null,
+          req_upper: v.req_upper ?? null,
+          from_bom: !!v.from_bom,
+          template: v.template ?? "",
+        },
       });
       message.success(`已建立 ${s.number}`);
       onCreated(s);
@@ -51,6 +68,23 @@ export function NewToleranceStackModal({
         <Form.Item name="document_ids" label="組立" rules={[{ required: true, type: "array", min: 1, message: "請選擇組立文件" }]}>
           <DocPicker maxCount={1} />
         </Form.Item>
+        <Form.Item name="template" label="範本（轉台與搖擺頭常用尺寸鏈）" extra={tpl?.description}>
+          <Select
+            allowClear
+            placeholder="不使用範本"
+            data-testid="ts-template"
+            options={templates.map((t) => ({ value: t.code, label: t.name }))}
+            onChange={(code) => {
+              const t = templates.find((x) => x.code === code);
+              if (t) form.setFieldsValue({ from_bom: false, title: form.getFieldValue("title") || t.name });
+            }}
+          />
+        </Form.Item>
+        {tpl && (
+          <Typography.Paragraph type="secondary" style={{ marginTop: -8, fontSize: 12 }}>
+            會帶入：{tpl.items.map((x) => `${x.direction === 1 ? "＋" : "−"}${x.label}${x.adjust ? "（調整項）" : ""}`).join("、")}
+          </Typography.Paragraph>
+        )}
         <Form.Item name="title" label="標題" rules={[{ required: true, whitespace: true, message: "請填寫標題" }]}>
           <Input maxLength={255} placeholder="例：軸承座與傳動軸軸向間隙" data-testid="ts-title" />
         </Form.Item>
