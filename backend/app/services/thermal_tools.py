@@ -337,7 +337,7 @@ def nu1(rpm, dm):
 
 
 def visc_at(v40, v100, temp):
-    """ASTM D341（Walther）：log log(ν + 0.7) = A − B·log T。"""
+    """Walther 式：log log(ν + 0.7) = A − B·log T（黏度等級依 ISO 3448／JIS K 2001）。"""
     def z(v):
         return math.log10(math.log10(v + 0.7))
     t1, t2 = math.log10(313.15), math.log10(373.15)
@@ -385,7 +385,7 @@ def lubrication(x: dict, cfg: dict, c) -> dict:
         return visc_at(g, NU100[g], t)
 
     n1 = c.out("nu1", "需求黏度 ν₁", nu1(rpm, dm), "mm²/s", "n < 1000：45000·n^−0.83·dm^−0.5；否則 4500·n^−0.5·dm^−0.5", 2)
-    v = c.out("nu", "運轉黏度 ν", nu(vg, temp, True), "mm²/s", "40 °C 與 100 °C 黏度以 ASTM D341（Walther）內插", 2)
+    v = c.out("nu", "運轉黏度 ν", nu(vg, temp, True), "mm²/s", "40 °C 與 100 °C 黏度以 Walther 式內插（ISO 3448／JIS K 2001 黏度等級）", 2)
     k = c.out("kappa", "黏度比 κ", v / n1, "", "ν ÷ ν₁", 3)
     xx = ec * cu * 1000 / p
     c.out("x", "ec·Cu ÷ P", xx, "", "", 4)

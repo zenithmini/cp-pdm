@@ -36,18 +36,16 @@ from app.models import (
     utcnow,
 )
 from app.services import audit, bom
+from app.services import mech_tables as T
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
 KEY = "assembly_settings"
 DEFAULTS = {"ship_check": "warn"}
-# 鎖緊扭力表（N·m）：ISO 公制粗牙，VDI 2230 μG＝μK＝0.12、利用率 90% 的常用值；公司實際值請品保確認後在組裝設定修改
-TORQUE_GRADES = ["8.8", "10.9", "12.9"]
-TORQUE_TABLE = {
-    "M3": [1.4, 2.0, 2.3], "M4": [3.0, 4.4, 5.1], "M5": [5.9, 8.7, 10], "M6": [10, 15, 18], "M8": [25, 37, 43],
-    "M10": [49, 72, 84], "M12": [85, 125, 145], "M14": [135, 200, 235], "M16": [210, 310, 365], "M20": [425, 610, 710],
-    "M24": [730, 1050, 1220], "M30": [1450, 2100, 2450],
-}
+# 鎖緊扭力表（N·m）：依 JIS B 1083，T = K·d·Ff、Ff = 0.7·σy·As（強度等級 ISO 898-1／JIS B 1051、不鏽鋼 ISO 3506／JIS B 1054），
+# 粗牙 M3～M30 加常用細牙（JIS B 0205）；公司實際值請品保確認後在組裝設定修改
+TORQUE_GRADES = ["4.8", "6.8", "8.8", "10.9", "12.9", "A2-70", "A4-80"]
+TORQUE_K, TORQUE_RATIO = 0.17, 0.7
 TORQUE_TOL = 10.0  # 扭力檢查項預設上下公差 ±%
 MAX_PATHS = 3000
 MAX_BOM_ITEMS = 200
@@ -90,9 +88,18 @@ def _check_editor(user: User) -> None:
 # ---------------------------------------------------------------- 設定
 
 
-def default_torque() -> dict:
-    return {"grades": list(TORQUE_GRADES), "tol": TORQUE_TOL,
-            "rows": [{"size": k, "values": dict(zip(TORQUE_GRADES, v))} for k, v in TORQUE_TABLE.items()]}
+def default_torque(k: float = TORQUE_K, ratio: float = TORQUE_RATIO, tol: float = TORQUE_TOL) -> dict:
+    """依 JIS B 1083 產生扭力表；不適用的組合（不鏽鋼超過 M24）留空。"""
+    if not 0.08 <= k <= 0.4:
+        fail(422, "扭力係數 K 要在 0.08～0.4 之間")
+    if not 0.3 <= ratio <= 0.9:
+        fail(422, "鎖緊力比例要在 0.3～0.9 之間")
+    rows = []
+    for size in sorted(T.ALL_THREADS, key=lambda x: (T.nominal_d(x), "×" in x, -T.ALL_THREADS[x][0])):
+        vals = {g: v for g in TORQUE_GRADES if (v := T.jis_torque(size, g, k, ratio)) is not None}
+        rows.append({"size": size, "values": vals})
+    return {"grades": list(TORQUE_GRADES), "tol": tol, "rows": rows,
+            "basis": {"standard": "JIS B 1083", "k": k, "ratio": ratio}}
 
 
 def get_config(db: Session) -> dict:
@@ -121,7 +128,7 @@ def clean_torque(raw) -> dict:
     for r in raw.get("rows") or []:
         if not isinstance(r, dict):
             fail(422, "扭力表格式不正確")
-        size = str(r.get("size") or "").strip().upper()[:20]
+        size = T.norm_size(str(r.get("size") or ""))[:20]
         if not size:
             continue
         if size in seen:
@@ -137,7 +144,13 @@ def clean_torque(raw) -> dict:
         rows.append({"size": size, "values": vals})
     if len(rows) > 100:
         fail(422, "扭力表最多 100 個規格")
-    return {"grades": grades, "tol": tol, "rows": rows}
+    out = {"grades": grades, "tol": tol, "rows": rows}
+    b = raw.get("basis")
+    if isinstance(b, dict):
+        k, ratio = _num(b.get("k"), "扭力係數 K"), _num(b.get("ratio"), "鎖緊力比例")
+        if k is not None and ratio is not None:
+            out["basis"] = {"standard": str(b.get("standard") or "JIS B 1083")[:40], "k": k, "ratio": ratio}
+    return out
 
 
 def save_config(db: Session, value: dict, user: User) -> dict:
@@ -158,11 +171,11 @@ def save_config(db: Session, value: dict, user: User) -> dict:
 
 
 def torque_for(table: dict, size: str, grade: str) -> float | None:
-    size = (size or "").strip().upper()
-    base = size.split("X")[0]  # M8X1.0 細牙沒有另列時用粗牙值
+    size = T.norm_size(size)
+    base = size.split("×")[0]  # 細牙沒有另列時用粗牙值
     for key in (size, base):
         for r in table.get("rows") or []:
-            if r["size"] == key and grade in r["values"]:
+            if T.norm_size(r["size"]) == key and grade in r["values"]:
                 return r["values"][grade]
     return None
 
@@ -327,9 +340,9 @@ def clean_fasteners(v, table: dict | None = None) -> list[dict]:
     for x in v:
         if not isinstance(x, dict):
             fail(422, "螺絲格式不正確")
-        size = str(x.get("size") or "").strip().upper()[:20]
+        size = T.norm_size(str(x.get("size") or ""))[:20]
         if not size:
-            fail(422, "螺絲要填規格（例如 M8）")
+            fail(422, "螺絲要填規格（例如 M8、M10×1.25）")
         grade = str(x.get("grade") or "").strip()[:12]
         qty = _num(x.get("qty"), f"{size} 的數量")
         if qty is None or qty != int(qty) or not 1 <= qty <= 999:

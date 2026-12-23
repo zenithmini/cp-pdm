@@ -138,8 +138,14 @@ def obsolete_instruction(db: DB, user: Editor, wi_id: int):
 def torque_table(db: DB, user: CurrentUser, size: str = "", grade: str = ""):
     table = asm.get_config(db)["torque"]
     if size:
-        return {"size": size.upper(), "grade": grade, "torque": asm.torque_for(table, size, grade), "tol": table.get("tol")}
+        return {"size": asm.T.norm_size(size), "grade": grade, "torque": asm.torque_for(table, size, grade), "tol": table.get("tol")}
     return table
+
+
+@router.get(f"{P}/torque/compute")
+def torque_compute(db: DB, user: CurrentUser, k: float = asm.TORQUE_K, ratio: float = asm.TORQUE_RATIO):
+    """依 JIS B 1083 用指定的扭力係數 K 與鎖緊力比例重算整張表（不儲存，由管理員確認後儲存）。"""
+    return asm.default_torque(k, ratio, asm.get_config(db)["torque"].get("tol") or asm.TORQUE_TOL)
 
 
 @router.get(f"{P}/instructions/{{wi_id}}/bom")

@@ -1,7 +1,9 @@
-"""機構計算工具箱（P54）用的尺寸表與材料限值。
+"""機構計算工具箱（P54）用的尺寸表與材料限值（依 ISO／JIS）。
 
 尺寸表是設計常用值，正式設計請對照 JIS 原文或廠商型錄確認；限值另有系統設定可調整。
 """
+
+import math
 
 # ---------------------------------------------------------------- 公制粗牙螺紋（ISO 261／JIS B 0205）
 # 節距 P、有效徑 d2、谷徑 d3、應力截面積 As（mm²）、六角頭對邊 s（承面外徑）、通孔徑 dh（中級）
@@ -19,14 +21,67 @@ THREADS = {
     "M24": (3.0, 22.051, 20.319, 353.0, 36.0, 26.0),
     "M30": (3.5, 27.727, 25.706, 561.0, 46.0, 33.0),
 }
-# 強度等級的降伏強度 Rp0.2（MPa）；8.8 在 M16 以上為 660
-GRADES = {"4.8": 340.0, "8.8": 640.0, "10.9": 940.0, "12.9": 1100.0}
 
 
-def grade_yield(grade: str, size: str) -> float:
-    if grade == "8.8" and int(size[1:]) > 16:
+def _fine(d: float, p: float) -> tuple:
+    """細牙（JIS B 0205／ISO 261）：d2 = d − 0.649519P，d3 = d − 1.226869P，As = π/4·((d2 + d3)/2)²；頭部與通孔沿用粗牙。"""
+    d2, d3 = d - 0.649519 * p, d - 1.226869 * p
+    _, _, _, _, s, dh = THREADS[f"M{d:g}"]
+    return (p, round(d2, 3), round(d3, 3), round(math.pi / 4 * ((d2 + d3) / 2) ** 2, 1), s, dh)
+
+
+# 常用細牙（JIS B 0205）
+FINE_THREADS = {f"M{d:g}×{p:g}": _fine(d, p) for d, p in (
+    (8, 1), (10, 1.25), (10, 1), (12, 1.5), (12, 1.25), (14, 1.5), (16, 1.5), (20, 1.5), (20, 2), (24, 2), (30, 2))}
+ALL_THREADS = {**THREADS, **FINE_THREADS}
+
+# 強度等級的降伏強度 Rp0.2 下限（MPa）：鋼依 ISO 898-1／JIS B 1051（8.8 在 M16 以上為 660），
+# 不鏽鋼依 ISO 3506-1／JIS B 1054（只規定到 M24）
+GRADES = {"4.8": 340.0, "6.8": 480.0, "8.8": 640.0, "10.9": 940.0, "12.9": 1100.0, "A2-70": 450.0, "A4-80": 600.0}
+STAINLESS_MAX_D = 24
+
+
+def norm_size(size: str) -> str:
+    """規格名稱正規化：「m8x1.0」「M8X1」「M8×1」都變成「M8×1」。"""
+    s = (size or "").strip().upper().replace(" ", "").replace("X", "×").replace("*", "×")
+    if "×" in s:
+        a, b = s.split("×", 1)
+        try:
+            b = f"{float(b):g}"
+        except ValueError:
+            pass
+        s = f"{a}×{b}"
+    return s
+
+
+def nominal_d(size: str) -> float:
+    return float(norm_size(size)[1:].split("×")[0])
+
+
+def grade_yield(grade: str, size: str) -> float | None:
+    """不適用的組合（不鏽鋼超過 M24）回 None。"""
+    d = nominal_d(size)
+    if grade.startswith("A") and d > STAINLESS_MAX_D:
+        return None
+    if grade == "8.8" and d > 16:
         return 660.0
     return GRADES[grade]
+
+
+def jis_force(size: str, grade: str, ratio: float = 0.7) -> float | None:
+    """JIS B 1083 標準鎖緊力 Ff = ratio·σy·As（N）。"""
+    t = ALL_THREADS.get(norm_size(size))
+    y = grade_yield(grade, size) if t else None
+    return None if y is None else ratio * y * t[3]
+
+
+def jis_torque(size: str, grade: str, k: float = 0.17, ratio: float = 0.7) -> float | None:
+    """JIS B 1083 鎖緊扭矩 T = K·d·Ff（N·m）；10 以下取小數一位，以上取整數。"""
+    f = jis_force(size, grade, ratio)
+    if f is None:
+        return None
+    t = k * nominal_d(size) * f / 1000
+    return round(t, 1) if t < 10 else float(round(t))
 
 
 # ---------------------------------------------------------------- 平行鍵（JIS B 1301）

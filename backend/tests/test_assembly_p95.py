@@ -36,17 +36,25 @@ def bom_item(usage, number, qty):
 def test_torque_table_and_checks(client, admin, make_user):
     eng = make_user("eng")
     t = ok(client.get(f"{A}/torque", headers=eng))
-    assert t["grades"] == ["8.8", "10.9", "12.9"] and t["tol"] == 10
-    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "m8", "grade": "10.9"}))["torque"] == 37
-    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M12X1.25", "grade": "12.9"}))["torque"] == 145  # 細牙沿用粗牙
+    assert t["grades"] == ["4.8", "6.8", "8.8", "10.9", "12.9", "A2-70", "A4-80"] and t["tol"] == 10
+    assert t["basis"] == {"standard": "JIS B 1083", "k": 0.17, "ratio": 0.7}
+    # JIS B 1083：T = K·d·0.7·σy·As；M8 10.9 = 0.17 × 8 × 0.7 × 940 × 36.6 ÷ 1000 ≈ 33
+    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "m8", "grade": "10.9"}))["torque"] == 33
+    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M12X1.25", "grade": "12.9"}))["torque"] == 145  # 細牙另列
+    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M12×1.250", "grade": "12.9"}))["size"] == "M12×1.25"
+    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M12X1.75", "grade": "12.9"}))["torque"] == 132  # 沒列的用粗牙
+    assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M30", "grade": "A2-70"}))["torque"] is None  # 不鏽鋼只到 M24
+    k2 = ok(client.get(f"{A}/torque/compute", headers=eng, params={"k": 0.2}))
+    assert k2["basis"]["k"] == 0.2 and next(r for r in k2["rows"] if r["size"] == "M8")["values"]["10.9"] == 39
+    assert client.get(f"{A}/torque/compute", headers=eng, params={"k": 0.5}).status_code == 422
     assert ok(client.get(f"{A}/torque", headers=eng, params={"size": "M7", "grade": "8.8"}))["torque"] is None
 
     # 管理員修改扭力表（加不鏽鋼 A2-70、公差 15%）；非管理員不能改
-    new = {**t, "grades": t["grades"] + ["A2-70"], "tol": 15}
-    new["rows"] = [dict(r, values=dict(r["values"], **({"A2-70": 16} if r["size"] == "M8" else {}))) for r in t["rows"]]
+    new = {**t, "grades": t["grades"] + ["A2-50"], "tol": 15}
+    new["rows"] = [dict(r, values=dict(r["values"], **({"A2-50": 9} if r["size"] == "M8" else {}))) for r in t["rows"]]
     assert client.put(f"{A}/settings", headers=eng, json={"ship_check": "warn", "torque": new}).status_code == 403
     cfg = ok(client.put(f"{A}/settings", headers=admin, json={"ship_check": "warn", "torque": new}))
-    assert cfg["torque"]["tol"] == 15 and "A2-70" in cfg["torque"]["grades"]
+    assert cfg["torque"]["tol"] == 15 and "A2-50" in cfg["torque"]["grades"] and cfg["torque"]["basis"]["k"] == 0.17
     bad = {**new, "rows": [{"size": "M8", "values": {"8.8": -1}}]}
     assert client.put(f"{A}/settings", headers=admin, json={"ship_check": "warn", "torque": bad}).status_code == 422
     # 只改出貨檢查時扭力表保留
@@ -54,12 +62,12 @@ def test_torque_table_and_checks(client, admin, make_user):
 
     top, wi = setup(client, admin)
     steps = [{"title": "鎖底座", "fasteners": [{"size": "M8", "grade": "10.9", "qty": 4, "note": "對角分兩次"},
-                                             {"size": "m8", "grade": "A2-70", "qty": 2}], "torque_checks": True}]
+                                             {"size": "m8", "grade": "A2-50", "qty": 2}], "torque_checks": True}]
     w = ok(client.put(f"{A}/instructions/{wi['id']}", headers=admin, json={"steps": steps}))
     s = w["steps"][0]
-    assert [f["torque"] for f in s["fasteners"]] == [37, 16] and s["fasteners"][1]["size"] == "M8"
+    assert [f["torque"] for f in s["fasteners"]] == [33, 9] and s["fasteners"][1]["size"] == "M8"
     tc = [c for c in s["checks"] if c["kind"] == "torque"]
-    assert len(tc) == 2 and tc[0]["nominal"] == 37 and tc[0]["upper"] == pytest.approx(5.55) and tc[0]["lower"] == pytest.approx(-5.55)
+    assert len(tc) == 2 and tc[0]["nominal"] == 33 and tc[0]["upper"] == pytest.approx(4.95) and tc[0]["lower"] == pytest.approx(-4.95)
     assert "M8 10.9 鎖付扭力（4 處）" == tc[0]["label"]
     # 再存一次不會重複產生
     again = ok(client.put(f"{A}/instructions/{wi['id']}", headers=admin, json={"steps": [{**steps[0], "checks": s["checks"]}]}))
@@ -126,7 +134,7 @@ def test_pdf(client, admin, make_user):
     r = client.get(f"{A}/instructions/{wi['id']}/pdf", headers=admin)
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
-    for word in ("組裝作業指導書", "物料清單", "RT250A010100", "工具與治具", "水平儀", "螺絲鎖付", "145 N·m", "安裝底座", "不可敲擊",
+    for word in ("組裝作業指導書", "物料清單", "RT250A010100", "工具與治具", "水平儀", "螺絲鎖付", "132 N·m", "安裝底座", "不可敲擊",
                  "端面跳動", "作業員", "草稿"):
         assert word in text, word
     ok(client.post(f"{A}/instructions/{wi['id']}/release", headers=admin))

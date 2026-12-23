@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     # 外購件料號規則，用法同上
     part_number_pattern: str = ""
 
-    # 版次規則：numeric（00、01、02…）或 alpha（A、B、C…，依 ASME Y14.35 跳過 I/O/Q/S/X/Z）
+    # 版次規則：numeric（00、01、02…）或 alpha（A、B、C…，跳過容易和數字混淆的 I/O/Q/S/X/Z）
     revision_scheme: str = "numeric"
     # 第一次發行的版次；數字制的位數也由這裡決定（"00" → 兩位數）
     revision_start: str = "00"
