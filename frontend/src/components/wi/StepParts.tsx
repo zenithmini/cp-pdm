@@ -4,11 +4,20 @@ import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { AutoComplete, Button, Checkbox, Input, InputNumber, Select, Space, Table, Typography } from "antd";
 import type { TorqueTable, WiBomItem, WiBomLine, WiFastener, WiStep } from "@/lib/api";
 
+/** 規格正規化：「m8x1.0」「M8X1」「M8×1」都是「M8×1」（和後端 norm_size 相同） */
+export function normSize(size: string): string {
+  const s = size.trim().toUpperCase().replace(/\s+/g, "").replace(/[X*]/g, "×");
+  const [a, b] = s.split("×", 2);
+  if (b === undefined) return s;
+  const n = Number(b);
+  return `${a}×${Number.isFinite(n) && b !== "" ? String(n) : b}`;
+}
+
 export function lookupTorque(t: TorqueTable | null, size: string, grade: string): number | null {
   if (!t) return null;
-  const s = size.trim().toUpperCase();
-  for (const key of [s, s.split("X")[0]]) {
-    const r = t.rows.find((x) => x.size === key);
+  const s = normSize(size);
+  for (const key of [s, s.split("×")[0]]) {
+    const r = t.rows.find((x) => normSize(x.size) === key);
     if (r && r.values[grade] != null) return r.values[grade];
   }
   return null;

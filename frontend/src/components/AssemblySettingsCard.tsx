@@ -8,7 +8,19 @@ import { api, type AssemblySettings, type TorqueTable } from "@/lib/api";
 
 /** P95：鎖緊扭力表（作業指導書螺絲鎖付自動帶入）；品保確認公司實際值後在這裡修改 */
 function TorqueEditor({ value, onChange }: { value: TorqueTable; onChange: (t: TorqueTable) => void }) {
+  const { message } = App.useApp();
   const [grade, setGrade] = useState("");
+  const [k, setK] = useState(value.basis?.k ?? 0.17);
+  const [ratio, setRatio] = useState(value.basis?.ratio ?? 0.7);
+  async function recompute() {
+    try {
+      const t = await api<TorqueTable>(`/api/assembly/torque/compute?k=${k}&ratio=${ratio}`);
+      onChange({ ...t, tol: value.tol });
+      message.info("已重新計算，按「儲存」後生效");
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
   const setVal = (i: number, g: string, v: number | null) =>
     onChange({
       ...value,
@@ -23,12 +35,21 @@ function TorqueEditor({ value, onChange }: { value: TorqueTable; onChange: (t: T
   return (
     <Space direction="vertical" style={{ width: "100%" }} data-testid="torque-table">
       <Typography.Text type="secondary">
-        預設值依 VDI 2230（摩擦係數 0.12、降伏利用率 90%）的常用表，單位 N·m；請品保依公司實際使用的螺絲與潤滑條件確認。查不到的規格（細牙沒有另列時用粗牙值）需在指導書上自己填。
+        預設值依 JIS B 1083 計算：T＝K·d·F<sub>f</sub>，標準鎖緊力 F<sub>f</sub>＝0.7·σy·As（強度等級 ISO 898-1／JIS B 1051，不鏽鋼 ISO 3506／JIS B 1054 只到 M24），單位 N·m。
+        含粗牙 M3～M30 與常用細牙（JIS B 0205）；沒列的細牙用粗牙值，查不到的需在指導書上自己填。請品保依公司實際使用的螺絲與潤滑條件確認，不鏽鋼要注意防咬死的潤滑條件。
       </Typography.Text>
+      <Space wrap>
+        <InputNumber addonBefore="扭力係數 K" min={0.08} max={0.4} step={0.01} value={k} onChange={(v) => setK(v ?? 0.17)} data-testid="torque-k" />
+        <InputNumber addonBefore="鎖緊力比例" min={0.3} max={0.9} step={0.05} value={ratio} onChange={(v) => setRatio(v ?? 0.7)} />
+        <Popconfirm title={`用 K＝${k}、鎖緊力比例 ${ratio} 重新計算整張表？（手動改過的數值會被取代，儲存後才生效）`} onConfirm={recompute}>
+          <Button data-testid="torque-recompute">依 JIS B 1083 重新計算</Button>
+        </Popconfirm>
+        <Typography.Text type="secondary">黑皮或鍍鋅塗油約 0.17，無潤滑約 0.2</Typography.Text>
+      </Space>
       <Space wrap>
         <InputNumber addonBefore="扭力檢查項公差 ±" addonAfter="%" min={1} max={50} value={value.tol} onChange={(v) => onChange({ ...value, tol: v ?? 10 })} />
         <Space.Compact>
-          <Input placeholder="新增等級或材質（例：A2-70）" value={grade} onChange={(e) => setGrade(e.target.value)} style={{ width: 220 }} />
+          <Input placeholder="新增等級或材質（例：A2-50）" value={grade} onChange={(e) => setGrade(e.target.value)} style={{ width: 220 }} />
           <Button
             icon={<PlusOutlined />}
             disabled={!grade.trim() || value.grades.includes(grade.trim())}
@@ -52,7 +73,7 @@ function TorqueEditor({ value, onChange }: { value: TorqueTable; onChange: (t: T
             title: "規格",
             width: 110,
             render: (_, r, i) => (
-              <Input size="small" value={r.size} onChange={(e) => onChange({ ...value, rows: value.rows.map((x, j) => (j === i ? { ...x, size: e.target.value.toUpperCase() } : x)) })} />
+              <Input size="small" value={r.size} onChange={(e) => onChange({ ...value, rows: value.rows.map((x, j) => (j === i ? { ...x, size: e.target.value.toUpperCase().replace(/X/g, "×") } : x)) })} />
             ),
           },
           ...value.grades.map((g) => ({
@@ -134,7 +155,7 @@ export default function AssemblySettingsCard() {
         <Typography.Title level={5} style={{ margin: "8px 0 0" }}>
           鎖緊扭力表
         </Typography.Title>
-        {torque && <TorqueEditor value={torque} onChange={setTorque} />}
+        {torque && <TorqueEditor key={`${torque.basis?.k}-${torque.basis?.ratio}`} value={torque} onChange={setTorque} />}
         <Space>
           <Button type="primary" loading={saving} disabled={!cfg} onClick={save} data-testid="assembly-settings-save">
             儲存

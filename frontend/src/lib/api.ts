@@ -7103,6 +7103,8 @@ export interface TorqueTable {
   grades: string[];
   tol: number;
   rows: { size: string; values: Record<string, number> }[];
+  /** JIS B 1083：T = K·d·Ff，Ff = ratio·σy·As */
+  basis?: { standard: string; k: number; ratio: number };
 }
 export interface WiModel {
   is_model: boolean;
