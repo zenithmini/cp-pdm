@@ -58,6 +58,16 @@ export default function PrecisionTestPage() {
             <Tag color={PRECISION_STATUS[t.status].color} data-testid="pt-status">
               {t.status_label}
             </Tag>
+            {t.comp_job && (
+              <Link href={`/index-comp/${t.comp_job.id}`} data-testid="pt-comp-job">
+                <Tag color="purple">再驗：{t.comp_job.number}</Tag>
+              </Link>
+            )}
+            {(t.comp_jobs ?? []).map((c) => (
+              <Link key={c.id} href={`/index-comp/${c.id}`}>
+                <Tag color="blue">補償：{c.number}</Tag>
+              </Link>
+            ))}
             {t.result && (
               <Tag color={PRECISION_RESULT[t.result].color} data-testid="pt-result">
                 {t.result_label}
@@ -162,7 +172,7 @@ export default function PrecisionTestPage() {
         return (
           <Card key={g} title={PRECISION_GROUPS[g]} size="small" style={{ marginTop: 12 }} styles={{ body: { padding: 0 } }} data-testid={`pt-group-${g}`}>
             {its.map((it) => (
-              <PrecisionItemCard key={it.id} test={t} item={it} editable={editable} onChange={setT} />
+              <PrecisionItemCard key={it.id} test={t} item={it} editable={editable} canComp={editor && !t.comp_job} onChange={setT} />
             ))}
           </Card>
         );
