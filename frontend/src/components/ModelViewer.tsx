@@ -8,7 +8,7 @@ import AssemblyTree, { leafKeys } from "@/components/model3d/AssemblyTree";
 import { api } from "@/lib/api";
 import { collectTriangles, signatureFromTriangles } from "@/lib/geometry";
 import { loadModel } from "@/lib/modelLoader";
-import { type Axis, type PartNode, type Pick, Viewer3D, type ViewPreset } from "@/lib/viewer3d";
+import { type Axis, type PartNode, type Pick, type StepState, Viewer3D, type ViewPreset } from "@/lib/viewer3d";
 
 /** 伺服器沒有這個檔案的外形特徵時，由瀏覽器計算後回寫（相似件搜尋用）；失敗不影響檢視 */
 async function writeBackGeometry(geometryUrl: string, obj: THREE.Object3D) {
@@ -85,6 +85,7 @@ export default function ModelViewer({
   height = 520,
   tool,
   onReady,
+  state,
 }: {
   url: string;
   ext: string;
@@ -93,6 +94,8 @@ export default function ModelViewer({
   height?: number;
   tool?: CustomTool;
   onReady?: (v: Viewer3D) => void;
+  /** P95：套用作業指導書步驟畫面（物件換掉時重新套用） */
+  state?: StepState | null;
 }) {
   const fallbackUrl = fallback?.url;
   const fallbackExt = fallback?.ext;
@@ -168,6 +171,22 @@ export default function ModelViewer({
   useEffect(() => {
     viewer.current?.setWireframe(wire);
   }, [wire, status]);
+
+  // 步驟畫面：顯示零件、爆炸、剖面與視角同步到工具列
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v || status !== "ready" || !state) return;
+    v.applyState(state, false);
+    setChecked(leaves.filter((k) => v.isShown(k)));
+    setExplode(Math.round((state.explode?.f ?? 0) * 100));
+    setLevel(state.explode?.level ?? "top");
+    if (state.section) {
+      setAxis(state.section.axis);
+      setSecPos(Math.round(state.section.pos * 100));
+      setFlip(state.section.flip);
+    } else setAxis("off");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, status]);
   useEffect(() => {
     viewer.current?.setOpacity(ghost ? 0.35 : 1);
   }, [ghost, status]);
