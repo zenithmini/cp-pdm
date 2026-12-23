@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckTable, DeviationTag, DiffView, ParamSaveModal } from "@/components/MachineParams";
 import PartSearchSelect from "@/components/PartSearchSelect";
 import QualityFromSource from "@/components/QualityFromSource";
+import ServicePreloadCard from "@/components/preload/ServicePreloadCard";
 import SignaturePad from "@/components/SignaturePad";
 import {
   api,
@@ -404,6 +405,8 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
           ]}
         />
       </Card>
+
+      <ServicePreloadCard orderId={o.id} canWork={!!work} tablet={tablet} />
 
       {o.type === "calibration" && (
         <Card

@@ -5,7 +5,7 @@ import { SpecialTag } from "@/components/ControlPlan";
 import { Alert, App, Button, Card, Descriptions, Image, Input, Modal, Space, Spin, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { loadMeasuringGauges } from "@/components/Gauges";
 import QualityFromSource from "@/components/QualityFromSource";
@@ -21,6 +21,32 @@ const RESULT: Record<string, { label: string; color: string }> = {
 
 function fmt(at: string | null | undefined) {
   return at ? dayjs(at).format("YYYY-MM-DD HH:mm") : "";
+}
+
+function PreloadOpen({ recordId, seq, k, text, canOpen }: { recordId: number; seq: number; k: string; text?: string; canOpen: boolean }) {
+  const router = useRouter();
+  const { message } = App.useApp();
+  return (
+    <>
+      {text && <div>{text}</div>}
+      {canOpen && (
+        <Button
+          size="small"
+          data-testid="asm-preload-web"
+          onClick={async () => {
+            try {
+              const p = await api<{ id: number }>(`/api/assembly/records/${recordId}/steps/${seq}/preload?key=${encodeURIComponent(k)}`, { method: "POST" });
+              router.push(`/preload/${p.id}`);
+            } catch (e) {
+              message.error((e as Error).message);
+            }
+          }}
+        >
+          {text ? "查看預壓調整" : "開啟預壓調整"}
+        </Button>
+      )}
+    </>
+  );
 }
 
 export default function AssemblyRecordPage() {
@@ -152,7 +178,14 @@ export default function AssemblyRecordPage() {
                   {
                     title: "實測／內容",
                     width: 120,
-                    render: (_, c) => (c.entry ? (c.entry.value != null ? `${c.entry.value} ${c.unit}` : c.entry.text || "") : <Typography.Text type="secondary">未填</Typography.Text>),
+                    render: (_, c) =>
+                      c.kind === "preload" ? (
+                        <PreloadOpen recordId={r.id} seq={s.seq} k={c.key} text={c.entry?.text} canOpen={r.status === "in_progress" || !!c.entry} />
+                      ) : c.entry ? (
+                        c.entry.value != null ? `${c.entry.value} ${c.unit}` : c.entry.text || ""
+                      ) : (
+                        <Typography.Text type="secondary">未填</Typography.Text>
+                      ),
                   },
                   {
                     title: "判定",

@@ -55,7 +55,7 @@ WI_STATUS = {"draft": "草稿", "released": "已發行", "obsolete": "已作廢"
 WI_KINDS = {"assembly": "組裝", "final_test": "出廠檢驗"}
 REC_KINDS = {**WI_KINDS, "calibration": "精度校正"}  # P77：精度校正紀錄沿用出廠檢驗指導書，屬於服務工單
 REC_STATUS = {"in_progress": "進行中", "completed": "已完成"}
-KINDS = {"torque": "扭力", "measure": "量測", "check": "確認", "text": "記錄"}
+KINDS = {"torque": "扭力", "measure": "量測", "check": "確認", "text": "記錄", "preload": "預壓調整"}
 NUMERIC = ("torque", "measure")
 DEFAULT_UNIT = {"torque": "N·m", "measure": "mm"}
 DONE = "_done"
@@ -201,7 +201,7 @@ def clean_check(raw: dict, n: int) -> dict:
         fail(422, "檢查項格式不正確")
     kind = raw.get("kind") or "check"
     if kind not in KINDS:
-        fail(422, "檢查項種類要是扭力、量測、確認或記錄")
+        fail(422, "檢查項種類要是扭力、量測、確認、記錄或預壓調整")
     label = str(raw.get("label") or "").strip()[:100]
     key = str(raw.get("key") or "").strip()[:30] or f"c{n}"
     if key == DONE or not key.replace("_", "").replace("-", "").isalnum():
@@ -217,6 +217,8 @@ def clean_check(raw: dict, n: int) -> dict:
         "required": bool(raw.get("required", True)),
         "photo": bool(raw.get("photo", False)),
     }
+    if kind == "preload":
+        out["required"] = True
     if kind in NUMERIC:
         lbl = label or KINDS[kind]
         out["nominal"] = _num(raw.get("nominal"), f"「{lbl}」的規定值")
@@ -891,6 +893,8 @@ def save_entry(db: Session, r: AssemblyRecord, user: User, data: dict) -> Assemb
     c = next((c for c in step["checks"] if c["key"] == key), None)
     if not c:
         fail(404, "找不到這個檢查項")
+    if c["kind"] == "preload":
+        fail(422, "預壓調整要在預壓調整紀錄接受後自動填入，請按「開啟預壓調整」")
     note = str(data.get("note") or "").strip()[:1000]
     e = _entry(db, r, seq, key)
     before = {"value": e.value, "text": e.text, "result": e.result}
@@ -959,8 +963,8 @@ def _filled(c: dict, e: AssemblyEntry | None) -> bool:
         return False
     if c["kind"] in NUMERIC:
         return e.value is not None
-    if c["kind"] == "text":
-        return bool(e.text)
+    if c["kind"] in ("text", "preload"):
+        return bool(e.text) and bool(e.result)
     return bool(e.result)
 
 

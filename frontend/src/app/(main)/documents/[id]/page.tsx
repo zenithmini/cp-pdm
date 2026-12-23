@@ -788,6 +788,9 @@ export default function DocumentPage() {
                     <Link href={`/precision-tests/templates/${doc.id}`} data-testid="doc-precision-template">
                       出貨精度檢驗範本（本機種）
                     </Link>
+                    <Link href={`/preload/specs/${doc.id}`} data-testid="doc-preload-spec">
+                      凸輪預壓規格（本機種）
+                    </Link>
                     <DocMachines documentId={doc.id} />
                   </Space>
                 ) : null,

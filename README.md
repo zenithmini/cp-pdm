@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P98，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P99，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -102,6 +102,7 @@
 | P96 公差疊加分析強化 | 尺寸鏈項目可選**幾何公差**（JIS B 0021／ISO 1101，位置度、同心度等折成 ±t/2，平行度、垂直度等折成 0～t）與**一般公差**（JIS B 0405／ISO 2768-1 f／m／c／v 查表）；每項可設**分佈**（常態、均勻、三角、偏斜）、**Cpk**、平均偏移或帶入 **SPC 實績**，統計 3σ 依各項 σ 合成；**蒙地卡羅**（numpy，預設 10 萬次、最多 100 萬次、固定種子）顯示直方圖、ppm 與封閉尺寸 Cpk；**公差分配**依 ISO 286 公差單位 × 加工難度給建議公差與 IT 等級，可一鍵套用；調整項算**墊片分級**；**熱膨脹**修正（α·L·ΔT，同時判定 20 °C 與運轉溫度）；轉台與搖擺頭**範本**（軸向間隙、交叉滾子軸承預壓、凸輪中心距、搖擺頭同軸）；結果**寫入計算書**並建立關聯 | ✅ 完成 |
 | P97 出貨精度檢驗報告 | 機種建立**精度檢驗範本**（可載入轉台預設 11 項、從其他機種複製；項目可設選填），機台依範本建立檢驗單（PT-00001），項目在建立時複製；四類項目：**分度**（ISO 230-2 雙向定位精度 A、重複精度 R、反向差 B，沿用 P60 計算）、**幾何**（端面／徑向偏轉、平面度、平行度、垂直度，TIR 或最大絕對值）、**背隙與剛性**（單一值、扭矩對角位移最小平方斜率）、**運轉**（溫升與 30 分鐘穩定判定、噪音）；輸入有**平板逐格輸入**、**雷射干涉儀檔案匯入**（寬表或長表，角秒／度／毫度）與 **Excel 貼上**；機台可覆寫容許值（要寫原因，放寬要品保確認），不合格要**特採說明**才能核准；報告 PDF 依機台出貨語言（繁中／英文／簡中、雙語），含偏差圖與簽名欄，未核准時加草稿浮水印；出貨文件包新增「出貨精度檢驗報告」部分，機種有範本時未核准會擋文件包核准 | ✅ 完成 |
 | P98 分度補償表產生 | 由 P97 的 ISO 230-2 實測產生旋轉軸補償：**螺距補償**＝−（正向平均＋反向平均）÷2，以參考點歸零、360° 接回 0°，補償間隔可與量測點不同（線性內插）；**反向間隙補償**＝反向差平均；可疊加機台目前補償；輸出 **FANUC**（3620～3625、增量值、自動選倍率 3623、一圈總和為 0、背隙 1851）、**Siemens 840D**（$AA_ENC_COMP）、**Heidenhain**（.COM 表＋MP710）、**三菱 M80／M800**（#4000 組＋#5001 起資料＋#2011），每種輸出都用參數解析器讀回比對；預估補償後 A／R／B／E；寫入成機台參數新版本，一鍵建立只含分度項目的再驗單，完成後顯示補償前、預估、再驗三條曲線；補償報告 PDF 依出貨語言，可附進出貨文件包 | ✅ 完成 |
+| P99 滾齒凸輪預壓調整紀錄 | 機種**預壓規格**（偏心套偏心量 e 與刻度、滾子節圓半徑 R、壓力角 α（可由 P60 扭轉剛性計算帶入）、量錶半徑、量測位置數；背隙、輸入軸啟動扭矩、輸出軸剛性、軸承摩擦扭矩、溫升的容許值，可設選填）；機台的**預壓調整紀錄**（PL-00001）依回合記錄偏心套角度、凸輪軸向位置與各位置量測（量錶 µm 換算角秒），即時判定並**建議下一回合的偏心套角度與格數**（理論係數 2·tan α ÷ R，同機種 ≥ 6 組且 R² ≥ 0.5 時改用歷史回歸並預估扭矩；靈敏度低、極限、各位置不均的提醒）；組裝指導書新增檢查項種類「預壓調整」，紀錄接受後自動填入、未接受不能完成步驟；服務工單可建立回廠重調紀錄並對照出廠值；不合格要品保特採；機種統計（回合數、最終角度／背隙／扭矩分佈）、Excel、PDF 依出貨語言；現場平板 `/shop?pl=` | ✅ 完成 |
 
 ## 架構
 
@@ -1116,6 +1117,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**滾齒凸輪預壓調整紀錄（P99）**：
+- migration 0080：`preload_specs`（每個機種一份，`geometry`、`positions`、`items`（JSON，各項 enabled／required 與 min／max／spread）、`rev`）、`preload_records`（`number`、`kind` assembly／service、`assembly_record_id`＋`assembly_step_seq`＋`assembly_check_key`、`service_order_id`、`spec_snapshot`、`status` open／accepted／cancelled、`result` pass／deviation、`final_round`）、`preload_rounds`（`ecc_angle`、`axial_pos`、`data`、`results`、`judge`、`suggestion`）。
+- `services/preload.py`：`evaluate`（背隙 µm → ″、最大／平均／全距，扭矩範圍與全距，剛性最小平方斜率，選填沒填不判定）；`center_shift`／`angle_for`（a(φ)＝e·cos φ，保持同側，極限判斷）；`theory_coef`；`history_pairs`／`history_coef`（同機種已接受紀錄相鄰回合，`numpy.linalg.lstsq` 通過原點，背隙兩回合都接近 0 時排除）；`suggest`（tighten／loosen／keep，換算角度與格數、預估平均背隙與扭矩、提醒）；`accept`（不合格要特採說明與 `ship_docs.can_approve`）時 `_assembly_fill` 寫入組裝紀錄檢查項，`reopen` 清除並取消步驟簽名；`for_assembly`、`for_service`；`stats`、`export_xlsx`、`stats_xlsx`、`report_pdf`（`i18n.Translator`，各位置背隙圖）。
+- 組裝（`services/assembly.py`）：檢查項種類 `preload`（必填、不能手動填寫，`_filled` 要有內容與判定）。
+- API：`GET|PUT /api/preload/specs/{model_id}`、`.../defaults`、`.../calcs`、`POST .../from-calc/{run_id}`、`GET /api/preload`、`GET /api/preload/stats|stats.xlsx`、`GET|POST /api/machines/{id}/preload`、`POST /api/assembly/records/{rid}/steps/{seq}/preload?key=`、`GET|POST /api/service/orders/{id}/preload`、`GET /api/preload/{id}`、`POST /{id}/preview`、`POST /{id}/rounds`、`PUT /{id}/rounds/{seq}`、`POST /{id}/rounds/{seq}/photo`、`POST /{id}/accept|reopen|cancel`、`GET /{id}/export.xlsx|pdf`。
+- 前端：`/preload`（清單與機種統計直方圖）、`/preload/[id]`、`/preload/specs/[modelId]`；`components/preload/`（`RoundForm`、`PreloadView`、`ServicePreloadCard`）；`MachinePreload` 卡片；現場平板 `/shop?pl=` 與組裝檢查項「開啟預壓調整」；網頁組裝紀錄、文件頁「出貨機台」分頁的規格入口；各位置背隙圖沿用 `CompChart`。
 
 **分度補償表產生（P98）**：
 - migration 0079：`comp_jobs`（`number` CJ-00001、`source_test_id`／`source_item_id`、`axis`、`controller`、`settings`／`source`／`table`／`predicted`（JSON）、`status` draft／written／verified／cancelled、`param_set_version`、`verify_test_id`）；`precision_tests.comp_job_id`（再驗單）。
