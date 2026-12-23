@@ -53,6 +53,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("control-plans", "/control-plans", "管制計畫", False, "製程管制計畫與特殊特性（CC／SC）的管制方法。"),
         ("gauges", "/gauges", "量具與治具", False, "量具、治具與檢具的清單與校正到期提醒。"),
         ("spc", "/spc", "量測統計 SPC", False, "量測資料的管制圖與製程能力（Cp、Cpk）分析。"),
+        ("precision-tests", "/precision-tests", "出貨精度檢驗", False, "依機種範本量測分度、幾何、背隙剛性與運轉測試，產生多語檢驗報告。"),
         ("quality", "/quality", "品質異常與 8D", False, "品質異常與客訴的 8D 改善流程，對策可以回饋成設計經驗。"),
     ]),
     ("g-shop", "生產與現場", [
