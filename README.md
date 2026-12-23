@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P93，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P94，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -97,6 +97,7 @@
 | P91 設計審查 AI 助理 | 設計審查會議頁按「**AI 審查重點**」：AI 讀審查文件、專案需求、計算不通過項目、DFMEA 高優先項目與過去相關記錄，草擬**審查重點**（功能與規格、強度與計算、精度與剛性、潤滑與熱、製造與組裝、品質與檢驗、成本）與**提問清單**，會中可勾「已提問」、匯出 Excel 多「審查重點」工作表；會後填好紀要按「**AI 整理決議**」，草擬結論、決議摘要與待辦（負責人限與會人、文件限審查文件），可改負責人與期限，勾選後建立待辦並通知；設計階段閘門按「**AI 過關檢查**」，列出缺漏項目與建議附帶條件，核准人簽核時可「帶入建議條件」，AI 不簽核。全部先存草稿、附出處、勾選套用，支援手動模式 | ✅ 完成 |
 | P92 新進工程師訓練 | 側欄「**新人訓練**」：主管（管理員或設定的訓練主管）建立分階段**學習路徑**（說明文章、設計經驗、凸輪案例、規範與文件、實作任務；可建立「機構設計新人」預設路徑），每階段可出四選一**小測驗**並設及格分數，題目可人工編輯或用 **AI 草擬**後勾選加入；**指派**學員、導師與到期日（路徑複製快照）。學員讀說明文章自動打勾、其他項目按「已讀完」、實作任務提出後由導師確認或退回；測驗可重考、記錄最高分；必修項目完成且測驗及格後**導師簽核階段**，全部簽核後**主管結訓**並匯出訓練紀錄 Excel。**進度看板**顯示完成率、目前階段、測驗平均、待確認與逾期；到期前與逾期提醒；首頁待辦顯示訓練與待確認項目 | ✅ 完成 |
 | P93 客戶詢價技術評估 | 「設計開發 → **客戶詢價**」：業務（檢視者也可以）或工程師登記客戶需求（從規格表項目選取：最大工件質量、扭矩、轉速、分度精度、重複精度、剛性、主軸功率…，或文字項目；必須／希望），指定評估工程師與回覆期限後送出。系統自動**對照**：各機種計算包最新發行版規格表逐項判定符合／勉強／不符／無資料與餘裕 %、滾齒凸輪案例的經驗範圍與可滿足案例、問題案例、相關設計經驗、過去類似詢價。工程師填寫結論（可行／有條件可行／不可行）、建議機種、風險、待確認事項與回覆，可用 **AI 草擬**後逐欄勾選套用；回覆通知建立者，業務下載**技術評估書 PDF**（不含內部備註）。接單一鍵**轉專案**：需求寫入需求追溯，可同時開成本估算單；未成交記原因。回覆期限提醒、首頁待辦、統計（接單率、平均回覆天數）與 Excel 匯出 | ✅ 完成 |
+| P94 3D 檢視強化 | 文件頁 3D 預覽加上工具列：**剖面**（X／Y／Z 軸、滑桿與反向，斷面以 stencil 填色）、**量測**（兩點距離與 ΔX／ΔY／ΔZ、兩面夾角、點選零件看外框尺寸）、**組立樹**（STEP 組立結構與零件名稱，勾選顯示／隱藏、雙擊只看這個、搜尋）、**爆炸圖**（第一層或全部零件）、視角、線框／半透明、截圖。審查意見可以直接標在 **3D 模型**上（圖釘記下位置、零件與視角，沿用回覆、結案、未結案擋核准與 Excel 匯出）。「版本比較」兩版都是 3D 時可做 **3D 比對**：差異著色（新增綠、移除紅、容差可調）、重疊、並排同步，附外框／體積／表面積差、依名稱列出新增／移除／外框改變的零件、變更區域，並可把差異直接加為 3D 標註 | ✅ 完成 |
 
 ## 架構
 
@@ -1111,6 +1112,14 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**3D 檢視強化（P94）**：
+- `frontend/src/lib/modelLoader.ts`：`loadStep` 依 occt-import-js 的 `root` 階層建立巢狀 `THREE.Group`（name 為零件或子組立名稱）；`collectTriangles` 與相似件外形特徵結果不變。
+- `frontend/src/lib/viewer3d.ts`（`Viewer3D` 類別，React 以外的 3D 引擎）：視角與相機動畫、`tree()` 組立樹、`setVisible`／`highlight`、`explode(factor, "top"|"all")`（以零件中心相對組立中心位移，記住原位）、`setSection()`（`localClippingEnabled` 剖切，背面＋1／正面－1 的 stencil 加上剖切面蓋出斷面）、`pick()`（略過被剖掉的部分）、CSS2D 標籤與量測線、`screenshot()`（`preserveDrawingBuffer`）。測試用 `window.__viewers`。
+- `components/ModelViewer.tsx`：工具列與量測、組立樹面板（`components/model3d/AssemblyTree.tsx`）；可外加點選工具（3D 標註用）。
+- 3D 標註：沿用 `markups` 表，`kind="pin3d"`，geometry 為 `{p, n, view:{pos,target}, part}`（模型座標，不夾到 0～1）；只能標在 3D 版本（3D 原檔或 CAD Worker 已轉出 STEP／STL），`page` 固定 0；`where()` 產生「第 N 頁」或「3D：零件名稱」，用在通知、清單與 Excel「位置」欄。`GET /api/documents/{id}/versions/{vid}/model` 回傳是否可 3D 檢視與要載入的檔（原檔或轉檔，附 STL 備援）。前端 `MarkupViewer` 依此切換 2D 或 `components/model3d/Markups3D.tsx`。
+- 3D 比對 `components/model3d/Compare3D.tsx`：兩版各自載入；`lib/diff3d.worker.ts`（Web Worker）把三角形依外框放進均勻格子，算每個頂點到另一版表面的最近距離（Ericson 點到三角形，截斷在 10 倍容差），超過 50 萬頂點時取樣；依距離以頂點顏色上色，舊版用 polygonOffset 讓沒變的面由新版蓋過；變更區域以「有頂點超出容差的三角形」外框所在格子連通分群；零件差異依名稱比對數量與外框。
+- 「版本比較」預設改為「前一版 → 最新版」（文件頁的版本清單是新到舊）。
 
 **客戶詢價技術評估（P93）**：
 - 資料表（migration 0075）：`inquiries`（`items` JSON：`[{key, label, unit, value, criterion >=|<=|text, priority must|should, note}]`，`key` 取自 `calc_packs.SPEC_TEMPLATES`；`status` draft → evaluating → replied → won／lost，另有 cancelled；`evaluation` JSON：verdict、pack_id、summary、risks、questions、reply、internal_note；`history` 每次回覆的快照；`project_id`、`estimate_id`）、`inquiry_ai_drafts`；SystemSetting `inquiry`：`margin_tight`（預設 10%）、`remind_days`、`assignee_ids`。

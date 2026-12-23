@@ -128,7 +128,7 @@ export default function MarkupList({ items, numbers, currentVersionId, selectedI
                 {st.label}
               </Tag>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                第 {m.page + 1} 頁・{other ? <Tag style={{ marginInlineEnd: 0 }}>標在 {m.version.label}</Tag> : m.version.label}
+                {m.where}・{other ? <Tag style={{ marginInlineEnd: 0 }}>標在 {m.version.label}</Tag> : m.version.label}
               </Typography.Text>
             </Space>
             <div style={{ margin: "6px 0 4px", whiteSpace: "pre-line" }}>{m.comment}</div>

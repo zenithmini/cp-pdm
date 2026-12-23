@@ -1,10 +1,14 @@
 "use client";
 
-import { DiffOutlined } from "@ant-design/icons";
+import { BoxPlotOutlined, DiffOutlined } from "@ant-design/icons";
 import { Alert, Button, Empty, Select, Space, Table, Tag, Typography } from "antd";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, versionText, type BomDiffRow, type Version, type VersionDiff } from "@/lib/api";
+import { api, versionText, type BomDiffRow, type ModelInfo, type Version, type VersionDiff } from "@/lib/api";
+import { canEdit, useCurrentUser } from "@/lib/session";
+
+const Compare3D = dynamic(() => import("@/components/model3d/Compare3D"), { ssr: false });
 
 const qty = (q?: number, u?: string) => (q === undefined ? "" : `${Number.isInteger(q) ? q : q.toFixed(3).replace(/0+$/, "")} ${u ?? ""}`);
 
@@ -59,11 +63,27 @@ export function DiffView({ diff }: { diff: VersionDiff }) {
 
 /** 版本比較：選兩個版本，顯示檔案與 BOM 差異（不需要 AI）。 */
 export default function VersionCompare({ docId, versions }: { docId: number; versions: Version[] }) {
-  const latest = versions[versions.length - 1];
+  // 文件頁傳入的版本是新到舊；預設比較「前一版 → 最新版」
+  const byId = [...versions].sort((x, y) => x.id - y.id);
+  const latest = byId[byId.length - 1];
   const [to, setTo] = useState<number | undefined>(latest?.id);
-  const [from, setFrom] = useState<number | undefined>(versions.length > 1 ? versions[versions.length - 2].id : undefined);
+  const [from, setFrom] = useState<number | undefined>(byId.length > 1 ? byId[byId.length - 2].id : undefined);
   const [diff, setDiff] = useState<VersionDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [models, setModels] = useState<{ a: ModelInfo; b: ModelInfo } | null>(null);
+  const [show3d, setShow3d] = useState(false);
+  const user = useCurrentUser();
+
+  useEffect(() => {
+    setModels(null);
+    if (!from || !to || from === to) return;
+    Promise.all([
+      api<ModelInfo>(`/api/documents/${docId}/versions/${from}/model`),
+      api<ModelInfo>(`/api/documents/${docId}/versions/${to}/model`),
+    ])
+      .then(([a, b]) => setModels(a.is_model && b.is_model ? { a, b } : null))
+      .catch(() => setModels(null));
+  }, [docId, from, to]);
 
   useEffect(() => {
     if (!from || !to) return;
@@ -88,7 +108,13 @@ export default function VersionCompare({ docId, versions }: { docId: number; ver
             </Button>
           </Link>
         )}
+        {models && (
+          <Button icon={<BoxPlotOutlined />} type={show3d ? "primary" : "default"} onClick={() => setShow3d((x) => !x)} data-testid="m3-compare-btn">
+            3D 比對
+          </Button>
+        )}
       </Space>
+      {models && show3d && <Compare3D docId={docId} from={models.a} to={models.b} canMarkup={canEdit(user)} />}
       {error && <Alert type="error" message={error} />}
       {diff && <DiffView diff={diff} />}
     </Space>

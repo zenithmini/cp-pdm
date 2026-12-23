@@ -1,11 +1,13 @@
-"""P20：圖面審查意見（紅線標註）。
+"""P20：圖面審查意見（紅線標註）；P94 加上 3D 模型標註（kind="pin3d"）。
 
 每個標註就是一條意見，標在某個版本的某一頁上，座標以頁面比例（0～1）表示。
+3D 標註標在 STEP／STL／glTF 模型表面上，座標是模型座標（mm），並記下當時的視角。
 標註可以掛在審核單上：審核單還有未結案的標註時，預設不能核准（管理員可改成只提醒）。
 """
 
 import io
 import json
+import math
 from datetime import datetime
 
 from PIL import Image, ImageDraw
@@ -13,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
+    Rendition,
     Document,
     DocumentVersion,
     Markup,
@@ -32,7 +35,8 @@ from app.storage import get_storage
 
 SETTINGS_KEY = "markup"
 DEFAULTS = {"block_approval": True}
-KINDS = {"rect", "cloud", "arrow", "line", "text", "pen"}
+KINDS = {"rect", "cloud", "arrow", "line", "text", "pen", "pin3d"}
+MODEL_EXT = {"step", "stp", "stl", "glb", "gltf"}
 UNRESOLVED = (MarkupStatus.open, MarkupStatus.answered)
 STATUS_LABEL = {"open": "待處理", "answered": "已修改", "closed": "已結案", "rejected": "不採納"}
 ACTIONS = {"comment", "answered", "closed", "rejected", "reopened"}
@@ -213,6 +217,8 @@ def _clean_geometry(kind: str, g: dict) -> dict:
         raise VersioningError(422, "不支援的標註類型")
     if not isinstance(g, dict):
         raise VersioningError(422, "標註位置格式錯誤")
+    if kind == "pin3d":
+        return _clean_pin(g)
 
     def num(v) -> float:
         try:
@@ -240,6 +246,67 @@ def _clean_geometry(kind: str, g: dict) -> dict:
             raise VersioningError(422, "標註位置格式錯誤")
         out_pts.append([round(num(p[0]), 5), round(num(p[1]), 5)])
     return {"points": out_pts}
+
+
+def _vec(v, required: bool = True) -> list[float] | None:
+    if v is None and not required:
+        return None
+    if not isinstance(v, (list, tuple)) or len(v) != 3:
+        raise VersioningError(422, "3D 標註位置格式錯誤")
+    out = []
+    for x in v:
+        if isinstance(x, bool):
+            raise VersioningError(422, "3D 標註位置格式錯誤")
+        try:
+            f = float(x)
+        except (TypeError, ValueError):
+            raise VersioningError(422, "3D 標註位置格式錯誤")
+        if not math.isfinite(f) or abs(f) > 1e9:
+            raise VersioningError(422, "3D 標註位置格式錯誤")
+        out.append(round(f, 4))
+    return out
+
+
+def _clean_pin(g: dict) -> dict:
+    out: dict = {"p": _vec(g.get("p"))}
+    n = _vec(g.get("n"), required=False)
+    if n is not None:
+        out["n"] = n
+    view = g.get("view")
+    if isinstance(view, dict):
+        out["view"] = {"pos": _vec(view.get("pos")), "target": _vec(view.get("target"))}
+    out["part"] = str(g.get("part") or "")[:200]
+    return out
+
+
+def is_model(db: Session, v: DocumentVersion) -> bool:
+    """版本可以用 3D 檢視（3D 原檔，或 CAD Worker 已轉出 STEP／STL）。"""
+    return model_source(db, v)["is_model"]
+
+
+def model_source(db: Session, v: DocumentVersion) -> dict:
+    """3D 檢視要載入哪個檔：3D 原檔優先；否則用 CAD Worker 轉出的 STEP（附 STL 備援）或 STL。"""
+    ext = v.filename.rsplit(".", 1)[-1].lower() if "." in v.filename else ""
+    kinds = set(db.scalars(select(Rendition.kind).where(Rendition.file_id == v.file_id)).all())
+    base = f"/api/documents/{v.document_id}/versions/{v.id}"
+    if ext in MODEL_EXT:
+        src = {"url": f"{base}/download?inline=true", "ext": "step" if ext == "stp" else ext}
+    elif "step" in kinds:
+        src = {"url": f"{base}/rendition/step", "ext": "step"}
+    elif "stl" in kinds:
+        src = {"url": f"{base}/rendition/stl", "ext": "stl"}
+    else:
+        return {"is_model": False}
+    fb = {"url": f"{base}/rendition/stl", "ext": "stl"} if src["ext"] == "step" and "stl" in kinds else None
+    return {"is_model": True, **src, "fallback": fb}
+
+
+def where(m: Markup) -> str:
+    """標註的位置說明（通知、Excel）"""
+    if m.kind == "pin3d":
+        part = (m.geometry or {}).get("part") or ""
+        return f"3D{'：' + part if part else ''}"
+    return f"第 {m.page + 1} 頁"
 
 
 def _clean_color(c: str | None) -> str:
@@ -286,11 +353,16 @@ def create(db: Session, doc: Document, user: User, data: dict) -> Markup:
     elif not _editor(user):
         raise VersioningError(403, "權限不足：只有審核人或工程師可以加標註")
     v = _doc_version(doc, data.get("version_id"), req)
-    meta = pages(db, v)
-    page = int(data.get("page") or 0)
-    if page < 0 or page >= len(meta["pages"]):
-        raise VersioningError(422, "沒有這一頁")
     kind = str(data.get("kind") or "")
+    if kind == "pin3d":
+        if not is_model(db, v):
+            raise VersioningError(422, "這個版本不是 3D 模型")
+        page = 0
+    else:
+        meta = pages(db, v)
+        page = int(data.get("page") or 0)
+        if page < 0 or page >= len(meta["pages"]):
+            raise VersioningError(422, "沒有這一頁")
     comment = str(data.get("comment") or "").strip()
     if not comment:
         raise VersioningError(422, "請填寫意見內容")
@@ -309,7 +381,7 @@ def create(db: Session, doc: Document, user: User, data: dict) -> Markup:
     )
     db.add(m)
     db.flush()
-    audit.log(db, user, "markup_create", "document", doc.id, markup=m.id, version=v.label, page=page + 1,
+    audit.log(db, user, "markup_create", "document", doc.id, markup=m.id, version=v.label, page=where(m),
               review=req.number if req else None)
     return m
 
@@ -387,7 +459,7 @@ def reply(db: Session, m: Markup, user: User, action: str, text: str = "") -> Ma
 
     req = _review(db, m.review_id)
     doc = m.document
-    head = f"{doc.full_number} 第 {m.page + 1} 頁標註"
+    head = f"{doc.full_number} {where(m)}標註"
     if action == "answered":
         notify(db, [m.author], f"審查意見已修改：{doc.full_number}",
                f"{user.display_name} 把你的意見「{m.comment[:60]}」標為已修改" + (f"：{text}" if text else "") + "，請確認後結案。",
@@ -493,6 +565,7 @@ def out(db: Session, m: Markup, user: User, cache: dict | None = None) -> dict:
         "version": {"id": m.version.id, "label": m.version.label},
         "review_id": m.review_id,
         "page": m.page,
+        "where": where(m),
         "kind": m.kind,
         "geometry": m.geometry,
         "color": m.color,
@@ -532,7 +605,7 @@ def export_excel(db: Session, req: ReviewRequest) -> bytes:
     ws.title = "審查意見"
     ws.append([f"{req.number} {req.title}　審查意見清單"])
     ws["A1"].font = Font(bold=True, size=13)
-    headers = ["#", "文件編號", "品名", "標在版本", "頁", "意見", "提出人", "提出時間", "狀態", "回覆紀錄", "結案人", "結案時間"]
+    headers = ["#", "文件編號", "品名", "標在版本", "位置", "意見", "提出人", "提出時間", "狀態", "回覆紀錄", "結案人", "結案時間"]
     ws.append(headers)
     for c in ws[2]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -547,10 +620,10 @@ def export_excel(db: Session, req: ReviewRequest) -> bytes:
         log = "\n".join(
             f"{t(r.created_at)} {r.author.display_name}［{action_label.get(r.action, r.action)}］{r.text}" for r in m.replies
         )
-        ws.append([n, m.document.full_number, m.document.title, m.version.label, m.page + 1, m.comment,
+        ws.append([n, m.document.full_number, m.document.title, m.version.label, where(m), m.comment,
                    m.author.display_name, t(m.created_at), STATUS_LABEL[m.status.value], log,
                    m.closed_by.display_name if m.closed_by else "", t(m.closed_at)])
-    for col, w in zip("ABCDEFGHIJKL", [5, 18, 18, 10, 5, 50, 12, 17, 9, 50, 12, 17]):
+    for col, w in zip("ABCDEFGHIJKL", [5, 18, 18, 10, 12, 50, 12, 17, 9, 50, 12, 17]):
         ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=3):
         for c in row:

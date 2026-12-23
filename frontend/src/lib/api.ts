@@ -2085,7 +2085,7 @@ export interface OutboxPage {
 
 // ---------------------------------------------------------------- P20：圖面審查意見（紅線標註）
 
-export type MarkupKind = "rect" | "cloud" | "arrow" | "line" | "text" | "pen";
+export type MarkupKind = "rect" | "cloud" | "arrow" | "line" | "text" | "pen" | "pin3d";
 export type MarkupStatus = "open" | "answered" | "closed" | "rejected";
 export const MARKUP_STATUS: Record<MarkupStatus, { label: string; color: string }> = {
   open: { label: "待處理", color: "red" },
@@ -2111,6 +2111,19 @@ export interface MarkupGeometry {
   x2?: number;
   y2?: number;
   points?: [number, number][];
+  /** P94 3D 標註（pin3d）：模型座標、表面法向、當時視角、零件名稱 */
+  p?: number[];
+  n?: number[];
+  view?: { pos: number[]; target: number[] };
+  part?: string;
+}
+/** P94：版本能不能用 3D 檢視、要載入哪個檔 */
+export interface ModelInfo {
+  is_model: boolean;
+  url?: string;
+  ext?: string;
+  fallback?: { url: string; ext: string } | null;
+  version: { id: number; label: string };
 }
 export interface MarkupReply {
   id: number;
@@ -2127,6 +2140,8 @@ export interface Markup {
   version: { id: number; label: string };
   review_id: number | null;
   page: number;
+  /** 「第 2 頁」或「3D：零件名稱」 */
+  where: string;
   kind: MarkupKind;
   geometry: MarkupGeometry;
   color: string;
