@@ -5068,3 +5068,73 @@ class PreloadRound(Base):
 
     record: Mapped[PreloadRecord] = relationship(back_populates="rounds")
     by: Mapped[User | None] = relationship()
+
+
+class ClampSpec(Base):
+    """P100 機種的夾緊器規格：每組夾緊器（夾緊或剎車）的設計扭矩、量測項目與容許值（可設選填）。"""
+
+    __tablename__ = "clamp_specs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    clampers: Mapped[list] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+
+
+class ClampTest(Base):
+    """P100 一台機台的夾緊與剎車測試單（組裝、出貨或回廠複測）。"""
+
+    __tablename__ = "clamp_tests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    model_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="ship")  # assembly / ship / service
+    assembly_record_id: Mapped[int | None] = mapped_column(ForeignKey("assembly_records.id", ondelete="SET NULL"), nullable=True, index=True)
+    assembly_step_seq: Mapped[int | None] = mapped_column(Integer)
+    assembly_check_key: Mapped[str | None] = mapped_column(String(40))
+    service_order_id: Mapped[int | None] = mapped_column(ForeignKey("service_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    spec_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open / accepted / cancelled
+    result: Mapped[str] = mapped_column(String(12), default="")  # pass / deviation
+    deviation_note: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    accepted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    service_order: Mapped["ServiceOrder | None"] = relationship()
+    accepted_by: Mapped[User | None] = relationship(foreign_keys=[accepted_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    items: Mapped[list["ClampTestItem"]] = relationship(back_populates="test", cascade="all, delete-orphan", order_by="ClampTestItem.id")
+
+
+class ClampTestItem(Base):
+    """測試單裡一組夾緊器的量測資料與判定。"""
+
+    __tablename__ = "clamp_test_items"
+    __table_args__ = (UniqueConstraint("test_id", "clamper_key", name="uq_clamp_test_items_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = mapped_column(ForeignKey("clamp_tests.id", ondelete="CASCADE"), index=True)
+    clamper_key: Mapped[str] = mapped_column(String(40))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    results: Mapped[dict] = mapped_column(JSON, default=dict)
+    judge: Mapped[str] = mapped_column(String(12), default="")  # pass / fail / incomplete
+    note: Mapped[str] = mapped_column(Text, default="")
+    photo_key: Mapped[str | None] = mapped_column(String(200))
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    test: Mapped[ClampTest] = relationship(back_populates="items")
+    by: Mapped[User | None] = relationship()
