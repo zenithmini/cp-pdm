@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P97，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P98，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -101,6 +101,7 @@
 | P95 組裝作業指導書強化 | 作業指導書從 **3D 組立樹或 BOM 自動產生步驟**（由下而上依零件高度排序、可調整與合併，自動對到 BOM 行）；每步存 **3D 畫面**（顯示／隱藏零件、本步零件藍色、爆炸、剖面、視角）並自動截圖，平板與發行版按「3D」可轉動檢視；零件從 BOM 勾選並做**用料檢查**（漏用、數量不符、BOM 外零件，發行只提醒）；**螺絲鎖付**依可維護的鎖緊扭力表（JIS B 1083：T＝K·d·F_f，含細牙與不鏽鋼）帶入扭力並可產生扭力檢查項；**AI 草擬**步驟說明、注意事項、工具與檢查項（讀品質異常、現場回報、試作問題、設計經驗，逐欄勾選套用）；輸出 **PDF 指導書**（物料清單、工具與螺絲總表、每步圖文與簽名欄、草稿浮水印） | ✅ 完成 |
 | P96 公差疊加分析強化 | 尺寸鏈項目可選**幾何公差**（JIS B 0021／ISO 1101，位置度、同心度等折成 ±t/2，平行度、垂直度等折成 0～t）與**一般公差**（JIS B 0405／ISO 2768-1 f／m／c／v 查表）；每項可設**分佈**（常態、均勻、三角、偏斜）、**Cpk**、平均偏移或帶入 **SPC 實績**，統計 3σ 依各項 σ 合成；**蒙地卡羅**（numpy，預設 10 萬次、最多 100 萬次、固定種子）顯示直方圖、ppm 與封閉尺寸 Cpk；**公差分配**依 ISO 286 公差單位 × 加工難度給建議公差與 IT 等級，可一鍵套用；調整項算**墊片分級**；**熱膨脹**修正（α·L·ΔT，同時判定 20 °C 與運轉溫度）；轉台與搖擺頭**範本**（軸向間隙、交叉滾子軸承預壓、凸輪中心距、搖擺頭同軸）；結果**寫入計算書**並建立關聯 | ✅ 完成 |
 | P97 出貨精度檢驗報告 | 機種建立**精度檢驗範本**（可載入轉台預設 11 項、從其他機種複製；項目可設選填），機台依範本建立檢驗單（PT-00001），項目在建立時複製；四類項目：**分度**（ISO 230-2 雙向定位精度 A、重複精度 R、反向差 B，沿用 P60 計算）、**幾何**（端面／徑向偏轉、平面度、平行度、垂直度，TIR 或最大絕對值）、**背隙與剛性**（單一值、扭矩對角位移最小平方斜率）、**運轉**（溫升與 30 分鐘穩定判定、噪音）；輸入有**平板逐格輸入**、**雷射干涉儀檔案匯入**（寬表或長表，角秒／度／毫度）與 **Excel 貼上**；機台可覆寫容許值（要寫原因，放寬要品保確認），不合格要**特採說明**才能核准；報告 PDF 依機台出貨語言（繁中／英文／簡中、雙語），含偏差圖與簽名欄，未核准時加草稿浮水印；出貨文件包新增「出貨精度檢驗報告」部分，機種有範本時未核准會擋文件包核准 | ✅ 完成 |
+| P98 分度補償表產生 | 由 P97 的 ISO 230-2 實測產生旋轉軸補償：**螺距補償**＝−（正向平均＋反向平均）÷2，以參考點歸零、360° 接回 0°，補償間隔可與量測點不同（線性內插）；**反向間隙補償**＝反向差平均；可疊加機台目前補償；輸出 **FANUC**（3620～3625、增量值、自動選倍率 3623、一圈總和為 0、背隙 1851）、**Siemens 840D**（$AA_ENC_COMP）、**Heidenhain**（.COM 表＋MP710）、**三菱 M80／M800**（#4000 組＋#5001 起資料＋#2011），每種輸出都用參數解析器讀回比對；預估補償後 A／R／B／E；寫入成機台參數新版本，一鍵建立只含分度項目的再驗單，完成後顯示補償前、預估、再驗三條曲線；補償報告 PDF 依出貨語言，可附進出貨文件包 | ✅ 完成 |
 
 ## 架構
 
@@ -1115,6 +1116,12 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**分度補償表產生（P98）**：
+- migration 0079：`comp_jobs`（`number` CJ-00001、`source_test_id`／`source_item_id`、`axis`、`controller`、`settings`／`source`／`table`／`predicted`（JSON）、`status` draft／written／verified／cancelled、`param_set_version`、`verify_test_id`）；`precision_tests.comp_job_id`（再驗單）。
+- `services/index_comp.py`：`clean_settings`（旋轉軸補償間隔要整除 360°）；`compute`（`iso230_eval` 取雙向平均，`_interp` 線性內插含 360° 循環，參考點歸零，`existing_comp` 讀回目前 P83 補償並換算角秒疊加；FANUC 增量自動選倍率使 |增量| ≤ 上限、一圈總和為 0；預估＝每次往返加上實際寫入量（含捨入）、各方向位移 ±背隙／2 後重算）；`render` 產生四種控制器檔案；`roundtrip` 用 `cnc_params.parse` 讀回比對；`write` 呼叫 `machine_params.save`（source＝calibration，只換該軸螺距與背隙，其他參數保留；控制器不同或疊加後參數版本已變會擋）；`create_verify`（`precision.create(only_kinds=("iso230",))`）；`on_test_completed` 改為 verified；`report_pdf`、`export_xlsx`。`precision.current` 排除再驗單；`ship_docs` 設定 `include_comp_report`，文件包附 `03c_分度補償報告.pdf`。
+- API：`GET /api/index-comp/meta`、`POST /preview`、`POST|GET /api/index-comp`、`GET /{id}`、`POST /{id}/write|verify|cancel`、`GET /{id}/file|export.xlsx|pdf`。
+- 前端：`/index-comp`、`/index-comp/[id]`；`components/indexcomp/`（`CompWizard`、`CompChart`）；P97 分度項目的「產生分度補償」按鈕、檢驗單的補償／再驗標籤、機台精度卡的補償清單、出貨文件包設定「附上分度補償報告」。
 
 **出貨精度檢驗報告（P97）**：
 - migration 0078：`precision_templates`（每個機種一份，`rev`）、`precision_template_items`、`precision_tests`（`number`、`template_rev`、`status` draft／completed／approved／cancelled、`result` pass／fail／deviation、環境溫度、`gauge_ids`、特採說明）、`precision_test_items`（從範本複製，`template_spec` 留存原始容許值，`override_reason`、`na`、`data`、`results`、`judge`）。

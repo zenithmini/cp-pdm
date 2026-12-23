@@ -54,6 +54,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("gauges", "/gauges", "量具與治具", False, "量具、治具與檢具的清單與校正到期提醒。"),
         ("spc", "/spc", "量測統計 SPC", False, "量測資料的管制圖與製程能力（Cp、Cpk）分析。"),
         ("precision-tests", "/precision-tests", "出貨精度檢驗", False, "依機種範本量測分度、幾何、背隙剛性與運轉測試，產生多語檢驗報告。"),
+        ("index-comp", "/index-comp", "分度補償", False, "由 ISO 230-2 實測產生螺距與背隙補償，輸出四種控制器格式並寫入機台參數後再驗。"),
         ("quality", "/quality", "品質異常與 8D", False, "品質異常與客訴的 8D 改善流程，對策可以回饋成設計經驗。"),
     ]),
     ("g-shop", "生產與現場", [

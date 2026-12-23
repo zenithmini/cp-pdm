@@ -7,9 +7,10 @@ import { CheckCircleFilled, CloseCircleFilled, EditOutlined, UploadOutlined } fr
 import { App, Button, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, Upload } from "antd";
 import { useEffect, useState } from "react";
 import Iso230Chart from "@/components/precision/Iso230Chart";
+import CompWizard from "@/components/indexcomp/CompWizard";
 import { api, apiForm, type PrecisionIsoGrid, type PrecisionIsoResults, type PrecisionTest, type PrecisionTestItem } from "@/lib/api";
 
-type Props = { test: PrecisionTest; item: PrecisionTestItem; editable: boolean; tablet?: boolean; onChange: (t: PrecisionTest) => void };
+type Props = { test: PrecisionTest; item: PrecisionTestItem; editable: boolean; tablet?: boolean; canComp?: boolean; onChange: (t: PrecisionTest) => void };
 
 export function JudgeBadge({ item, tablet }: { item: PrecisionTestItem; tablet?: boolean }) {
   const fs = tablet ? 18 : undefined;
@@ -120,12 +121,13 @@ const PASTE_HINT: Record<string, string> = {
   stiffness: "每列：扭矩（N·m）, 角位移",
 };
 
-export default function PrecisionItemCard({ test, item, editable, tablet, onChange }: Props) {
+export default function PrecisionItemCard({ test, item, editable, tablet, canComp, onChange }: Props) {
   const { message } = App.useApp();
   const [paste, setPaste] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [unit, setUnit] = useState<string>(item.params.unit ?? "arcsec");
   const [specOpen, setSpecOpen] = useState(false);
+  const [compOpen, setCompOpen] = useState(false);
   const [spec, setSpec] = useState<Record<string, number | null>>({});
   const [reason, setReason] = useState("");
   const [value, setValue] = useState<number | null>(item.data.value ?? null);
@@ -340,6 +342,12 @@ export default function PrecisionItemCard({ test, item, editable, tablet, onChan
                 <span>M = {iso.m}</span>
               </Space>
               {!tablet && <Iso230Chart r={iso} specA={item.spec_a} unit={item.unit || "″"} />}
+              {!tablet && canComp && (
+                <Button style={{ marginTop: 4 }} onClick={() => setCompOpen(true)} data-testid="pt-comp">
+                  產生分度補償
+                </Button>
+              )}
+              {compOpen && <CompWizard open={compOpen} testId={test.id} itemId={item.id} onClose={() => setCompOpen(false)} />}
             </div>
           )}
         </>

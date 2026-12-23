@@ -43,6 +43,7 @@ DEFAULTS = {
     "watermark_text": "客戶隨機文件",
     "cert_note": DEFAULT_CERT,
     "require_translations": True,  # P84：外語機台的品名要有確認過的譯名才能核准
+    "include_comp_report": True,  # P98：有已再驗的分度補償時附上補償報告
 }
 STATUS = {"draft": "待核准", "approved": "已核准", "cancelled": "已作廢"}
 REV_MODES = {"machine": "照機台組態版次", "latest": "最新發行版"}
@@ -80,6 +81,7 @@ def get_config(db: Session) -> dict:
         "watermark_text": str(v["watermark_text"] or "")[:40],
         "cert_note": str(v["cert_note"] or "")[:2000],
         "require_translations": bool(v["require_translations"]),
+        "include_comp_report": bool(v["include_comp_report"]),
     }
 
 
@@ -102,6 +104,7 @@ def save_config(db: Session, value: dict, user: User) -> dict:
         "watermark_text": text[:40],
         "cert_note": str(value.get("cert_note") or "").strip()[:2000],
         "require_translations": bool(value.get("require_translations")),
+        "include_comp_report": bool(value.get("include_comp_report")),
     }
     row = db.get(SystemSetting, KEY) or SystemSetting(key=KEY)
     row.value = cfg
@@ -771,6 +774,12 @@ def build(db: Session, p: ShipPackage, m: Machine, pv: dict, cfg: dict) -> tuple
 
         pdf, _ = precision.report_pdf(db, precision.load(db, sec["precision"]["test_id"]))
         parts.append((L("出貨精度檢驗報告"), f"03b_{F('出貨精度檢驗報告')}.pdf", pdf, note("precision")))
+    if cfg.get("include_comp_report"):
+        from app.services import index_comp
+
+        cj = index_comp.latest_verified(db, m)
+        if cj is not None:
+            parts.append((L("分度補償報告"), f"03c_{F('分度補償報告')}.pdf", index_comp.report_pdf(db, cj), ""))
     if sec["assembly"]["items"]:
         parts.append((L("組裝紀錄摘要"), f"04_{F('組裝紀錄摘要')}.pdf", records_pdf(db, m, "assembly", company, tr), note("assembly")))
     for n, x in enumerate(sec["docs"]["items"], 1):

@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
-from app.api import precision, access_review, cam_cases, training, inquiries, i18n, knowledge, assembly, control_plans, machine_params, quality, gauges, spc, ship_docs, service, shop, ai, maintenance, rollout, calc_packs, feedback, go_live, help, imports, approval_stamp, qr, field_reports, periodic_review, portal, submittals, paper_copies, lessons, materials, calcs, design_reviews, inspections, tolerance_stacks, self_checks, fmea, reuse, requirements, timesheets, ecn_effectivity, machines, part_eol, spares, model_options, part_search, drawing_std, prototypes, costing, dfm, mech_calc, fits, gates, std_parts, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, impact, titleblock, items, markups, notifications, numbering, parts, projects, reports, reviews, schedule, system, transmittals, users, vendors, visual_compare, watermark, workflows
+from app.api import index_comp, precision, access_review, cam_cases, training, inquiries, i18n, knowledge, assembly, control_plans, machine_params, quality, gauges, spc, ship_docs, service, shop, ai, maintenance, rollout, calc_packs, feedback, go_live, help, imports, approval_stamp, qr, field_reports, periodic_review, portal, submittals, paper_copies, lessons, materials, calcs, design_reviews, inspections, tolerance_stacks, self_checks, fmea, reuse, requirements, timesheets, ecn_effectivity, machines, part_eol, spares, model_options, part_search, drawing_std, prototypes, costing, dfm, mech_calc, fits, gates, std_parts, audit, auth, bom, cad, changes, delegations, deliverables, documents, erp, groups, impact, titleblock, items, markups, notifications, numbering, parts, projects, reports, reviews, schedule, system, transmittals, users, vendors, visual_compare, watermark, workflows
 from app.config import get_settings, production_problems
 from app.db import SessionLocal, engine
 from app.models import Group, Role, StepMode, User, WorkflowStep, WorkflowStepGroup, WorkflowTemplate
@@ -155,6 +155,7 @@ app.include_router(design_reviews.router)
 app.include_router(inspections.router)
 app.include_router(tolerance_stacks.router)
 app.include_router(precision.router)
+app.include_router(index_comp.router)
 app.include_router(self_checks.router)
 app.include_router(fmea.router)
 app.include_router(reuse.router)

@@ -536,22 +536,26 @@ def for_machine(db: Session, m: Machine) -> list[PrecisionTest]:
 
 
 def current(db: Session, m: Machine) -> PrecisionTest | None:
-    return next((t for t in for_machine(db, m) if t.status != "cancelled"), None)
+    """出貨用的檢驗單：最新一張未作廢、不是補償再驗單（P98）的。"""
+    return next((t for t in for_machine(db, m) if t.status != "cancelled" and not t.comp_job_id), None)
 
 
-def create(db: Session, user: User, m: Machine) -> PrecisionTest:
+def create(db: Session, user: User, m: Machine, only_kinds: tuple[str, ...] | None = None) -> PrecisionTest:
     _check_editor(user)
     if not m.model_document_id:
         fail(422, "機台沒有機種，無法套用精度檢驗範本")
     tpl = get_template(db, m.model_document_id)
     if tpl is None or not tpl.items:
         fail(422, "機種還沒有精度檢驗範本，請先在機種建立範本")
+    src = [it for it in tpl.items if only_kinds is None or it.kind in only_kinds]
+    if not src:
+        fail(422, "機種範本沒有 ISO 230-2 定位精度項目")
     t = PrecisionTest(machine_id=m.id, number="", template_rev=tpl.rev, tested_on=today(), created_by_id=user.id,
                       tested_by_id=user.id, gauge_ids=[], note=tpl.environment)
     db.add(t)
     db.flush()
     t.number = f"PT-{t.id:05d}"
-    for it in tpl.items:
+    for it in src:
         cols = _item_cols(it)
         x = PrecisionTestItem(seq=it.seq, **cols, template_spec={k: cols[k] for k in SPEC_KEYS})
         x.data = clean_data(x, {})
@@ -693,6 +697,10 @@ def complete(db: Session, user: User, t: PrecisionTest) -> PrecisionTest:
     t.status, t.result = "completed", overall(t)
     t.completed_at = utcnow()
     t.tested_by_id = t.tested_by_id or user.id
+    if t.comp_job_id:
+        from app.services import index_comp
+
+        index_comp.on_test_completed(db, t)
     db.flush()
     audit.log(db, user, "precision_complete", "precision_test", t.id, number=t.number, result=t.result)
     return t
@@ -823,7 +831,7 @@ def brief(t: PrecisionTest) -> dict:
     m = t.machine
     done = sum(1 for it in t.items if it.judge or it.na)
     return {
-        "id": t.id, "number": t.number, "status": t.status, "status_label": STATUS[t.status], "result": t.result,
+        "id": t.id, "number": t.number, "status": t.status, "status_label": STATUS[t.status], "result": t.result, "comp_job_id": t.comp_job_id,
         "result_label": RESULTS.get(t.result, ""),
         "machine": {"id": m.id, "serial": m.serial, "customer": m.customer,
                     "model": {"id": m.model_document.id, "doc_number": m.model_document.doc_number, "title": m.model_document.title}
@@ -845,12 +853,27 @@ def test_out(db: Session, t: PrecisionTest, user: User | None = None) -> dict:
         "tested_by": _user(t.tested_by), "completed_at": t.completed_at.isoformat() if t.completed_at else None,
         "created_by": _user(t.created_by), "lang": _lang(t.machine), "lang_label": i18n.LANGS[_lang(t.machine)],
         "items": [item_out(it) for it in t.items], "problems": problems(t) if t.status == "draft" else [],
+        "comp_job": _comp_job(db, t.comp_job_id), "comp_jobs": _comp_jobs_from(db, t),
         "groups": GROUPS, "kinds": KINDS,
     }
     if user is not None:
         out["can_edit"] = user.role in (Role.admin, Role.engineer) and t.status == "draft"
         out["can_approve"] = can_approve(db, user)
     return out
+
+
+def _comp_job(db: Session, jid: int | None) -> dict | None:
+    from app.models import CompJob
+
+    j = db.get(CompJob, jid) if jid else None
+    return {"id": j.id, "number": j.number, "status": j.status} if j else None
+
+
+def _comp_jobs_from(db: Session, t: PrecisionTest) -> list[dict]:
+    from app.models import CompJob
+
+    return [{"id": j.id, "number": j.number, "status": j.status}
+            for j in db.scalars(select(CompJob).where(CompJob.source_test_id == t.id).order_by(CompJob.id))]
 
 
 def _lang(m: Machine) -> str:

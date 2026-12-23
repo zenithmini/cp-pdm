@@ -52,6 +52,15 @@ export default function ShipDocsSettingsCard() {
               外語文件包要求品名翻譯都已確認
             </Checkbox>
           </Form.Item>
+          <Form.Item extra="機台有已再驗的分度補償（P98）時，出貨文件包附上分度補償報告（在出貨精度檢驗報告之後）。">
+            <Checkbox
+              checked={cfg.include_comp_report ?? true}
+              onChange={(e) => set({ include_comp_report: e.target.checked })}
+              data-testid="ship-include-comp"
+            >
+              附上分度補償報告
+            </Checkbox>
+          </Form.Item>
           <Form.Item label="品保核准群組" extra="有設定時只有這個群組的成員可以核准；空白表示工程師以上都可以核准。">
             <Select
               allowClear

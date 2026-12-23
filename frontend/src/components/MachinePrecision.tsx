@@ -7,7 +7,7 @@ import { App, Button, Card, Empty, Space, Table, Tag } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, PRECISION_RESULT, PRECISION_STATUS, type MachinePrecision as MP, type PrecisionStatus, type PrecisionTest, type PrecisionTestBrief } from "@/lib/api";
+import { api, COMP_STATUS, type CompJobBrief, PRECISION_RESULT, PRECISION_STATUS, type MachinePrecision as MP, type PrecisionStatus, type PrecisionTest, type PrecisionTestBrief } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 export default function MachinePrecision({ machineId, modelId }: { machineId: number; modelId: number | null }) {
@@ -16,6 +16,12 @@ export default function MachinePrecision({ machineId, modelId }: { machineId: nu
   const user = useCurrentUser();
   const [d, setD] = useState<MP | null>(null);
   const [busy, setBusy] = useState(false);
+  const [jobs, setJobs] = useState<CompJobBrief[]>([]);
+  useEffect(() => {
+    api<{ items: CompJobBrief[] }>(`/api/index-comp?machine_id=${machineId}`)
+      .then((r) => setJobs(r.items))
+      .catch(() => setJobs([]));
+  }, [machineId]);
   useEffect(() => {
     api<MP>(`/api/machines/${machineId}/precision-tests`).then(setD).catch(() => setD({ has_template: false, tests: [] }));
   }, [machineId]);
@@ -60,7 +66,16 @@ export default function MachinePrecision({ machineId, modelId }: { machineId: nu
           dataSource={d.tests}
           locale={{ emptyText: "還沒有檢驗單" }}
           columns={[
-            { title: "單號", dataIndex: "number", render: (v, r) => <Link href={`/precision-tests/${r.id}`}>{v}</Link> },
+            {
+              title: "單號",
+              dataIndex: "number",
+              render: (v, r) => (
+                <>
+                  <Link href={`/precision-tests/${r.id}`}>{v}</Link>
+                  {r.comp_job_id ? <Tag color="purple" style={{ marginLeft: 6 }}>補償再驗</Tag> : null}
+                </>
+              ),
+            },
             { title: "檢驗日期", dataIndex: "tested_on" },
             { title: "進度", render: (_, r) => `${r.progress.done}/${r.progress.total}${r.progress.fail ? `（NG ${r.progress.fail}）` : ""}` },
             { title: "狀態", dataIndex: "status", render: (v: PrecisionStatus) => <Tag color={PRECISION_STATUS[v].color}>{PRECISION_STATUS[v].label}</Tag> },
@@ -68,6 +83,19 @@ export default function MachinePrecision({ machineId, modelId }: { machineId: nu
             { title: "核准", render: (_, r) => r.approved_by?.display_name ?? "" },
           ]}
         />
+      )}
+      {jobs.length > 0 && (
+        <div style={{ marginTop: 12 }} data-testid="machine-comp-jobs">
+          <b>分度補償：</b>
+          {jobs.map((x) => (
+            <Link key={x.id} href={`/index-comp/${x.id}`} style={{ marginRight: 12 }}>
+              {x.number}（{x.controller_label}／{x.axis}，A {x.before.a}→{x.predicted.a}″）
+              <Tag color={COMP_STATUS[x.status].color} style={{ marginLeft: 4 }}>
+                {COMP_STATUS[x.status].label}
+              </Tag>
+            </Link>
+          ))}
+        </div>
       )}
     </Card>
   );

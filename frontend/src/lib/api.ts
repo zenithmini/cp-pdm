@@ -7506,6 +7506,7 @@ export interface ShipDocsSettings {
   watermark_text: string;
   cert_note: string;
   require_translations: boolean;
+  include_comp_report?: boolean; // P98
 }
 export interface ShipPublic {
   company: string;
@@ -9221,6 +9222,7 @@ export interface PrecisionTestBrief {
   status_label: string;
   result: PrecisionResult;
   result_label: string;
+  comp_job_id?: number | null;
   machine: { id: number; serial: string; customer: string; model: { id: number; doc_number: string; title: string } | null };
   tested_on: string | null;
   progress: { done: number; total: number; fail: number };
@@ -9246,8 +9248,117 @@ export interface PrecisionTest extends PrecisionTestBrief {
   problems: string[];
   can_edit?: boolean;
   can_approve?: boolean;
+  comp_job?: { id: number; number: string; status: CompStatus } | null; // P98 再驗單
+  comp_jobs?: { id: number; number: string; status: CompStatus }[];
 }
 export interface MachinePrecision {
   has_template: boolean;
   tests: PrecisionTestBrief[];
+}
+
+// ---------------------------------------------------------------- 分度補償（P98）
+
+export type CompController = "fanuc" | "siemens" | "heidenhain" | "mitsubishi";
+export type CompStatus = "draft" | "written" | "verified" | "cancelled";
+export const COMP_STATUS: Record<CompStatus, { label: string; color: string }> = {
+  draft: { label: "草稿", color: "default" },
+  written: { label: "已寫入參數", color: "processing" },
+  verified: { label: "已再驗", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export const COMP_CONTROLLERS: Record<CompController, string> = {
+  fanuc: "FANUC",
+  siemens: "Siemens 840D",
+  heidenhain: "Heidenhain",
+  mitsubishi: "三菱 M80／M800",
+};
+export interface CompSettings {
+  interval: number;
+  rotary: boolean;
+  ref_angle: number;
+  unit_deg: number;
+  fanuc_limit: number;
+  fanuc_start: number;
+  mit_group: number;
+  mit_start: number;
+  hh_mp_index: number;
+  backlash: boolean;
+  stack: boolean;
+  axes: Record<CompController, string>;
+}
+export interface CompEval {
+  a: number; r: number; b: number; e: number; m: number;
+  mean_up: number[]; mean_down: number[]; s_up: number[]; s_down: number[];
+  targets?: number[];
+}
+export interface IcPoint {
+  pos: number;
+  correction: number;
+  existing: number;
+  total: number;
+}
+export interface CompCtrlValues {
+  values: number[];
+  applied: number[];
+  backlash: number | null;
+  mag?: number;
+}
+export interface CompResult {
+  targets: number[];
+  before: CompEval;
+  predicted: CompEval;
+  error: number[];
+  reversal: number[];
+  reversal_mean: number;
+  points: IcPoint[];
+  backlash: { measured: number; existing: number | null; total: number | null } | null;
+  stacked: boolean;
+  controllers: Record<CompController, CompCtrlValues>;
+  warnings: string[];
+}
+export interface CompOutput {
+  files: { name: string; text: string }[];
+  params: { no: string; axis: string; value: string }[];
+  check: { ok: boolean; message: string };
+}
+export interface CompPreview {
+  settings: CompSettings;
+  result: CompResult;
+  outputs: Record<CompController, CompOutput>;
+  controller: CompController;
+  current: { version: number; controller: string } | null;
+  spec: { a: number | null; r: number | null; b: number | null };
+  unit: string;
+  source: { test_id: number; number: string; item_id: number; name: string };
+}
+export interface CompJobBrief {
+  id: number;
+  number: string;
+  status: CompStatus;
+  status_label: string;
+  machine: { id: number; serial: string; customer: string };
+  controller: CompController;
+  controller_label: string;
+  axis: string;
+  source_test: { id: number; number: string } | null;
+  before: { a: number; r: number; b: number };
+  predicted: { a: number; r: number; b: number };
+  param_set_version: number | null;
+  created_by: string | null;
+  created_at: string | null;
+}
+export interface CompJob extends CompJobBrief {
+  settings: CompSettings;
+  table: { points: IcPoint[]; backlash: CompResult["backlash"]; controllers: Record<CompController, CompCtrlValues>; stacked: boolean };
+  result: Pick<CompResult, "targets" | "before" | "predicted" | "error" | "reversal" | "reversal_mean" | "warnings">;
+  source: { spec: { a: number | null; r: number | null; b: number | null }; unit: string; current: { version: number; controller: string } | null };
+  files: { name: string; text: string }[];
+  check: { ok: boolean; message: string };
+  after: { test: { id: number; number: string; status: PrecisionStatus }; result: CompEval | null } | null;
+  verify_test: { id: number; number: string; status: PrecisionStatus } | null;
+  note: string;
+  cancel_reason: string;
+  written_by: string | null;
+  written_at: string | null;
+  can_edit: boolean;
 }
