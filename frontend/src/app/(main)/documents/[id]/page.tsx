@@ -782,7 +782,15 @@ export default function DocumentPage() {
             {
               key: "machines",
               label: "出貨機台",
-              children: tab === "machines" ? <DocMachines documentId={doc.id} /> : null,
+              children:
+                tab === "machines" ? (
+                  <Space direction="vertical" style={{ width: "100%" }}>
+                    <Link href={`/precision-tests/templates/${doc.id}`} data-testid="doc-precision-template">
+                      出貨精度檢驗範本（本機種）
+                    </Link>
+                    <DocMachines documentId={doc.id} />
+                  </Space>
+                ) : null,
             },
             {
               key: "paper",

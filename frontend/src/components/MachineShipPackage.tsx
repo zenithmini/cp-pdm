@@ -69,6 +69,15 @@ function SectionDetail({ s }: { s: ShipSection }) {
       </div>
     );
   }
+  if (s.key === "precision" && s.test_id) {
+    return (
+      <div style={{ marginTop: 4 }}>
+        <Link href={`/precision-tests/${s.test_id}`} data-testid="ship-precision-link">
+          開啟精度檢驗單
+        </Link>
+      </div>
+    );
+  }
   if ((s.key === "final_test" || s.key === "assembly") && s.items?.length) {
     return (
       <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>

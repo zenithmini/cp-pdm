@@ -7428,9 +7428,10 @@ export interface ShipRecordItem {
   record: Pick<AssemblyRecordBrief, "id" | "number" | "status" | "done" | "step_total" | "fail" | "deviation" | "completed_by" | "completed_at"> | null;
 }
 export interface ShipSection {
-  key: "cert" | "config" | "final_test" | "assembly" | "docs" | "spares" | "translation";
+  key: "cert" | "config" | "final_test" | "assembly" | "precision" | "docs" | "spares" | "translation";
   label: string;
   status: ShipSectionStatus;
+  test_id?: number | null; // P97 精度檢驗
   status_label: string;
   note: string;
   items?: (ShipDocItem | ShipRecordItem)[];
@@ -9098,3 +9099,155 @@ export interface InquiryAiDraft {
   created_at: string;
 }
 
+
+// ---------------------------------------------------------------- 出貨精度檢驗（P97）
+
+export type PrecisionGroup = "index" | "geometry" | "backlash" | "run";
+export type PrecisionKind = "iso230" | "value" | "readings" | "temp" | "stiffness";
+export type PrecisionStatus = "draft" | "completed" | "approved" | "cancelled";
+export type PrecisionResult = "" | "pass" | "fail" | "deviation";
+export const PRECISION_GROUPS: Record<PrecisionGroup, string> = { index: "分度精度", geometry: "幾何精度", backlash: "背隙與剛性", run: "運轉測試" };
+export const PRECISION_KINDS: Record<PrecisionKind, string> = {
+  iso230: "ISO 230-2 定位與重複精度",
+  value: "單一量測值",
+  readings: "多點讀值",
+  temp: "溫升",
+  stiffness: "扭轉剛性",
+};
+export const PRECISION_READ_MODES: Record<string, string> = { tir: "TIR（最大−最小）", absmax: "最大絕對值", max: "最大值" };
+export const PRECISION_STATUS: Record<PrecisionStatus, { label: string; color: string }> = {
+  draft: { label: "量測中", color: "processing" },
+  completed: { label: "待核准", color: "warning" },
+  approved: { label: "已核准", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export const PRECISION_RESULT: Record<string, { label: string; color: string }> = {
+  pass: { label: "合格", color: "green" },
+  fail: { label: "不合格", color: "red" },
+  deviation: { label: "特採", color: "orange" },
+};
+export interface PrecisionIsoGrid {
+  targets: number[];
+  up: (number | null)[][];
+  down: (number | null)[][];
+}
+export interface PrecisionParams {
+  targets?: number[];
+  runs?: number;
+  unit?: "arcsec" | "deg" | "mdeg";
+  mode?: "tir" | "absmax" | "max";
+  points?: number;
+  sensors?: string[];
+  window?: number;
+  stable?: number;
+  disp_unit?: "arcmin" | "arcsec";
+}
+export interface PrecisionItemBase {
+  id?: number;
+  seq?: number;
+  group: PrecisionGroup;
+  name: string;
+  method: string;
+  standard: string;
+  unit: string;
+  kind: PrecisionKind;
+  spec_max: number | null;
+  spec_min: number | null;
+  spec_a: number | null;
+  spec_r: number | null;
+  spec_b: number | null;
+  required: boolean;
+  params: PrecisionParams;
+}
+export interface PrecisionTemplate {
+  model: { id: number; doc_number: string; title: string };
+  exists: boolean;
+  name: string;
+  description: string;
+  environment: string;
+  rev: number;
+  updated_by: string | null;
+  updated_at: string | null;
+  items: PrecisionItemBase[];
+  tests: number;
+}
+export interface PrecisionIsoResults {
+  a: number; r: number; b: number; e: number; m: number;
+  a_up: number; a_down: number; r_up: number; r_down: number;
+  targets: number[]; mean_up: number[]; mean_down: number[]; s_up: number[]; s_down: number[];
+  runs: number;
+  checks: { a: string; r: string; b: string };
+}
+export interface PrecisionTestItem extends PrecisionItemBase {
+  id: number;
+  group_label: string;
+  kind_label: string;
+  template_spec: Partial<Record<"spec_max" | "spec_min" | "spec_a" | "spec_r" | "spec_b", number | null>>;
+  overridden: boolean;
+  loosened: string[];
+  override_reason: string;
+  na: boolean;
+  data: {
+    grid?: PrecisionIsoGrid;
+    source?: string;
+    value?: number | null;
+    values?: number[];
+    rows?: (number | null)[][];
+    ambient?: number | null;
+    pairs?: number[][];
+  };
+  results: (Partial<PrecisionIsoResults> & {
+    value?: number;
+    filled?: number;
+    total?: number;
+    count?: number;
+    short?: number;
+    stable?: boolean;
+    r2?: number;
+    error?: string;
+    sensors?: { name: string; rise: number; max: number; drift: number | null; stable: boolean }[];
+  }) | null;
+  judge: "" | "pass" | "fail";
+  spec_text: string;
+  measured_text: string;
+  photo_key: string | null;
+  measured_by: string | null;
+  measured_at: string | null;
+}
+export interface PrecisionTestBrief {
+  id: number;
+  number: string;
+  status: PrecisionStatus;
+  status_label: string;
+  result: PrecisionResult;
+  result_label: string;
+  machine: { id: number; serial: string; customer: string; model: { id: number; doc_number: string; title: string } | null };
+  tested_on: string | null;
+  progress: { done: number; total: number; fail: number };
+  approved_by: { id: number; display_name: string } | null;
+  approved_at: string | null;
+  created_at: string | null;
+}
+export interface PrecisionTest extends PrecisionTestBrief {
+  template_rev: number;
+  template_now: number | null;
+  ambient_temp: number | null;
+  gauge_ids: number[];
+  gauges: { id: number; number: string; name: string; model_no: string; serial_no: string; next_due_on: string | null; expired: boolean }[];
+  note: string;
+  deviation_note: string;
+  cancel_reason: string;
+  tested_by: { id: number; display_name: string } | null;
+  completed_at: string | null;
+  created_by: { id: number; display_name: string } | null;
+  lang: DocLang;
+  lang_label: string;
+  items: PrecisionTestItem[];
+  problems: string[];
+  can_edit?: boolean;
+  can_approve?: boolean;
+}
+export interface MachinePrecision {
+  has_template: boolean;
+  tests: PrecisionTestBrief[];
+}

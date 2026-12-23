@@ -28,6 +28,7 @@ import ServiceOrderView from "@/components/ServiceOrderView";
 import Step3DButton from "@/components/wi/Step3D";
 import MachineParams from "@/components/MachineParams";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
+import PrecisionTablet from "@/components/precision/PrecisionTablet";
 import {
   api,
   ApiError,
@@ -36,6 +37,7 @@ import {
   type AssemblyRecord,
   ASSEMBLY_STATE,
   type MachineAssemblyStatus,
+  type MachinePrecision,
   SERVICE_STATUS,
   type ServiceMachineView,
   type WiKind,
@@ -478,6 +480,7 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
   const [starting, setStarting] = useState<string | null>(null);
   const [asmErr, setAsmErr] = useState("");
   const [svc, setSvc] = useState<ServiceMachineView | null>(null);
+  const [prec, setPrec] = useState<MachinePrecision | null>(null);
 
   useEffect(() => {
     api<ServiceMachineView>(`/api/service/machines/${encodeURIComponent(serial)}`)
@@ -495,6 +498,24 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
       .then(setAsm)
       .catch(() => setAsm(null));
   }, [serial, online]);
+
+  useEffect(() => {
+    if (!m?.id) return;
+    api<MachinePrecision>(`/api/machines/${m.id}/precision-tests`)
+      .then(setPrec)
+      .catch(() => setPrec(null));
+  }, [m?.id, online]);
+
+  async function openPrecision() {
+    const cur = prec?.tests.find((x) => x.status !== "cancelled");
+    if (cur) return go(`/shop?pt=${cur.id}`);
+    try {
+      const t = await api<{ id: number }>(`/api/machines/${m!.id}/precision-tests`, { method: "POST" });
+      go(`/shop?pt=${t.id}`);
+    } catch (e) {
+      setAsmErr((e as Error).message);
+    }
+  }
 
   async function startAssembly(docId: number, kind: WiKind = "assembly") {
     const existing = asm?.items.find((x) => x.document.id === docId && x.kind === kind)?.record;
@@ -584,6 +605,22 @@ function MachineView({ serial, online }: { serial: string; online: boolean }) {
               </Button>
             </div>
           ))}
+        </div>
+      )}
+      {prec && (prec.has_template || prec.tests.length > 0) && (
+        <div style={{ marginTop: 16, background: "#fff", borderRadius: 10, padding: 16, border: "1px solid #f0f0f0", display: "flex", alignItems: "center", gap: 12 }} data-testid="shop-precision-entry">
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 24, fontWeight: 700 }}>出貨精度檢驗</div>
+            <div style={{ fontSize: 17, color: "#888" }}>
+              {(() => {
+                const cur = prec.tests.find((x) => x.status !== "cancelled");
+                return cur ? `${cur.number}・${cur.status_label}・進度 ${cur.progress.done}/${cur.progress.total}${cur.progress.fail ? `・NG ${cur.progress.fail}` : ""}` : "還沒有檢驗單";
+              })()}
+            </div>
+          </div>
+          <Button type="primary" disabled={!online} style={{ height: 56, fontSize: 19, padding: "0 22px" }} onClick={openPrecision} data-testid="shop-precision-open">
+            {prec.tests.some((x) => x.status !== "cancelled") ? "開啟" : "開始檢驗"}
+          </Button>
         </div>
       )}
       {online && m.id ? (
@@ -1177,6 +1214,7 @@ function Shop() {
   const m = params.get("m");
   const r = Number(params.get("r")) || null;
   const so = Number(params.get("so")) || null;
+  const pt = Number(params.get("pt")) || null;
   const gnum = params.get("g");
 
   return (
@@ -1213,6 +1251,8 @@ function Shop() {
           <ShopGaugeView number={gnum} />
         ) : so ? (
           <ServiceTabletView id={so} />
+        ) : pt ? (
+          <PrecisionTablet id={pt} onBack={(serial) => go(`/shop?m=${encodeURIComponent(serial)}`)} />
         ) : r ? (
           <AssemblyView recordId={r} stepSeq={Number(params.get("s")) || null} online={online} />
         ) : d ? (

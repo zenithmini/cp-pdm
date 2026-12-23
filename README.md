@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P96，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P97，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -100,6 +100,7 @@
 | P94 3D 檢視強化 | 文件頁 3D 預覽加上工具列：**剖面**（X／Y／Z 軸、滑桿與反向，斷面以 stencil 填色）、**量測**（兩點距離與 ΔX／ΔY／ΔZ、兩面夾角、點選零件看外框尺寸）、**組立樹**（STEP 組立結構與零件名稱，勾選顯示／隱藏、雙擊只看這個、搜尋）、**爆炸圖**（第一層或全部零件）、視角、線框／半透明、截圖。審查意見可以直接標在 **3D 模型**上（圖釘記下位置、零件與視角，沿用回覆、結案、未結案擋核准與 Excel 匯出）。「版本比較」兩版都是 3D 時可做 **3D 比對**：差異著色（新增綠、移除紅、容差可調）、重疊、並排同步，附外框／體積／表面積差、依名稱列出新增／移除／外框改變的零件、變更區域，並可把差異直接加為 3D 標註 | ✅ 完成 |
 | P95 組裝作業指導書強化 | 作業指導書從 **3D 組立樹或 BOM 自動產生步驟**（由下而上依零件高度排序、可調整與合併，自動對到 BOM 行）；每步存 **3D 畫面**（顯示／隱藏零件、本步零件藍色、爆炸、剖面、視角）並自動截圖，平板與發行版按「3D」可轉動檢視；零件從 BOM 勾選並做**用料檢查**（漏用、數量不符、BOM 外零件，發行只提醒）；**螺絲鎖付**依可維護的鎖緊扭力表（JIS B 1083：T＝K·d·F_f，含細牙與不鏽鋼）帶入扭力並可產生扭力檢查項；**AI 草擬**步驟說明、注意事項、工具與檢查項（讀品質異常、現場回報、試作問題、設計經驗，逐欄勾選套用）；輸出 **PDF 指導書**（物料清單、工具與螺絲總表、每步圖文與簽名欄、草稿浮水印） | ✅ 完成 |
 | P96 公差疊加分析強化 | 尺寸鏈項目可選**幾何公差**（JIS B 0021／ISO 1101，位置度、同心度等折成 ±t/2，平行度、垂直度等折成 0～t）與**一般公差**（JIS B 0405／ISO 2768-1 f／m／c／v 查表）；每項可設**分佈**（常態、均勻、三角、偏斜）、**Cpk**、平均偏移或帶入 **SPC 實績**，統計 3σ 依各項 σ 合成；**蒙地卡羅**（numpy，預設 10 萬次、最多 100 萬次、固定種子）顯示直方圖、ppm 與封閉尺寸 Cpk；**公差分配**依 ISO 286 公差單位 × 加工難度給建議公差與 IT 等級，可一鍵套用；調整項算**墊片分級**；**熱膨脹**修正（α·L·ΔT，同時判定 20 °C 與運轉溫度）；轉台與搖擺頭**範本**（軸向間隙、交叉滾子軸承預壓、凸輪中心距、搖擺頭同軸）；結果**寫入計算書**並建立關聯 | ✅ 完成 |
+| P97 出貨精度檢驗報告 | 機種建立**精度檢驗範本**（可載入轉台預設 11 項、從其他機種複製；項目可設選填），機台依範本建立檢驗單（PT-00001），項目在建立時複製；四類項目：**分度**（ISO 230-2 雙向定位精度 A、重複精度 R、反向差 B，沿用 P60 計算）、**幾何**（端面／徑向偏轉、平面度、平行度、垂直度，TIR 或最大絕對值）、**背隙與剛性**（單一值、扭矩對角位移最小平方斜率）、**運轉**（溫升與 30 分鐘穩定判定、噪音）；輸入有**平板逐格輸入**、**雷射干涉儀檔案匯入**（寬表或長表，角秒／度／毫度）與 **Excel 貼上**；機台可覆寫容許值（要寫原因，放寬要品保確認），不合格要**特採說明**才能核准；報告 PDF 依機台出貨語言（繁中／英文／簡中、雙語），含偏差圖與簽名欄，未核准時加草稿浮水印；出貨文件包新增「出貨精度檢驗報告」部分，機種有範本時未核准會擋文件包核准 | ✅ 完成 |
 
 ## 架構
 
@@ -1114,6 +1115,12 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**出貨精度檢驗報告（P97）**：
+- migration 0078：`precision_templates`（每個機種一份，`rev`）、`precision_template_items`、`precision_tests`（`number`、`template_rev`、`status` draft／completed／approved／cancelled、`result` pass／fail／deviation、環境溫度、`gauge_ids`、特採說明）、`precision_test_items`（從範本複製，`template_spec` 留存原始容許值，`override_reason`、`na`、`data`、`results`、`judge`）。
+- `services/precision.py`：`parse_iso_text`（寬表走 `stiffness_tools.parse_iso`，長表依方向字樣判斷，單位換算成角秒）；`evaluate` 依種類判定（iso230 用 `iso230_eval`，資料不完整時不判定）；`loosened`／`overridden` 比對範本；`complete`／`approve`（`ship_docs.can_approve`，放寬要 `confirm_loosened`，不合格要特採說明）／`reopen`／`cancel`；`report_pdf`（`i18n.Translator`，reportlab 偏差圖，草稿浮水印）；`export_xlsx`；`ship_section` 供 `ship_docs.preview` 與 `build`（附在出廠檢驗之後）。
+- API：`GET|PUT /api/precision/templates/{model_id}`、`GET .../defaults`、`POST .../copy-from/{src}`、`GET|POST /api/machines/{id}/precision-tests`、`GET /api/precision-tests`、`GET|PUT /api/precision-tests/{id}`、`PUT .../items/{iid}`、`POST .../items/{iid}/import|photo`、`POST .../complete|approve|reopen|cancel`、`GET .../pdf|export.xlsx`。
+- 前端：`/precision-tests`、`/precision-tests/[id]`、`/precision-tests/templates/[modelId]`；`components/precision/`（`TemplateEditor`、`PrecisionItemCard`、`Iso230Chart`、`PrecisionTablet`）；機台頁 `MachinePrecision` 卡片；文件頁「出貨機台」分頁的範本入口；現場平板 `/shop?pt=`。
 
 **公差疊加分析強化（P96）**：
 - migration 0077：`tolerance_stack_items` 加 `kind`、`gdt_type`、`gdt_value`、`general_class`、`dist`、`cpk`、`mean_shift`、`spc_id`（FK SPC 管制項目，SET NULL）、`adjust`、`cost_grade`、`alpha`；`tolerance_stacks` 加 `template`、`delta_t`、`mc_runs`、`mc_seed`、`mc_result`（JSON）、`shim`（JSON `{step}`）、`calc_document_id`。

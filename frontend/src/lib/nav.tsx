@@ -4,6 +4,7 @@
  */
 import {
   AimOutlined,
+  CompassOutlined,
   AlertOutlined,
   ApiOutlined,
   AppstoreOutlined,
@@ -167,6 +168,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "control-plans", href: "/control-plans", label: "管制計畫", icon: <ProfileOutlined />, alias: "Control Plan CC SC 特殊特性" },
       { key: "gauges", href: "/gauges", label: "量具與治具", icon: <DashboardOutlined />, alias: "校正 檢具" },
       { key: "spc", href: "/spc", label: "量測統計 SPC", icon: <LineChartOutlined />, alias: "製程能力 Cpk 管制圖" },
+      { key: "precision-tests", href: "/precision-tests", label: "出貨精度檢驗", icon: <CompassOutlined />, alias: "ISO 230-2 定位精度 重複精度 背隙 偏轉 雷射干涉儀" },
       { key: "quality", href: "/quality", label: "品質異常與 8D", icon: <SafetyCertificateOutlined />, alias: "8D 異常 客訴" },
     ],
   },
