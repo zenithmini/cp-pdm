@@ -4921,6 +4921,7 @@ class PrecisionTest(Base):
     gauge_ids: Mapped[list | None] = mapped_column(JSON, default=list)
     note: Mapped[str] = mapped_column(Text, default="")
     deviation_note: Mapped[str] = mapped_column(Text, default="")
+    comp_job_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # P98 再驗單
     cancel_reason: Mapped[str] = mapped_column(Text, default="")
     tested_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -4954,3 +4955,40 @@ class PrecisionTestItem(_PrecisionItemCols, Base):
     measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     measured_by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P98 分度補償
+
+
+class CompJob(Base):
+    """分度補償工作：由 P97 的 ISO 230-2 實測算螺距與背隙補償，寫入機台參數後再驗。"""
+
+    __tablename__ = "comp_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    source_test_id: Mapped[int | None] = mapped_column(ForeignKey("precision_tests.id", ondelete="SET NULL"), nullable=True, index=True)
+    source_item_id: Mapped[int | None] = mapped_column(ForeignKey("precision_test_items.id", ondelete="SET NULL"), nullable=True)
+    axis: Mapped[str] = mapped_column(String(16), default="A")
+    controller: Mapped[str] = mapped_column(String(12), default="fanuc")
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    source: Mapped[dict] = mapped_column(JSON, default=dict)  # 量測格子快照與現有補償
+    table: Mapped[dict] = mapped_column(JSON, default=dict)
+    predicted: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft / written / verified / cancelled
+    note: Mapped[str] = mapped_column(Text, default="")
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    param_set_version: Mapped[int | None] = mapped_column(Integer)
+    verify_test_id: Mapped[int | None] = mapped_column(ForeignKey("precision_tests.id", ondelete="SET NULL"), nullable=True)
+    written_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    written_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    source_test: Mapped["PrecisionTest | None"] = relationship(foreign_keys=[source_test_id])
+    verify_test: Mapped["PrecisionTest | None"] = relationship(foreign_keys=[verify_test_id])
+    written_by: Mapped[User | None] = relationship(foreign_keys=[written_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
