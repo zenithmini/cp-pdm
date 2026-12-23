@@ -1989,6 +1989,14 @@ class ToleranceStack(Base):
     req_lower: Mapped[float | None] = mapped_column(Float)
     req_upper: Mapped[float | None] = mapped_column(Float)
     unit: Mapped[str] = mapped_column(String(16), default="mm")
+    # P96：範本、熱膨脹溫度差、蒙地卡羅設定與結果、墊片分級、寫入的計算書
+    template: Mapped[str] = mapped_column(String(32), default="")
+    delta_t: Mapped[float | None] = mapped_column(Float)
+    mc_runs: Mapped[int] = mapped_column(Integer, default=100000)
+    mc_seed: Mapped[int] = mapped_column(Integer, default=1)
+    mc_result: Mapped[dict | None] = mapped_column(JSON)
+    shim: Mapped[dict | None] = mapped_column(JSON)
+    calc_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
     # draft 編輯中 / confirmed 已確認
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
     # pass 合格 / statistical 統計合格 / fail 不合格；確認時存下
@@ -2000,7 +2008,8 @@ class ToleranceStack(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
-    document: Mapped[Document] = relationship()
+    document: Mapped[Document] = relationship(foreign_keys=[document_id])
+    calc_document: Mapped[Document | None] = relationship(foreign_keys=[calc_document_id])
     created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
     confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
     items: Mapped[list["ToleranceStackItem"]] = relationship(
@@ -2024,6 +2033,18 @@ class ToleranceStackItem(Base):
     upper_tol: Mapped[float] = mapped_column(Float, default=0)
     lower_tol: Mapped[float] = mapped_column(Float, default=0)
     note: Mapped[str] = mapped_column(String(255), default="")
+    # P96：kind＝dim 尺寸／gdt 幾何公差／general 一般公差；統計分佈與 Cpk；SPC 實績；調整項（墊片）；加工難度；線膨脹係數
+    kind: Mapped[str] = mapped_column(String(12), default="dim")
+    gdt_type: Mapped[str] = mapped_column(String(20), default="")
+    gdt_value: Mapped[float | None] = mapped_column(Float)
+    general_class: Mapped[str] = mapped_column(String(2), default="")
+    dist: Mapped[str] = mapped_column(String(12), default="normal")
+    cpk: Mapped[float] = mapped_column(Float, default=1.0)
+    mean_shift: Mapped[float] = mapped_column(Float, default=0.0)
+    spc_id: Mapped[int | None] = mapped_column(ForeignKey("spc_characteristics.id", ondelete="SET NULL"))
+    adjust: Mapped[bool] = mapped_column(default=False, server_default=false())
+    cost_grade: Mapped[int] = mapped_column(Integer, default=2)
+    alpha: Mapped[float | None] = mapped_column(Float)
     confirmed_revision: Mapped[str | None] = mapped_column(String(16))
 
     stack: Mapped[ToleranceStack] = relationship(back_populates="items")

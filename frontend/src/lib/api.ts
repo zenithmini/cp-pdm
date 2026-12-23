@@ -3677,6 +3677,113 @@ export interface TsItem {
   max?: number | null;
   min?: number | null;
   contribution?: TsContribution | null;
+  /** P96 */
+  kind?: TsKind;
+  gdt_type?: string;
+  gdt_value?: number | null;
+  general_class?: string;
+  gdt_symbol?: string;
+  gdt_note?: string;
+  dist?: TsDist;
+  cpk?: number;
+  mean_shift?: number;
+  spc_id?: number | null;
+  adjust?: boolean;
+  cost_grade?: 1 | 2 | 3;
+  alpha?: number | null;
+  stat?: TsStat | null;
+  spc?: TsSpc | null;
+}
+export type TsKind = "dim" | "gdt" | "general";
+export type TsDist = "normal" | "uniform" | "triangular" | "skew";
+export const TS_KINDS: Record<TsKind, string> = { dim: "尺寸", gdt: "幾何公差", general: "一般公差" };
+export const TS_DISTS: Record<TsDist, string> = { normal: "常態", uniform: "均勻", triangular: "三角", skew: "偏斜" };
+export const TS_GENERAL: Record<string, string> = { f: "精級 f", m: "中級 m", c: "粗級 c", v: "極粗級 v" };
+export interface TsStat {
+  mean: number;
+  sigma: number;
+  source: "normal" | "uniform" | "triangular" | "skew" | "spc";
+}
+export interface TsSpc {
+  number: string;
+  name: string;
+  enough: boolean;
+  count?: number;
+  mean?: number;
+  std?: number;
+  cpk?: number | null;
+  low?: boolean;
+}
+export interface TsGdtType {
+  value: string;
+  label: string;
+  symbol: string;
+  note: string;
+}
+export interface TsTemplate {
+  code: string;
+  name: string;
+  description: string;
+  items: { label: string; direction: 1 | -1; kind: TsKind; gdt_type: string; adjust: boolean }[];
+}
+export interface TsMc {
+  runs: number;
+  seed: number;
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+  q_low: number;
+  q_high: number;
+  ppm_low: number;
+  ppm_high: number;
+  ppm: number;
+  cpk: number | null;
+  histogram: { counts: number[]; edges: number[] };
+  hot?: { mean: number; std: number; ppm: number; ppm_low: number; ppm_high: number; cpk: number | null; q_low: number; q_high: number };
+  at: string;
+  outdated: boolean;
+}
+export interface TsAllocItem {
+  index: number;
+  label: string;
+  nominal: number;
+  current_half: number;
+  suggested_half: number;
+  it_grade: number | null;
+  cost_grade: number;
+  contribution_pct: number | null;
+  action: "tighten" | "loosen" | "keep";
+}
+export interface TsAllocation {
+  error?: string;
+  method: "wc" | "rss";
+  half_req: number;
+  offset: number;
+  usable_half: number;
+  fixed_half: number;
+  k: number;
+  items: TsAllocItem[];
+  priority: number[];
+  advice: string[];
+  result: TsResult | "";
+}
+export interface TsShim {
+  error?: string;
+  index: number;
+  label: string;
+  direction: 1 | -1;
+  rest_min: number;
+  rest_max: number;
+  step: number;
+  max_step: number;
+  count: number;
+  classes: { from: number; to: number; thickness: number }[];
+  warning?: string;
+}
+export interface TsAnalysis {
+  allocation: TsAllocation;
+  shim: TsShim | null;
 }
 export interface TsCalc {
   count: number;
@@ -3687,6 +3794,7 @@ export interface TsCalc {
   yield_pct: number | null;
   result: TsResult | "";
   contributions?: (TsContribution | null)[];
+  stats?: (TsStat | null)[];
 }
 export interface TsChange {
   document_id: number;
@@ -3723,6 +3831,16 @@ export interface ToleranceStack {
   can_reopen?: boolean;
   can_delete?: boolean;
   role?: "assembly" | "part";
+  /** P96 */
+  calc_hot?: TsCalc | null;
+  template?: string;
+  template_name?: string;
+  delta_t?: number | null;
+  mc_runs?: number;
+  mc_seed?: number;
+  mc?: TsMc | null;
+  shim_step?: number | null;
+  calc_document?: TsDocBrief | null;
 }
 export interface TsDim {
   balloon: string;

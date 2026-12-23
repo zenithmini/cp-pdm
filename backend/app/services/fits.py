@@ -101,6 +101,35 @@ def _size(size) -> float:
     return s
 
 
+# ---------------------------------------------------------------- 一般公差（JIS B 0405／ISO 2768-1，長度尺寸，±mm）
+GENERAL_BOUNDS = [3, 6, 30, 120, 400, 1000, 2000, 4000]  # 區間上限，下限 0.5 mm
+GENERAL = {
+    "f": [0.05, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, None],
+    "m": [0.1, 0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 2.0],
+    "c": [0.2, 0.3, 0.5, 0.8, 1.2, 2.0, 3.0, 4.0],
+    "v": [None, 0.5, 1.0, 1.5, 2.5, 4.0, 6.0, 8.0],
+}
+GENERAL_LABELS = {"f": "精級 f", "m": "中級 m", "c": "粗級 c", "v": "極粗級 v"}
+
+
+def general_tol(size, cls: str) -> float:
+    """一般公差（JIS B 0405／ISO 2768-1）長度尺寸的容許差 ±（mm）。"""
+    if cls not in GENERAL:
+        fail(422, "一般公差等級要是 f、m、c 或 v")
+    try:
+        s = abs(float(size))
+    except (TypeError, ValueError):
+        fail(422, "公稱尺寸要填數字")
+    if s < 0.5:
+        fail(422, "0.5 mm 以下的尺寸沒有一般公差，請直接標註公差")
+    for b, v in zip(GENERAL_BOUNDS, GENERAL[cls]):
+        if s <= b:
+            if v is None:
+                fail(422, f"{GENERAL_LABELS[cls]}沒有規定 {s:g} mm 的一般公差")
+            return v
+    fail(422, "一般公差只規定到 4000 mm")
+
+
 def it_value(size: float, grade: int) -> float:
     if not 1 <= grade <= 18:
         fail(422, "公差等級要在 IT1～IT18")

@@ -201,7 +201,7 @@ def test_dims_from_inspection_and_export(client, admin, make_user):
     s = ok(client.post("/api/tolerance-stacks", headers=eng, json={
         "document_id": asm["id"], "title": "軸向間隙", "req_lower": 0.2, "req_upper": 0.45, "items": chain(seat, shaft)}), 201)
     wb = load_workbook(io.BytesIO(client.get(f"/api/tolerance-stacks/{s['id']}/export.xlsx", headers=viewer).content))
-    assert wb.sheetnames == ["分析結果", "尺寸鏈"]
+    assert wb.sheetnames == ["分析結果", "尺寸鏈", "統計與幾何公差", "公差分配與墊片"]  # P96 加統計與分配
     head = {r[0].value: r[1].value for r in wb["分析結果"].iter_rows()}
     assert head["設計要求"] == "0.2 ～ 0.45 mm" and head["判定"] == "統計合格" and head["WC 最大"] == pytest.approx(0.47)
     ws = wb["尺寸鏈"]
