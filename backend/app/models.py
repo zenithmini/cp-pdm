@@ -4992,3 +4992,79 @@ class CompJob(Base):
     verify_test: Mapped["PrecisionTest | None"] = relationship(foreign_keys=[verify_test_id])
     written_by: Mapped[User | None] = relationship(foreign_keys=[written_by_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+
+
+class PreloadSpec(Base):
+    """P99 機種的滾齒凸輪預壓規格：偏心套與凸輪幾何、量測位置數、各量測項目的容許值（可設選填）。"""
+
+    __tablename__ = "preload_specs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    geometry: Mapped[dict] = mapped_column(JSON, default=dict)
+    positions: Mapped[int] = mapped_column(Integer, default=8)
+    items: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+
+
+class PreloadRecord(Base):
+    """P99 一台機台的預壓調整紀錄（組裝或回廠重調），依回合記錄調整值與量測值。"""
+
+    __tablename__ = "preload_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    model_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="assembly")  # assembly / service
+    assembly_record_id: Mapped[int | None] = mapped_column(ForeignKey("assembly_records.id", ondelete="SET NULL"), nullable=True, index=True)
+    assembly_step_seq: Mapped[int | None] = mapped_column(Integer)
+    assembly_check_key: Mapped[str | None] = mapped_column(String(40))
+    service_order_id: Mapped[int | None] = mapped_column(ForeignKey("service_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    spec_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open / accepted / cancelled
+    final_round: Mapped[int | None] = mapped_column(Integer)
+    result: Mapped[str] = mapped_column(String(12), default="")  # pass / deviation
+    deviation_note: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    accepted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    service_order: Mapped["ServiceOrder | None"] = relationship()
+    accepted_by: Mapped[User | None] = relationship(foreign_keys=[accepted_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    rounds: Mapped[list["PreloadRound"]] = relationship(back_populates="record", cascade="all, delete-orphan", order_by="PreloadRound.seq")
+
+
+class PreloadRound(Base):
+    """預壓調整的一個回合：偏心套角度、凸輪軸向位置與各項量測。"""
+
+    __tablename__ = "preload_rounds"
+    __table_args__ = (UniqueConstraint("record_id", "seq", name="uq_preload_rounds_seq"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    record_id: Mapped[int] = mapped_column(ForeignKey("preload_records.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    ecc_angle: Mapped[float | None] = mapped_column(Float)
+    axial_pos: Mapped[float | None] = mapped_column(Float)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    results: Mapped[dict] = mapped_column(JSON, default=dict)
+    judge: Mapped[str] = mapped_column(String(12), default="")  # pass / fail / incomplete
+    suggestion: Mapped[dict | None] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")
+    photo_key: Mapped[str | None] = mapped_column(String(200))
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    record: Mapped[PreloadRecord] = relationship(back_populates="rounds")
+    by: Mapped[User | None] = relationship()
