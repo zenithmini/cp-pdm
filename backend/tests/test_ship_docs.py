@@ -182,7 +182,7 @@ def test_package_flow(client, admin, make_user):
     ok(client.post(f"/api/documents/{top['id']}/spares", headers=admin, json={"document_id": worm["id"], "qty_value": 1}), 201)
 
     v = ok(client.get(f"{S}/machines/RT-2027-001", headers=viewer))
-    assert [s["key"] for s in v["preview"]["sections"]] == ["cert", "config", "final_test", "assembly", "precision", "docs", "spares"]
+    assert [s["key"] for s in v["preview"]["sections"]] == ["cert", "config", "final_test", "assembly", "precision", "clamp", "docs", "spares"]
     assert sec(v, "config")["status"] == "missing" and sec(v, "spares")["status"] == "missing"
     assert sec(v, "final_test")["status"] == "incomplete" and sec(v, "assembly")["status"] == "incomplete"
     assert sec(v, "docs")["status"] == "ok" and not v["preview"]["ready"] and v["package"] is None
