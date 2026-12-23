@@ -1,6 +1,6 @@
 """機構計算工具箱（P54）。
 
-七個工具：螺栓（VDI 2230 簡化）、軸承壽命（ISO 281）、軸強度與撓度、平行鍵（JIS B 1301）、壓縮彈簧、
+七個工具：螺栓（JIS B 1083，可選 VDI 2230 詳細）、軸承壽命（ISO 281）、軸強度與撓度、平行鍵（JIS B 1301）、壓縮彈簧、
 O 型環溝（JIS B 2401）、油封（JIS B 2402）。每個工具是純函式：輸入 → 中間值（附公式）與判定項目。
 計算紀錄存在 calc_runs；判定項目可寫入 P34 計算書的關鍵結果。
 單位：N、mm、N·m、MPa、rpm、h；材料楊氏、剛性係數用 GPa。
@@ -109,13 +109,20 @@ MATERIAL_FIELD = _f("material", "材料", kind="material", required=False, help=
 
 TOOLS = {
     "bolt": {
-        "label": "螺栓鎖緊與強度", "group": "結合與傳動", "standard": "VDI 2230 簡化",
+        "label": "螺栓鎖緊與強度", "group": "結合與傳動", "standard": "JIS B 1083／ISO 898-1（可選 VDI 2230 詳細）",
         "fields": [
-            _f("size", "螺紋", kind="select", default="M10", options=[{"value": k, "label": k} for k in T.THREADS]),
-            _f("grade", "強度等級", kind="select", default="8.8", options=[{"value": k, "label": k} for k in T.GRADES]),
+            _f("method", "計算方法", kind="select", default="jis",
+               options=_opts({"jis": "JIS B 1083（標準，扭力係數 K）", "vdi": "VDI 2230（詳細，螺紋與承面摩擦係數）"})),
+            _f("size", "螺紋", kind="select", default="M10", options=[{"value": k, "label": k} for k in T.ALL_THREADS],
+               help="細牙依 JIS B 0205"),
+            _f("grade", "強度等級", kind="select", default="8.8", options=[{"value": k, "label": k} for k in T.GRADES],
+               help="鋼 ISO 898-1／JIS B 1051；不鏽鋼 ISO 3506／JIS B 1054（M24 以下）"),
             _f("count", "支數", "支", 4),
-            _f("mu_g", "螺紋摩擦係數 μG", "", 0.12), _f("mu_k", "承面摩擦係數 μK", "", 0.12),
-            _f("nu", "鎖緊利用率 ν", "", 0.9, help="鎖緊時等效應力達降伏強度的比例"),
+            _f("k", "扭力係數 K", "", 0.17, help="黑皮或鍍鋅塗油約 0.17，無潤滑約 0.2", show={"method": ["jis"]}),
+            _f("ratio", "鎖緊力比例", "", 0.7, help="JIS B 1083 標準鎖緊力為降伏的 70%", show={"method": ["jis"]}),
+            _f("mu_g", "螺紋摩擦係數 μG", "", 0.12, show={"method": ["vdi"]}),
+            _f("mu_k", "承面摩擦係數 μK", "", 0.12, show={"method": ["vdi"]}),
+            _f("nu", "鎖緊利用率 ν", "", 0.9, help="鎖緊時等效應力達降伏強度的比例", show={"method": ["vdi"]}),
             _f("fa", "軸向外力（合計）", "N", 0), _f("fq", "剪力（合計）", "N", 0),
             _f("mu_t", "接合面摩擦係數 μT", "", 0.15), _f("phi", "負荷係數 Φ", "", 0.2, help="外力傳到螺栓的比例，一般 0.1～0.3"),
         ],
@@ -320,7 +327,7 @@ FIT_TOOLS = {
         ],
     },
     "press_fit": {
-        "label": "干涉配合強度", "group": GROUP_FIT, "standard": "Lamé 厚壁圓筒、DIN 7190 簡化",
+        "label": "干涉配合強度", "group": GROUP_FIT, "standard": "Lamé 厚壁圓筒（配合依 JIS B 0401／ISO 286）",
         "fields": [
             _f("assembly", "組裝方式", kind="select", default="shrink", options=_opts({"shrink": "熱裝", "press": "壓入"})),
             _f("mode", "干涉量", kind="select", default="grade", options=_opts({"grade": "依孔軸公差", "direct": "直接填干涉量"})),
@@ -467,31 +474,54 @@ def _choice(inputs: dict, key: str, label: str, options) -> str:
 
 
 def _bolt(x: dict, cfg: dict, c: _Ctx) -> dict:
-    size = _choice(x, "size", "螺紋", T.THREADS)
+    method = x.get("method") or "vdi"  # 沒有 method 的舊紀錄維持 VDI 2230 算法
+    if method not in ("jis", "vdi"):
+        fail(422, "計算方法要是 JIS B 1083 或 VDI 2230")
+    size = T.norm_size(str(x.get("size") or ""))
+    if size not in T.ALL_THREADS:
+        fail(422, "螺紋不正確")
     grade = _choice(x, "grade", "強度等級", T.GRADES)
     n = _num(x, "count", "支數")
     if not float(n).is_integer():
         fail(422, "支數要是整數")
-    mu_g, mu_k = _num(x, "mu_g", "螺紋摩擦係數"), _num(x, "mu_k", "承面摩擦係數")
-    nu = _num(x, "nu", "鎖緊利用率")
-    if nu > 1:
-        fail(422, "鎖緊利用率要在 0～1 之間")
+    if method == "jis":
+        kk, ratio = _num(x, "k", "扭力係數 K"), _num(x, "ratio", "鎖緊力比例")
+        if not 0.08 <= kk <= 0.4:
+            fail(422, "扭力係數 K 要在 0.08～0.4 之間")
+        if ratio >= 1:
+            fail(422, "鎖緊力比例要在 0～1 之間")
+    else:
+        mu_g, mu_k = _num(x, "mu_g", "螺紋摩擦係數"), _num(x, "mu_k", "承面摩擦係數")
+        nu = _num(x, "nu", "鎖緊利用率")
+        if nu > 1:
+            fail(422, "鎖緊利用率要在 0～1 之間")
     fa = _num(x, "fa", "軸向外力", allow_zero=True)
     fq = _num(x, "fq", "剪力", allow_zero=True)
     mu_t = _num(x, "mu_t", "接合面摩擦係數")
     phi = _num(x, "phi", "負荷係數")
     if phi >= 1:
         fail(422, "負荷係數要小於 1")
-    p, d2, d3, a_s, s, dh = T.THREADS[size]
+    p, d2, d3, a_s, s, dh = T.ALL_THREADS[size]
     rp = T.grade_yield(grade, size)
+    if rp is None:
+        fail(422, f"{grade} 只規定到 M{T.STAINLESS_MAX_D}，{size} 請依廠商資料")
     d0 = math.sqrt(4 * a_s / math.pi)
-    k = 1.5 * d2 / d0 * (p / (math.pi * d2) + 1.155 * mu_g)
-    fm = c.out("fm", "鎖緊力 F_M", nu * rp * a_s / math.sqrt(1 + 3 * k * k), "N",
-               "ν·Rp0.2·As ÷ √(1 + 3[1.5·d2/d0·(P/(π·d2) + 1.155·μG)]²)", 0)
     dkm = (s + dh) / 2
-    c.out("rp", "降伏強度 Rp0.2", rp, "MPa", f"強度等級 {grade}")
-    c.out("ma", "鎖緊扭矩 M_A", fm * (0.16 * p + 0.58 * mu_g * d2 + mu_k * dkm / 2) / 1000, "N·m",
-          f"F_M·(0.16·P + 0.58·μG·d2 + μK·Dkm/2)，Dkm = ({s} + {dh})/2", 2)
+    if method == "jis":
+        d = T.nominal_d(size)
+        fm = c.out("fm", "標準鎖緊力 F_f", ratio * rp * a_s, "N", f"JIS B 1083：{ratio:g}·σy·As", 0)
+        c.out("rp", "降伏強度 σy", rp, "MPa", f"強度等級 {grade}")
+        c.out("ma", "鎖緊扭矩 T_f", kk * d * fm / 1000, "N·m", f"K·d·F_f，K = {kk:g}", 2)
+        # 由 K 反推等效摩擦係數（螺紋與承面相同），用來估算鎖緊時的扭轉應力
+        mu_g = mu_k = max((kk * d - 0.16 * p) / (0.58 * d2 + dkm / 2), 0.0)
+        c.out("mu_eq", "等效摩擦係數 μ", mu_g, "", "(K·d − 0.16·P) ÷ (0.58·d2 + Dkm/2)", 3)
+    else:
+        k = 1.5 * d2 / d0 * (p / (math.pi * d2) + 1.155 * mu_g)
+        fm = c.out("fm", "鎖緊力 F_M", nu * rp * a_s / math.sqrt(1 + 3 * k * k), "N",
+                   "ν·Rp0.2·As ÷ √(1 + 3[1.5·d2/d0·(P/(π·d2) + 1.155·μG)]²)", 0)
+        c.out("rp", "降伏強度 Rp0.2", rp, "MPa", f"強度等級 {grade}")
+        c.out("ma", "鎖緊扭矩 M_A", fm * (0.16 * p + 0.58 * mu_g * d2 + mu_k * dkm / 2) / 1000, "N·m",
+              f"F_M·(0.16·P + 0.58·μG·d2 + μK·Dkm/2)，Dkm = ({s} + {dh})/2", 2)
     fa1 = fa / n
     fs = c.out("fs_max", "工作時最大螺栓力", fm + phi * fa1, "N", "F_M + Φ·FA/n", 0)
     tau = fm * d2 / 2 * (p / (math.pi * d2) + 1.155 * mu_g) / (math.pi * d0**3 / 16)
@@ -504,7 +534,10 @@ def _bolt(x: dict, cfg: dict, c: _Ctx) -> dict:
     if fq > 0:
         c.check("防滑安全係數", max(fkr, 0) * mu_t * n / fq, ">=", cfg["slip_sf"], "", "殘留夾緊力 × μT × 支數 ÷ 剪力")
     c.extra["thread"] = {"pitch": p, "d2": d2, "As": a_s, "dkm": dkm}
-    return {"size": size, "grade": grade, "count": n, "mu_g": mu_g, "mu_k": mu_k, "nu": nu, "fa": fa, "fq": fq, "mu_t": mu_t, "phi": phi}
+    base = {"size": size, "grade": grade, "count": n, "fa": fa, "fq": fq, "mu_t": mu_t, "phi": phi}
+    if method == "jis":
+        return {"method": "jis", **base, "k": kk, "ratio": ratio}
+    return {**({"method": "vdi"} if x.get("method") else {}), **base, "mu_g": mu_g, "mu_k": mu_k, "nu": nu}
 
 
 def _bearing(x: dict, cfg: dict, c: _Ctx) -> dict:
@@ -1505,10 +1538,14 @@ def source_values(db: Session, tool: str, doc: Document | None, part: PurchasedP
                 put("bore", float(m.group(3)), lab)
                 put("width", float(m.group(4)), lab)
         if tool == "bolt":
-            m = re.search(r"\bM(\d{1,2})\b", text.upper())
-            if m and f"M{m.group(1)}" in T.THREADS:
-                put("size", f"M{m.group(1)}", f"外購件 {part.part_number}")
-            g = re.search(r"\b(4\.8|8\.8|10\.9|12\.9)\b", text)
+            m = re.search(r"\bM(\d{1,2})(?:\s*[X×*]\s*(\d+(?:\.\d+)?))?", text.upper())
+            if m:
+                sz = T.norm_size(f"M{m.group(1)}×{m.group(2)}") if m.group(2) else f"M{m.group(1)}"
+                if sz not in T.ALL_THREADS:
+                    sz = f"M{m.group(1)}"  # 長度（M12×40）或沒列的細牙：用粗牙
+                if sz in T.ALL_THREADS:
+                    put("size", sz, f"外購件 {part.part_number}")
+            g = re.search(r"\b(4\.8|6\.8|8\.8|10\.9|12\.9|A2-70|A4-80)\b", text.upper())
             if g:
                 put("grade", g.group(1), f"外購件 {part.part_number}")
     return {"values": vals, "fields": src}

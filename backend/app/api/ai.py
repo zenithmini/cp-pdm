@@ -155,8 +155,9 @@ def extract_part(db: DB, user: Editor, part_id: int):
 
 
 class ManualResultIn(BaseModel):
-    task: Literal["extract", "precheck", "cam_review", "ecr_review", "dr_prep", "dr_minutes", "gate_check", "training_quiz", "inquiry_eval"]
-    target_type: Literal["document", "part", "cam_case", "ecr", "dr", "gate", "training_path", "inquiry"]
+    task: Literal["extract", "precheck", "cam_review", "ecr_review", "dr_prep", "dr_minutes", "gate_check", "training_quiz", "inquiry_eval",
+                  "wi_draft"]
+    target_type: Literal["document", "part", "cam_case", "ecr", "dr", "gate", "training_path", "inquiry", "work_instruction"]
     target_id: int
     target_key: str = ""  # gate：閘門階段 key
     data: dict
@@ -186,6 +187,13 @@ def manual_result(db: DB, user: Editor, body: ManualResultIn):
         if body.task != "inquiry_eval" or body.target_type != "inquiry":
             raise HTTPException(422, "詢價只能貼回 AI 評估結果")
         return inquiry_ai.from_manual(db, user, inquiries.get(db, body.target_id, user), body.data)
+    if body.task == "wi_draft" or body.target_type == "work_instruction":
+        from app.services import assembly
+        from app.services.ai import wi_ai
+
+        if body.task != "wi_draft" or body.target_type != "work_instruction":
+            raise HTTPException(422, "作業指導書只能貼回 AI 草擬結果")
+        return wi_ai.from_manual(db, user, assembly.load_wi(db, body.target_id), body.data)
     if body.task in ("dr_prep", "dr_minutes", "gate_check") or body.target_type in ("dr", "gate"):
         from app.services import design_reviews, gates
         from app.services.ai import dr_ai

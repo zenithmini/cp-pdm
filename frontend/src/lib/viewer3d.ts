@@ -12,9 +12,26 @@ export interface ViewState {
 }
 export interface PartNode {
   key: string;
+  /** P95：穩定的零件路徑（祖先名稱＋同名序號），重新載入或改版後不變，可以存起來 */
+  path: string;
   title: string;
   count: number;
   children?: PartNode[];
+}
+/** P95：作業指導書步驟畫面 */
+export interface StepState {
+  pos: number[];
+  target: number[];
+  hidden: string[];
+  highlight: string[];
+  explode: { f: number; level: "top" | "all" };
+  section: SectionState | null;
+}
+/** 自動產生步驟用：一個可安裝的單元 */
+export interface PartUnit {
+  path: string;
+  title: string;
+  center: number[];
 }
 export interface Pick {
   point: THREE.Vector3;
@@ -29,6 +46,7 @@ export interface SectionState {
   flip: boolean;
 }
 
+const STEP_COLOR = 0x1e40af;
 const AXES: Record<Axis, THREE.Vector3> = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const PRESETS: Record<ViewPreset, THREE.Vector3> = {
   front: new THREE.Vector3(0, 0, 1),
@@ -86,6 +104,10 @@ export class Viewer3D {
   private stencils: THREE.Mesh[] = [];
   private rest = new Map<THREE.Object3D, THREE.Vector3>();
   private highlighted: THREE.Mesh[] = [];
+  private stepMeshes = new Set<THREE.Mesh>();
+  private stepPaths: string[] = [];
+  private explodeState: { f: number; level: "top" | "all" } = { f: 0, level: "top" };
+  private paths: Map<string, THREE.Object3D> | null = null;
   private disposed = false;
 
   constructor(mount: HTMLElement) {
@@ -146,12 +168,14 @@ export class Viewer3D {
     obj.traverse((o) => {
       if (!this.rest.has(o)) this.rest.set(o, o.position.clone());
     });
+    this.paths = null;
     this.measureBounds();
     if (fit) this.view("iso", false);
   }
 
   remove(obj: THREE.Object3D) {
     this.root.remove(obj);
+    this.paths = null;
     this.measureBounds();
   }
 
@@ -230,11 +254,11 @@ export class Viewer3D {
       if (!meshes) return null;
       const title = o.name || ((o as THREE.Mesh).isMesh ? "零件" : "未命名");
       if ((o as THREE.Mesh).isMesh || (kids.length === 1 && (kids[0] as THREE.Mesh).isMesh && !kids[0].children.some((c) => !c.userData.helper)))
-        return { key: o.uuid, title, count: 1 };
+        return { key: o.uuid, path: this.pathOf(o), title, count: 1 };
       const children = kids.map(node).filter((x): x is PartNode => !!x);
       // 沒有名稱、只有一個子節點的群組直接往下展開
       if (!o.name && children.length === 1) return children[0];
-      return { key: o.uuid, title, count: meshes, children };
+      return { key: o.uuid, path: this.pathOf(o), title, count: meshes, children };
     };
     const out: PartNode[] = [];
     for (const m of this.root.children) {
@@ -242,6 +266,118 @@ export class Viewer3D {
       if (n) out.push(n);
     }
     return out;
+  }
+
+  /** 物件的穩定路徑：從模型根往下，每層「名稱#同名序號」（沒有名稱用 _） */
+  pathOf(o: THREE.Object3D): string {
+    const segs: string[] = [];
+    let x: THREE.Object3D | null = o;
+    while (x && x !== this.root) {
+      const parent: THREE.Object3D | null = x.parent;
+      const name = x.name || "_";
+      const same = parent ? parent.children.filter((c) => !c.userData.helper && (c.name || "_") === name) : [x];
+      segs.unshift(`${name}#${same.indexOf(x) + 1}`);
+      x = parent;
+    }
+    return segs.join("/");
+  }
+
+  byPath(path: string): THREE.Object3D | undefined {
+    if (!this.paths) {
+      this.paths = new Map();
+      for (const c of this.root.children) c.traverse((o) => !o.userData.helper && this.paths!.set(this.pathOf(o), o));
+    }
+    return this.paths.get(path);
+  }
+
+  /** 零件（組立樹的末端節點）的物件 */
+  leaves(): THREE.Object3D[] {
+    const out: THREE.Object3D[] = [];
+    const walk = (ns: PartNode[]) => ns.forEach((n) => (n.children?.length ? walk(n.children) : out.push(this.object(n.key)!)));
+    walk(this.tree());
+    return out.filter(Boolean);
+  }
+
+  /** 點到的網格屬於哪個零件 */
+  leafOf(mesh: THREE.Object3D): THREE.Object3D | null {
+    const set = new Set(this.leaves());
+    let o: THREE.Object3D | null = mesh;
+    while (o) {
+      if (set.has(o)) return o;
+      o = o.parent;
+    }
+    return null;
+  }
+
+  /** 可安裝的單元：top＝爆炸圖的第一層（子組立），all＝每個零件；附外框中心（自動產生步驟排序用） */
+  units(level: "top" | "all"): PartUnit[] {
+    const saved = this.explodeState;
+    this.explode(0, "top");
+    const objs = level === "all" ? this.leaves() : this.topNodes();
+    const out = objs.map((o) => {
+      const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
+      return { path: this.pathOf(o), title: partName(o) || "零件", center: [c.x, c.y, c.z] };
+    });
+    this.explode(saved.f, saved.level);
+    return out;
+  }
+
+  private topNodes(): THREE.Object3D[] {
+    let top: THREE.Object3D = this.root;
+    while (top.children.filter((c) => !c.userData.helper).length === 1) top = top.children.find((c) => !c.userData.helper)!;
+    return top.children.filter((c) => !c.userData.helper && meshesOf(c).length);
+  }
+
+  private visibleChain(o: THREE.Object3D): boolean {
+    let x: THREE.Object3D | null = o;
+    while (x && x !== this.root) {
+      if (!x.visible) return false;
+      x = x.parent;
+    }
+    return true;
+  }
+
+  /** 本步新裝零件以藍色標示 */
+  setStepParts(paths: string[]) {
+    for (const m of this.stepMeshes) for (const mat of materials(m)) (mat as THREE.MeshStandardMaterial).emissive?.setHex(0x000000);
+    this.stepMeshes = new Set();
+    this.stepPaths = [...paths];
+    for (const p of paths) {
+      const o = this.byPath(p);
+      if (o) for (const m of meshesOf(o)) this.stepMeshes.add(m);
+    }
+    for (const m of this.stepMeshes) for (const mat of materials(m)) (mat as THREE.MeshStandardMaterial).emissive?.setHex(STEP_COLOR);
+  }
+
+  getStepParts(): string[] {
+    return [...this.stepPaths];
+  }
+
+  /** 目前畫面：視角、隱藏的零件、本步零件、爆炸、剖面 */
+  captureState(): StepState {
+    const hidden = this.leaves().filter((o) => !this.visibleChain(o)).map((o) => this.pathOf(o));
+    return { ...this.getView(), hidden, highlight: this.getStepParts(), explode: { ...this.explodeState }, section: this.section ? { ...this.section } : null };
+  }
+
+  /** 套用步驟畫面 */
+  applyState(s: StepState, animate = false) {
+    this.root.traverse((o) => {
+      if (o !== this.root && !o.userData.helper) o.visible = true;
+    });
+    for (const p of s.hidden) {
+      const o = this.byPath(p);
+      if (o) o.visible = false;
+    }
+    this.setStepParts(s.highlight);
+    this.explode(s.explode?.f ?? 0, s.explode?.level ?? "top");
+    this.setSection(s.section ?? null);
+    this.setView(s, animate);
+  }
+
+  /** 物件與祖先都顯示中 */
+  isShown(key: string): boolean {
+    const o = this.object(key);
+    return !!o && this.visibleChain(o);
   }
 
   object(key: string): THREE.Object3D | undefined {
@@ -255,7 +391,8 @@ export class Viewer3D {
 
   /** 選取零件時高亮（自發光） */
   highlight(key: string | null) {
-    for (const m of this.highlighted) for (const mat of materials(m)) (mat as THREE.MeshStandardMaterial).emissive?.setHex(0x000000);
+    for (const m of this.highlighted)
+      for (const mat of materials(m)) (mat as THREE.MeshStandardMaterial).emissive?.setHex(this.stepMeshes.has(m) ? STEP_COLOR : 0x000000);
     this.highlighted = [];
     if (!key) return;
     const o = this.object(key);
@@ -274,17 +411,14 @@ export class Viewer3D {
 
   /** factor 0～1；level=top 只拆第一層，all 拆到每個零件 */
   explode(factor: number, level: "top" | "all") {
+    this.explodeState = { f: factor, level };
     for (const [o, p] of this.rest) o.position.copy(p);
     this.root.updateMatrixWorld(true);
     if (factor <= 0) return;
     let nodes: THREE.Object3D[];
+    // top：往下找第一個有多個子節點的層
     if (level === "all") nodes = meshesOf(this.root);
-    else {
-      let top: THREE.Object3D = this.root;
-      // 往下找第一個有多個子節點的層
-      while (top.children.filter((c) => !c.userData.helper).length === 1) top = top.children.find((c) => !c.userData.helper)!;
-      nodes = top.children.filter((c) => !c.userData.helper && meshesOf(c).length);
-    }
+    else nodes = this.topNodes();
     const centers = nodes.map((n) => new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3()));
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];

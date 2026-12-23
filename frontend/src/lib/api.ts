@@ -1219,7 +1219,7 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training" | "inquiry";
+export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training" | "inquiry" | "wi";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
   features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
@@ -1227,7 +1227,7 @@ export interface AiStatus {
   auto_extract: boolean;
 }
 export interface ManualPayload {
-  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check" | "training_quiz" | "inquiry_eval";
+  task: "ask" | "extract" | "summary" | "precheck" | "translate" | "cam_review" | "cam_merge" | "ecr_review" | "dr_prep" | "dr_minutes" | "gate_check" | "training_quiz" | "inquiry_eval" | "wi_draft";
   prompt: string;
   expects_json: boolean;
   schema: Record<string, unknown> | null;
@@ -7055,6 +7055,84 @@ export interface WiStep {
   image_w: number;
   image_h: number;
   checks: WiCheck[];
+  /** P95 */
+  view3d: WiView3d | null;
+  bom_items: WiBomItem[];
+  fasteners: WiFastener[];
+  /** 送出時依螺絲產生扭力檢查項（不儲存） */
+  torque_checks?: boolean;
+}
+/** P95：步驟 3D 畫面 */
+export interface WiView3d {
+  pos: number[];
+  target: number[];
+  hidden: string[];
+  highlight: string[];
+  explode: { f: number; level: "top" | "all" };
+  section: { axis: "x" | "y" | "z"; pos: number; flip: boolean } | null;
+}
+export interface WiBomItem {
+  line_id: number | null;
+  find_no: string;
+  number: string;
+  name: string;
+  qty: number;
+  unit: string;
+  document_id: number | null;
+}
+export interface WiFastener {
+  size: string;
+  grade: string;
+  qty: number;
+  torque: number | null;
+  note: string;
+}
+export interface WiBomLine extends WiBomItem {
+  kind: string;
+  used: number;
+  steps: number[];
+  state: "ok" | "missing" | "short" | "over";
+}
+export interface WiBomUsage {
+  lines: WiBomLine[];
+  extra: (WiBomItem & { seq: number })[];
+  warnings: string[];
+  summary: { total: number; missing: number; mismatch: number; extra: number };
+}
+export interface TorqueTable {
+  grades: string[];
+  tol: number;
+  rows: { size: string; values: Record<string, number> }[];
+  /** JIS B 1083：T = K·d·Ff，Ff = ratio·σy·As */
+  basis?: { standard: string; k: number; ratio: number };
+}
+export interface WiModel {
+  is_model: boolean;
+  url: string;
+  ext: string;
+  fallback: { url: string; ext: string } | null;
+  version: { id: number; label: string };
+  document_id: number;
+  stale: boolean;
+}
+export interface WiAiStep {
+  seq: number;
+  body: string;
+  caution: string;
+  tools: string;
+  checks: WiCheck[];
+  refs: number[];
+}
+export interface WiAiDraft {
+  id: number;
+  wi_id: number;
+  status: "draft" | "applied" | "dismissed";
+  data: { steps: WiAiStep[]; notes: { text: string; refs: number[] }[] };
+  sources: { n: number; type: string; type_label: string; number: string; title: string; link: string }[];
+  provider: string;
+  model: string;
+  created_by: string;
+  created_at: string | null;
 }
 export interface WiDocBrief {
   id: number;
@@ -7090,6 +7168,9 @@ export interface WorkInstruction extends WorkInstructionBrief {
   note: string;
   steps: WiStep[];
   problems: string[];
+  /** P95：用料檢查等提醒（不擋發行） */
+  warnings: string[];
+  model: WiModel | null;
 }
 export interface DocumentWorkInstruction {
   document: WiDocBrief;
@@ -7142,6 +7223,7 @@ export interface AssemblyRecordBrief {
 export interface AssemblyRecord extends AssemblyRecordBrief {
   based_on_revision: string | null;
   steps: AssemblyStep[];
+  model: WiModel | null;
   deviation_note: string;
   deviation_by: string;
 }
@@ -7168,6 +7250,8 @@ export interface MachineAssemblyStatus {
 }
 export interface AssemblySettings {
   ship_check: "off" | "warn" | "block";
+  /** P95 鎖緊扭力表 */
+  torque?: TorqueTable;
 }
 
 /** 檢查項規格範圍（前端即時判定用，與後端 assembly.limits 一致） */

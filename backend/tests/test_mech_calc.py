@@ -55,6 +55,16 @@ def test_tools_and_numeric_examples(client, admin, eng, make_user):
     o = outs(r)
     assert o["fm"] == approx(29609, rel=0.01) and o["ma"] == approx(49.7, rel=0.01)
     assert r["ok"] and checks(r)["防滑安全係數"]["value"] == approx(4.20, rel=0.01)
+    # JIS B 1083：F_f = 0.7·σy·As、T = K·d·F_f；細牙、不鏽鋼、新強度等級
+    j = {**BOLT, "method": "jis", "size": "M8", "grade": "10.9", "k": 0.17, "ratio": 0.7}
+    o = outs(calc(client, viewer, "bolt", j))
+    assert o["fm"] == approx(0.7 * 940 * 36.6, rel=1e-3) and o["ma"] == approx(32.7, abs=0.1) and 0.1 < o["mu_eq"] < 0.15
+    o = outs(calc(client, viewer, "bolt", {**j, "size": "M10x1.25"}))
+    assert o["fm"] == approx(0.7 * 940 * 61.2, rel=1e-3)
+    for g in ("4.8", "6.8", "A2-70"):
+        assert outs(calc(client, viewer, "bolt", {**j, "grade": g}))["fm"] > 0
+    calc(client, viewer, "bolt", {**j, "size": "M30", "grade": "A4-80"}, 422)
+    assert outs(calc(client, viewer, "bolt", {**BOLT, "method": "vdi"}))["ma"] == approx(49.7, rel=0.01)
 
     r = calc(client, viewer, "bearing", BEARING)
     assert outs(r)["l10h"] == approx(27338, rel=0.005) and r["ok"]

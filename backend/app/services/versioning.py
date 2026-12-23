@@ -96,7 +96,7 @@ def _new_version(
 
 # ---------------------------------------------------------------- 版次與編號
 
-# ASME Y14.35：版次字母不使用 I、O、Q、S、X、Z，避免和數字混淆
+# 版次字母不使用 I、O、Q、S、X、Z，避免和數字 1、0、5、2 或乘號混淆
 REVISION_LETTERS = [c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if c not in "IOQSXZ"]
 
 

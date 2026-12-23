@@ -128,6 +128,7 @@ export default function AssemblyRecordPage() {
         <WiStepView
           key={s.seq}
           step={s}
+          model={r.model}
           extra={
             <>
               <Table<AssemblyCheck>

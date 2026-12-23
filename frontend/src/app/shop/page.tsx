@@ -25,6 +25,7 @@ import { GaugeSelect, useGaugeOverride } from "@/components/Gauges";
 import ShopGaugeView from "@/components/ShopGaugeView";
 import { SpecialTag } from "@/components/ControlPlan";
 import ServiceOrderView from "@/components/ServiceOrderView";
+import Step3DButton from "@/components/wi/Step3D";
 import MachineParams from "@/components/MachineParams";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import {
@@ -1015,7 +1016,22 @@ function AssemblyView({ recordId, stepSeq, online }: { recordId: number; stepSeq
               <div style={{ flex: 1, minWidth: 280, fontSize: 21 }}>
                 {step.body && <div style={{ whiteSpace: "pre-wrap", marginBottom: 8 }}>{step.body}</div>}
                 {step.tools && <div><b>工具／治具：</b>{step.tools}</div>}
-                {step.parts && <div><b>零件：</b>{step.parts}</div>}
+                {(step.bom_items ?? []).length > 0 && (
+                  <div data-testid="asm-step-items">
+                    <b>零件：</b>
+                    {step.bom_items.map((x) => `${x.find_no ? x.find_no + " " : ""}${x.name || x.number} × ${x.qty}`).join("；")}
+                  </div>
+                )}
+                {step.parts && <div><b>{(step.bom_items ?? []).length ? "其他零件" : "零件"}：</b>{step.parts}</div>}
+                {(step.fasteners ?? []).length > 0 && (
+                  <div data-testid="asm-step-fasteners">
+                    <b>螺絲：</b>
+                    {step.fasteners.map((f) => `${f.size} ${f.grade} × ${f.qty}${f.torque != null ? `　${f.torque} N·m` : ""}${f.note ? `（${f.note}）` : ""}`).join("；")}
+                  </div>
+                )}
+                <div style={{ marginTop: 8 }}>
+                  <Step3DButton model={rec.model} view={step.view3d ?? null} title={`步驟 ${step.seq}　${step.title}`} />
+                </div>
               </div>
             </div>
           </div>
