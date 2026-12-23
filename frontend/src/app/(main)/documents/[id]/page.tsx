@@ -791,6 +791,9 @@ export default function DocumentPage() {
                     <Link href={`/preload/specs/${doc.id}`} data-testid="doc-preload-spec">
                       凸輪預壓規格（本機種）
                     </Link>
+                    <Link href={`/clamp/specs/${doc.id}`} data-testid="doc-clamp-spec">
+                      夾緊器規格（本機種）
+                    </Link>
                     <DocMachines documentId={doc.id} />
                   </Space>
                 ) : null,

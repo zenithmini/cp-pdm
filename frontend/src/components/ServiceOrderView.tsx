@@ -30,6 +30,7 @@ import { CheckTable, DeviationTag, DiffView, ParamSaveModal } from "@/components
 import PartSearchSelect from "@/components/PartSearchSelect";
 import QualityFromSource from "@/components/QualityFromSource";
 import ServicePreloadCard from "@/components/preload/ServicePreloadCard";
+import ServiceClampCard from "@/components/clamp/ServiceClampCard";
 import SignaturePad from "@/components/SignaturePad";
 import {
   api,
@@ -407,6 +408,7 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
       </Card>
 
       <ServicePreloadCard orderId={o.id} canWork={!!work} tablet={tablet} />
+      <ServiceClampCard orderId={o.id} canWork={!!work} tablet={tablet} />
 
       {o.type === "calibration" && (
         <Card

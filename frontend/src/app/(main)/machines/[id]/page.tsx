@@ -13,6 +13,7 @@ import MachineAssembly from "@/components/MachineAssembly";
 import MachineShipPackage from "@/components/MachineShipPackage";
 import MachinePrecision from "@/components/MachinePrecision";
 import MachinePreload from "@/components/MachinePreload";
+import MachineClamp from "@/components/MachineClamp";
 import MachineService from "@/components/MachineService";
 import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
@@ -274,6 +275,7 @@ export default function MachinePage() {
       <MachineAssembly serial={m.serial} key={`asm-${m.status}`} />
 
       <MachinePreload machineId={m.id} modelId={m.model.id} />
+      <MachineClamp machineId={m.id} modelId={m.model.id} />
 
       <MachinePrecision machineId={m.id} modelId={m.model.id} />
 

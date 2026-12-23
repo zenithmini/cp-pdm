@@ -7143,8 +7143,8 @@ export interface ShopSettings {
 
 // ---------------------------------------------------------------- 組立作業指導書與組裝紀錄（P75）
 
-export type WiCheckKind = "torque" | "measure" | "check" | "text" | "preload";
-export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄", preload: "預壓調整" };
+export type WiCheckKind = "torque" | "measure" | "check" | "text" | "preload" | "clamp";
+export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄", preload: "預壓調整", clamp: "夾緊測試" };
 export interface WiCheck {
   key: string;
   label: string;
@@ -7428,7 +7428,7 @@ export interface ShipRecordItem {
   record: Pick<AssemblyRecordBrief, "id" | "number" | "status" | "done" | "step_total" | "fail" | "deviation" | "completed_by" | "completed_at"> | null;
 }
 export interface ShipSection {
-  key: "cert" | "config" | "final_test" | "assembly" | "precision" | "docs" | "spares" | "translation";
+  key: "cert" | "config" | "final_test" | "assembly" | "precision" | "clamp" | "docs" | "spares" | "translation";
   label: string;
   status: ShipSectionStatus;
   test_id?: number | null; // P97 精度檢驗
@@ -9531,4 +9531,172 @@ export interface PreloadStats {
   torque_mean: number[];
   theory_coef: number | null;
   history: PreloadHistoryCoef;
+}
+
+// ---------------------------------------------------------------- 夾緊與剎車扭矩測試（P100）
+
+export type ClampItemKey = "holding" | "shift" | "timing" | "leak" | "cycles";
+export type ClampType = "hydraulic" | "pneumatic" | "spring" | "electromagnetic";
+export const CLAMP_ITEMS: Record<ClampItemKey, string> = {
+  holding: "保持扭矩",
+  shift: "夾緊角度偏移",
+  timing: "夾緊／釋放動作時間",
+  leak: "壓力與洩漏",
+  cycles: "耐久動作",
+};
+export const CLAMP_TYPES: Record<ClampType, string> = {
+  hydraulic: "液壓夾緊",
+  pneumatic: "氣壓夾緊",
+  spring: "彈簧夾緊（油壓釋放）",
+  electromagnetic: "電磁剎車",
+};
+// 各項容許值：key → [中文, 單位]
+export const CLAMP_LIMITS: Record<ClampItemKey, Record<string, [string, string]>> = {
+  holding: { min: ["保持扭矩下限", "N·m"], sf_min: ["安全係數下限", ""], threshold: ["滑動門檻", "″"] },
+  shift: { max: ["角度偏移上限", "″"] },
+  timing: { clamp_max: ["夾緊時間上限", "ms"], release_max: ["釋放時間上限", "ms"], count: ["量測次數", "次"] },
+  leak: { hold_min: ["保壓時間", "min"], drop_max: ["壓降上限", "MPa"], p_min: ["供給壓力下限", "MPa"], p_max: ["供給壓力上限", "MPa"] },
+  cycles: { count_min: ["動作次數下限", "次"], decay_max: ["保持扭矩衰退上限", "%"] },
+};
+export const CLAMP_STATUS: Record<string, { label: string; color: string }> = {
+  open: { label: "測試中", color: "processing" },
+  accepted: { label: "已接受", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export const CLAMP_JUDGE = PRELOAD_JUDGE;
+export type ClampItemSpec = { enabled: boolean; required: boolean } & Record<string, number | boolean | null>;
+export interface Clamper {
+  key: string;
+  name: string;
+  axis: string;
+  type: ClampType;
+  design_torque: number | null;
+  pressure: number | null;
+  indicator_r: number;
+  calc: { id: number; number: string } | null;
+  items: Record<ClampItemKey, ClampItemSpec>;
+}
+export interface ClampSpecOut {
+  model: { id: number; doc_number: string; title: string };
+  spec: { clampers: Clamper[]; note: string; rev: number } | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+export interface ClampData {
+  unit: "um" | "sec";
+  holding: number[][];
+  shift: number[];
+  timing: { clamp: number[]; release: number[] };
+  leak: { supply: number | null; p_start: number | null; p_end: number | null; minutes: number | null };
+  cycles: { count: number | null; holding_after: number | null };
+}
+export interface ClampHolding {
+  curve: number[][];
+  slip_torque: number;
+  slipped: boolean;
+  max_torque: number;
+  stiffness: number | null;
+  threshold: number;
+  min: number | null;
+  sf: number | null;
+  judge: string;
+  notes: string[];
+}
+export interface ClampTiming {
+  mean: number;
+  max: number;
+  range: number;
+  count: number;
+}
+export interface ClampResults {
+  holding?: ClampHolding;
+  shift?: { values: number[]; max: number; judge: string };
+  timing?: { clamp?: ClampTiming; release?: ClampTiming; judge: string };
+  leak?: { supply: number | null; drop: number; minutes: number; per_min: number | null; judge: string };
+  cycles?: { count: number; holding_after: number | null; decay: number | null; judge: string };
+  _missing?: string[];
+}
+export interface ClampItem {
+  clamper: Clamper;
+  type_label: string;
+  data: ClampData | null;
+  results: ClampResults | null;
+  judge: string;
+  judge_label: string;
+  note: string;
+  photo_url: string | null;
+  by: string | null;
+  at: string | null;
+}
+export interface ClampBrief {
+  id: number;
+  number: string;
+  kind: "assembly" | "ship" | "service";
+  kind_label: string;
+  status: string;
+  status_label: string;
+  result: string;
+  result_label: string;
+  machine: { id: number; serial: string; customer: string };
+  model_document_id: number | null;
+  judge: string;
+  judge_label: string;
+  summary: string;
+  holding: Record<string, number>;
+  measured: number;
+  clampers: number;
+  assembly_record_id: number | null;
+  service_order_id: number | null;
+  created_by: string | null;
+  created_at: string | null;
+  accepted_at: string | null;
+}
+export interface ClampDecay {
+  key: string;
+  name: string;
+  base: number | null;
+  base_number: string;
+  now: number | null;
+  decay: number | null;
+}
+export interface ClampTest extends ClampBrief {
+  spec: { clampers: Clamper[]; note: string; rev: number };
+  items: ClampItem[];
+  missing: string[];
+  deviation_note: string;
+  note: string;
+  cancel_reason: string;
+  accepted_by: string | null;
+  assembly: { id: number; number: string; step_seq: number } | null;
+  service_order: { id: number; number: string } | null;
+  machine_history: ClampBrief[];
+  decay: ClampDecay[];
+  can_edit: boolean;
+  can_reopen: boolean;
+  can_approve: boolean;
+}
+export interface ClampPreview {
+  key: string;
+  data: ClampData;
+  results: ClampResults;
+  judge: string;
+}
+export interface ClampStatClamper {
+  key: string;
+  name: string;
+  type_label: string;
+  design_torque: number | null;
+  count: number;
+  fail: number;
+  fail_rate: number | null;
+  holding: number[];
+  sf: number[];
+  clamp_ms: number[];
+  release_ms: number[];
+}
+export interface ClampStats {
+  count: number;
+  deviation: number;
+  service: number;
+  clampers: ClampStatClamper[];
 }

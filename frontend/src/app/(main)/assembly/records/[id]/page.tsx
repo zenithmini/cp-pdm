@@ -23,7 +23,7 @@ function fmt(at: string | null | undefined) {
   return at ? dayjs(at).format("YYYY-MM-DD HH:mm") : "";
 }
 
-function PreloadOpen({ recordId, seq, k, text, canOpen }: { recordId: number; seq: number; k: string; text?: string; canOpen: boolean }) {
+function PreloadOpen({ recordId, seq, k, text, canOpen, clamp }: { recordId: number; seq: number; k: string; text?: string; canOpen: boolean; clamp?: boolean }) {
   const router = useRouter();
   const { message } = App.useApp();
   return (
@@ -32,17 +32,17 @@ function PreloadOpen({ recordId, seq, k, text, canOpen }: { recordId: number; se
       {canOpen && (
         <Button
           size="small"
-          data-testid="asm-preload-web"
+          data-testid={clamp ? "asm-clamp-web" : "asm-preload-web"}
           onClick={async () => {
             try {
-              const p = await api<{ id: number }>(`/api/assembly/records/${recordId}/steps/${seq}/preload?key=${encodeURIComponent(k)}`, { method: "POST" });
-              router.push(`/preload/${p.id}`);
+              const p = await api<{ id: number }>(`/api/assembly/records/${recordId}/steps/${seq}/${clamp ? "clamp" : "preload"}?key=${encodeURIComponent(k)}`, { method: "POST" });
+              router.push(clamp ? `/clamp/${p.id}` : `/preload/${p.id}`);
             } catch (e) {
               message.error((e as Error).message);
             }
           }}
         >
-          {text ? "查看預壓調整" : "開啟預壓調整"}
+          {clamp ? (text ? "查看夾緊測試" : "開啟夾緊測試") : text ? "查看預壓調整" : "開啟預壓調整"}
         </Button>
       )}
     </>
@@ -179,8 +179,8 @@ export default function AssemblyRecordPage() {
                     title: "實測／內容",
                     width: 120,
                     render: (_, c) =>
-                      c.kind === "preload" ? (
-                        <PreloadOpen recordId={r.id} seq={s.seq} k={c.key} text={c.entry?.text} canOpen={r.status === "in_progress" || !!c.entry} />
+                      c.kind === "preload" || c.kind === "clamp" ? (
+                        <PreloadOpen recordId={r.id} seq={s.seq} k={c.key} text={c.entry?.text} canOpen={r.status === "in_progress" || !!c.entry} clamp={c.kind === "clamp"} />
                       ) : c.entry ? (
                         c.entry.value != null ? `${c.entry.value} ${c.unit}` : c.entry.text || ""
                       ) : (

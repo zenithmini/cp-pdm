@@ -78,6 +78,15 @@ function SectionDetail({ s }: { s: ShipSection }) {
       </div>
     );
   }
+  if (s.key === "clamp" && s.test_id) {
+    return (
+      <div style={{ marginTop: 4 }}>
+        <Link href={`/clamp/${s.test_id}`} data-testid="ship-clamp-link">
+          開啟夾緊測試單
+        </Link>
+      </div>
+    );
+  }
   if ((s.key === "final_test" || s.key === "assembly") && s.items?.length) {
     return (
       <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
