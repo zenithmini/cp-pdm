@@ -6,7 +6,7 @@ import pytest
 from openpyxl import load_workbook
 from pypdf import PdfReader
 
-from app.services import clamp_test as ct
+from app.services import clamping as ct
 from tests.p3_helpers import make_group
 from tests.test_rotary_drive import CLAMP
 from tests.test_ship_docs import A, finish_records, machine, make_wi, sec, setup

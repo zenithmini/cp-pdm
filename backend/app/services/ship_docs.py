@@ -292,9 +292,9 @@ def preview(db: Session, m: Machine) -> dict:
 
     ps = precision.ship_section(db, m)
     sections.append(_section("precision", "出貨精度檢驗報告", ps["status"], ps["note"], test_id=ps["test_id"]))
-    from app.services import clamp_test
+    from app.services import clamping
 
-    cs = clamp_test.ship_section(db, m)
+    cs = clamping.ship_section(db, m)
     sections.append(_section("clamp", "夾緊與剎車測試報告", cs["status"], cs["note"], test_id=cs["test_id"]))
     revs = _config_revs(m)
     lang = machine_lang(m)
@@ -779,10 +779,10 @@ def build(db: Session, p: ShipPackage, m: Machine, pv: dict, cfg: dict) -> tuple
         pdf, _ = precision.report_pdf(db, precision.load(db, sec["precision"]["test_id"]))
         parts.append((L("出貨精度檢驗報告"), f"03b_{F('出貨精度檢驗報告')}.pdf", pdf, note("precision")))
     if sec.get("clamp", {}).get("test_id") and sec["clamp"]["status"] == "ok":
-        from app.services import clamp_test
+        from app.services import clamping
 
         parts.append((L("夾緊與剎車測試報告"), f"03d_{F('夾緊與剎車測試報告')}.pdf",
-                      clamp_test.report_pdf(db, clamp_test.load(db, sec["clamp"]["test_id"])), note("clamp")))
+                      clamping.report_pdf(db, clamping.load(db, sec["clamp"]["test_id"])), note("clamp")))
     if cfg.get("include_comp_report"):
         from app.services import index_comp
 

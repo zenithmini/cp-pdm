@@ -11,7 +11,7 @@ from app.api.common import disposition
 from app.deps import DB, CurrentUser, Editor
 from app.models import ClampTest
 from app.services import assembly as asm
-from app.services import clamp_test as ct
+from app.services import clamping as ct
 from app.services import service as sv
 
 router = APIRouter(tags=["clamp"])
@@ -113,21 +113,21 @@ def machine_tests(db: DB, _: CurrentUser, mid: int):
 def create_test(db: DB, user: Editor, mid: int, body: CreateIn):
     t = ct.create(db, user, ct.load_machine(db, mid), "ship", note=body.note)
     db.commit()
-    return ct.test_out(db, ct.load(db, t.id), user)
+    return ct.view(db, ct.load(db, t.id), user)
 
 
 @router.post("/api/assembly/records/{rid}/steps/{seq}/clamp")
 def from_assembly(db: DB, user: Editor, rid: int, seq: int, key: str):
     t = ct.for_assembly(db, user, asm.load_record(db, rid), seq, key)
     db.commit()
-    return ct.test_out(db, ct.load(db, t.id), user)
+    return ct.view(db, ct.load(db, t.id), user)
 
 
 @router.post("/api/service/orders/{oid}/clamp")
 def from_service(db: DB, user: Editor, oid: int):
     t = ct.for_service(db, user, sv.load(db, oid))
     db.commit()
-    return ct.test_out(db, ct.load(db, t.id), user)
+    return ct.view(db, ct.load(db, t.id), user)
 
 
 @router.get("/api/service/orders/{oid}/clamp")
@@ -139,13 +139,13 @@ def service_test(db: DB, _: CurrentUser, oid: int):
 
 @router.get(P + "/{tid}")
 def get_test(db: DB, user: CurrentUser, tid: int):
-    return ct.test_out(db, ct.load(db, tid), user)
+    return ct.view(db, ct.load(db, tid), user)
 
 
 def _fresh(db, user, tid: int) -> dict:
     db.commit()
     db.expire_all()
-    return ct.test_out(db, ct.load(db, tid), user)
+    return ct.view(db, ct.load(db, tid), user)
 
 
 @router.post(P + "/{tid}/preview")

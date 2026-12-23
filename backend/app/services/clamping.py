@@ -775,7 +775,7 @@ def decay(t: ClampTest, history: list[dict]) -> list[dict]:
     return out
 
 
-def test_out(db: Session, t: ClampTest, user: User | None = None) -> dict:
+def view(db: Session, t: ClampTest, user: User | None = None) -> dict:
     from app.services import ship_docs
 
     a = db.get(AssemblyRecord, t.assembly_record_id) if t.assembly_record_id else None
