@@ -1,4 +1,4 @@
-"""公差疊加分析（P38）。"""
+"""公差疊加分析（P38；P96 幾何公差、一般公差、蒙地卡羅、公差分配、範本與計算書）。"""
 
 from typing import Literal
 
@@ -28,6 +28,17 @@ class ItemIn(BaseModel):
     lower_tol: Num = None
     document_id: int | None = None
     note: str = ""
+    kind: Literal["dim", "gdt", "general"] = "dim"
+    gdt_type: str = ""
+    gdt_value: Num = None
+    general_class: str = ""
+    dist: Literal["normal", "uniform", "triangular", "skew"] = "normal"
+    cpk: Num = None
+    mean_shift: Num = None
+    spc_id: int | None = None
+    adjust: bool = False
+    cost_grade: Literal[1, 2, 3] = 2
+    alpha: Num = None
 
 
 class StackIn(BaseModel):
@@ -38,6 +49,11 @@ class StackIn(BaseModel):
     req_lower: Num = None
     req_upper: Num = None
     from_bom: bool = False
+    template: str = ""
+    delta_t: Num = None
+    mc_runs: int | None = None
+    mc_seed: int | None = None
+    shim_step: Num = None
     items: list[ItemIn] = []
 
 
@@ -47,13 +63,24 @@ class StackUpdate(BaseModel):
     unit: str | None = None
     req_lower: Num = None
     req_upper: Num = None
+    delta_t: Num = None
+    mc_runs: int | None = None
+    mc_seed: int | None = None
+    shim_step: Num = None
     items: list[ItemIn] | None = None
 
 
 class CalcIn(BaseModel):
     req_lower: Num = None
     req_upper: Num = None
+    delta_t: Num = None
     items: list[ItemIn] = []
+
+
+class ToCalcIn(BaseModel):
+    calc_document_id: int | None = None
+    doc_number: str | None = None
+    title: str | None = None
 
 
 def _list(db, user, q, project_id, result, stale, mine):
@@ -82,7 +109,18 @@ def dims(db: DB, _: CurrentUser, document_id: int):
 def calc(db: DB, _: CurrentUser, body: CalcIn):
     lo, hi = ts.clean_requirement(body.req_lower, body.req_upper)
     rows = ts.clean_items(db, [i.model_dump() for i in body.items])
-    return ts.calculate(rows, lo, hi)
+    sp = ts._usable(ts.spc_stats(db, rows))
+    out = ts.calculate(rows, lo, hi, spc=sp)
+    dt = ts._num(body.delta_t, "溫度差 ΔT")
+    out["hot"] = ts.calculate(rows, lo, hi, dt, sp) if dt and any(r["alpha"] for r in rows) else None
+    out["items"] = rows  # 換算後的上下限（一般公差、幾何公差、配合代號）
+    return out
+
+
+@router.get("/tolerance-stacks/templates")
+def templates(_: CurrentUser):
+    return {"items": ts.templates_out(), "gdt_types": [{"value": k, "label": v[0], "symbol": v[1], "note": ts.GDT_NOTE[v[2]]}
+                                                         for k, v in ts.GDT_TYPES.items()]}
 
 
 @router.post("/tolerance-stacks", status_code=201)
@@ -139,6 +177,30 @@ def copy(db: DB, user: Editor, sid: int):
     db.commit()
     db.expire_all()
     return ts.stack_out(ts.load(db, new.id), user)
+
+
+@router.post("/tolerance-stacks/{sid}/simulate")
+def simulate(db: DB, user: Editor, sid: int):
+    s = ts.load(db, sid)
+    ts.run_simulation(db, s, user)
+    db.commit()
+    db.expire_all()
+    return ts.stack_out(ts.load(db, sid), user)
+
+
+@router.get("/tolerance-stacks/{sid}/allocate")
+def allocate(db: DB, _: CurrentUser, sid: int, method: Literal["wc", "rss"] = "wc"):
+    return ts.analysis(db, ts.load(db, sid), method)
+
+
+@router.post("/tolerance-stacks/{sid}/to-calc")
+def to_calc(db: DB, user: Editor, sid: int, body: ToCalcIn):
+    s = ts.load(db, sid)
+    calc_doc = ts.to_calc(db, user, s, body.calc_document_id, {"doc_number": body.doc_number, "title": body.title})
+    db.commit()
+    db.expire_all()
+    return {"calc_document": {"id": calc_doc.id, "full_number": calc_doc.full_number, "title": calc_doc.title},
+            "stack": ts.stack_out(ts.load(db, sid), user)}
 
 
 @router.get("/tolerance-stacks/{sid}/export.xlsx")

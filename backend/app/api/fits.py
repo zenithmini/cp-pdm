@@ -28,6 +28,12 @@ def deviation(_: CurrentUser, size: float, code: str):
     return fits.deviation(size, code)
 
 
+@router.get("/fits/general")
+def general(_: CurrentUser, size: float, cls: str = "m"):
+    """一般公差（JIS B 0405／ISO 2768-1）。"""
+    return {"size": size, "cls": cls, "tol": fits.general_tol(size, cls), "standard": "JIS B 0405／ISO 2768-1"}
+
+
 @router.get("/fits/fit")
 def fit(_: CurrentUser, size: float, hole: str, shaft: str):
     return fits.fit(size, hole, shaft)
