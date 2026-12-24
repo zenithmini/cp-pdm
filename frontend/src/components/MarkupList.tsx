@@ -100,8 +100,8 @@ export default function MarkupList({ items, numbers, currentVersionId, selectedI
             data-testid={`markup-item-${m.id}`}
             onClick={() => onSelect(m)}
             style={{
-              border: `1px solid ${selectedId === m.id ? "#1677ff" : "#f0f0f0"}`,
-              background: selectedId === m.id ? "#f0f7ff" : "#fff",
+              border: `1px solid ${selectedId === m.id ? "var(--cp-accent)" : "#f0f0f0"}`,
+              background: selectedId === m.id ? "var(--cp-tint)" : "#fff",
               borderRadius: 8,
               padding: "8px 10px",
               cursor: "pointer",

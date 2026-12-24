@@ -88,6 +88,7 @@ function ReviewList() {
       </Space>
       {tab === "inbox" && <MyDispositions />}
       <Table<ReviewBrief>
+        className="pdm-sticky"
         rowKey="id"
         loading={loading}
         dataSource={data.items}

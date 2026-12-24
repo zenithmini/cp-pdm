@@ -38,7 +38,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit, vendor_link
+from app.services import audit, pdf_brand, vendor_link
 from app.services.notify import notify, queue_email
 from app.services.versioning import VersioningError
 
@@ -1343,7 +1343,7 @@ def report_pdf(db: Session, x: QualityIssue) -> bytes:
                 story += [img, _p(escape(f.name), st["small"]), Spacer(1, 2 * mm)]
             except Exception:  # 檔案不存在或不是圖片時略過
                 continue
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 

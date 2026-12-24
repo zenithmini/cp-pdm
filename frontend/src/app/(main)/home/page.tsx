@@ -1,6 +1,6 @@
 "use client";
 
-import { ExclamationCircleOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
 import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -9,6 +9,15 @@ import { useCurrentUser } from "@/lib/session";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const OLD_CHECKOUT_DAYS = 14;
+
+// P102：首頁數字分三區。沒列在這兩組的都是「待我處理」；有逾期的項目會移到「逾期與異常」
+const URGENT = new Set(["inquiry_overdue", "spc_alarms", "machine_params_deviation"]);
+const DOING = new Set(["checkouts", "ecrs", "ecns", "deliverables", "transmittals", "paper_loans", "assembly_open", "gauges_borrowed", "training_left", "quality_mine"]);
+const ZONES = [
+  { key: "urgent", title: "逾期與異常", color: "#cf1322" },
+  { key: "todo", title: "待我處理", color: "var(--cp-orange)" },
+  { key: "doing", title: "進行中", color: "#adb5bd" },
+];
 
 function fmtDate(s: string) {
   return new Date(s).toLocaleDateString("zh-TW");
@@ -146,6 +155,17 @@ export default function HomePage() {
       : []),
   ];
 
+  // 分區：有逾期的放最上面；數值為 0 的不顯示
+  const overdue: Record<string, number | undefined> = {
+    deliverables: c.deliverables_overdue,
+    dr_actions: c.dr_actions_overdue,
+    gate_conditions: c.gate_conditions_overdue,
+    transmittals: c.transmittals_overdue,
+  };
+  const zoneOf = (key: string) => (overdue[key] || URGENT.has(key) ? "urgent" : DOING.has(key) ? "doing" : "todo");
+  const shown = stats.filter((s) => s.value > 0);
+  const zones = ZONES.map((z) => ({ ...z, items: shown.filter((s) => zoneOf(s.key) === z.key) })).filter((z) => z.items.length);
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Typography.Title level={4} style={{ margin: 0 }}>
@@ -165,44 +185,41 @@ export default function HomePage() {
         />
       ))}
 
-      <Row gutter={[16, 16]}>
-        {stats.map((s) => (
-          <Col key={s.key} flex="1 0 128px">
-            <Link href={s.href} data-testid={`stat-${s.key}`}>
-              <Card size="small" hoverable>
-                <Statistic
-                  title={s.title}
-                  value={s.value}
-                  suffix={
-                    s.key === "deliverables" && c.deliverables_overdue ? (
-                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
-                        <ExclamationCircleOutlined /> 逾期 {c.deliverables_overdue}
-                      </Typography.Text>
-                    ) : s.key === "dr_actions" && c.dr_actions_overdue ? (
-                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
-                        <ExclamationCircleOutlined /> 逾期 {c.dr_actions_overdue}
-                      </Typography.Text>
-                    ) : s.key === "gate_conditions" && c.gate_conditions_overdue ? (
-                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
-                        <ExclamationCircleOutlined /> 逾期 {c.gate_conditions_overdue}
-                      </Typography.Text>
-                    ) : s.key === "transmittals" && c.transmittals_overdue ? (
-                      <Typography.Text type="danger" style={{ fontSize: 14 }}>
-                        <ExclamationCircleOutlined /> 逾期 {c.transmittals_overdue}
-                      </Typography.Text>
-                    ) : undefined
-                  }
-                />
-              </Card>
-            </Link>
-          </Col>
-        ))}
-        <Col flex="1 0 128px">
-          <Card size="small">
-            <Statistic title="未讀通知" value={c.unread} />
-          </Card>
-        </Col>
-      </Row>
+      {zones.map((z) => (
+        <section key={z.key} aria-label={z.title} data-testid={`zone-${z.key}`}>
+          <Typography.Title level={5} style={{ margin: "0 0 8px" }}>
+            {z.title}
+          </Typography.Title>
+          <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))" }}>
+            {z.items.map((s) => (
+              <Link key={s.key} href={s.href} data-testid={`stat-${s.key}`}>
+                <Card size="small" hoverable style={{ height: "100%", borderInlineStart: `4px solid ${z.color}` }}>
+                  <Statistic
+                    title={s.title}
+                    value={s.value}
+                    suffix={
+                      overdue[s.key] ? (
+                        <Typography.Text type="danger" style={{ fontSize: 14 }}>
+                          <ExclamationCircleOutlined /> 逾期 {overdue[s.key]}
+                        </Typography.Text>
+                      ) : undefined
+                    }
+                  />
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
+      {!zones.length && (
+        <Card size="small" data-testid="home-clear">
+          <Space>
+            <CheckCircleOutlined style={{ color: "#389e0d", fontSize: 20 }} />
+            目前沒有待辦
+          </Space>
+        </Card>
+      )}
+      {c.unread > 0 && <Typography.Text type="secondary">有 {c.unread} 則未讀通知，請點右上角的鈴鐺查看。</Typography.Text>}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>

@@ -27,7 +27,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, versioning
+from app.services import audit, pdf_brand, versioning
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -726,7 +726,7 @@ def export_excel(db: Session, user: User, rows: list[NumberReservation]) -> byte
     ws.append(["圖號", "狀態", "規則", "類型", "品名", "專案", "預約人", "預約日", "到期日", "使用文件", "使用日", "處理人", "處理日", "說明"])
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor="1F4E78")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD_DARK)
     from app.services.bom import DOC_TYPE_LABEL
 
     cfg = get_config(db)

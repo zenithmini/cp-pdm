@@ -140,7 +140,7 @@ export function DfaTiles({ t, prev }: { t: DfaTotals; prev?: DfaTotals | null })
         }
         value={fmtIndex(t.index)}
         suffix={delta(t.index, prev?.index, 1, 100, "up")}
-        valueStyle={{ color: "#1677ff" }}
+        valueStyle={{ color: "var(--cp-accent)" }}
       />
     </div>
   );

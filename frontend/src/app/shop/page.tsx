@@ -30,6 +30,7 @@ import MachineParams from "@/components/MachineParams";
 import ShopScanner, { canScan } from "@/components/ShopScanner";
 import PrecisionTablet from "@/components/precision/PrecisionTablet";
 import PreloadView from "@/components/preload/PreloadView";
+import BrandLogo from "@/components/BrandLogo";
 import ClampView from "@/components/clamp/ClampView";
 import LubeView from "@/components/lube/LubeView";
 import {
@@ -1055,7 +1056,7 @@ function AssemblyView({ recordId, stepSeq, online }: { recordId: number; stepSeq
                 fontSize: 22,
                 fontWeight: 700,
                 cursor: "pointer",
-                border: cur ? "3px solid #1f5fa8" : "1px solid #d9d9d9",
+                border: cur ? "3px solid var(--cp-orange)" : "1px solid #d9d9d9",
                 color: s.done ? "#fff" : "#262626",
                 background: s.done ? (fail ? "#ff4d4f" : "#52c41a") : "#fff",
               }}
@@ -1068,7 +1069,7 @@ function AssemblyView({ recordId, stepSeq, online }: { recordId: number; stepSeq
         <button
           type="button"
           onClick={() => go(`/shop?r=${rec.id}&s=0`)}
-          style={{ height: 56, borderRadius: 28, fontSize: 18, padding: "0 18px", cursor: "pointer", border: summary ? "3px solid #1f5fa8" : "1px solid #d9d9d9", background: "#fff" }}
+          style={{ height: 56, borderRadius: 28, fontSize: 18, padding: "0 18px", cursor: "pointer", border: summary ? "3px solid var(--cp-orange)" : "1px solid #d9d9d9", background: "#fff" }}
         >
           摘要
         </button>
@@ -1262,13 +1263,14 @@ function Shop() {
 
   return (
     <ConfigProvider theme={{ token: { fontSize: 18, controlHeightLG: 56 } }}>
-      <div style={{ minHeight: "100dvh", background: "#f5f7fa" }}>
-        <div style={{ height: 64, display: "flex", alignItems: "center", gap: 16, padding: "0 16px", background: "#1f5fa8", color: "#fff" }}>
+      <div style={{ minHeight: "100dvh", background: "var(--cp-mist)" }}>
+        <div style={{ height: 64, display: "flex", alignItems: "center", gap: 16, padding: "0 16px", background: "var(--cp-ink)", borderBottom: "3px solid var(--cp-orange)", color: "#fff" }}>
           <button
             type="button"
             onClick={() => go("/shop")}
-            style={{ background: "none", border: 0, color: "#fff", fontSize: 24, fontWeight: 700, cursor: "pointer", padding: 0 }}
+            style={{ background: "none", border: 0, color: "#fff", fontSize: 22, fontWeight: 700, cursor: "pointer", padding: 0, display: "flex", alignItems: "center", gap: 16 }}
           >
+            <BrandLogo height={40} />
             PDM 現場看圖
           </button>
           <div style={{ flex: 1 }} />

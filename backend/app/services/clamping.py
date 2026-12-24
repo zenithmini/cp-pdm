@@ -37,7 +37,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, i18n
+from app.services import audit, i18n, pdf_brand
 from app.services.versioning import VersioningError
 
 RAD2SEC = 206264.806
@@ -1028,5 +1028,5 @@ def report_pdf(db: Session, t: ClampTest) -> bytes:
             c.drawCentredString(0, 0, L("草稿"))
         c.restoreState()
 
-    doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
+    pdf_brand.build(doc, story, on_page)
     return buf.getvalue()

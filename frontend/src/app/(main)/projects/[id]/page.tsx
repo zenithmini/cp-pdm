@@ -147,7 +147,7 @@ function Deliverables({ projectId }: { projectId: number }) {
               hoverable
               data-testid={`deliv-stat-${c.key}`}
               onClick={() => setFilter(c.key)}
-              style={{ borderColor: filter === c.key ? "#1677ff" : undefined }}
+              style={{ borderColor: filter === c.key ? "var(--cp-accent)" : undefined }}
             >
               <Statistic
                 title={c.title}

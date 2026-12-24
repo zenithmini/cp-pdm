@@ -34,7 +34,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, i18n
+from app.services import audit, i18n, pdf_brand
 from app.services.versioning import VersioningError
 
 GROUPS = {"index": "分度精度", "geometry": "幾何精度", "backlash": "背隙與剛性", "run": "運轉測試"}
@@ -1068,7 +1068,7 @@ def report_pdf(db: Session, t: PrecisionTest) -> tuple[bytes, list[str]]:
     from reportlab.lib.pagesizes import A4
 
     A4W, A4H = A4
-    doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
+    pdf_brand.build(doc, story, on_page)
     return buf.getvalue(), sorted(tr.phrase_missing)
 
 

@@ -202,7 +202,7 @@ export default function FeedbackButton() {
             style={{ border: "1px dashed #d9d9d9", borderRadius: 6, padding: 12, textAlign: "center", color: "#888" }}
           >
             在這個抽屜裡按 Ctrl+V 貼上截圖，或{" "}
-            <label style={{ color: "#1677ff", cursor: "pointer" }}>
+            <label style={{ color: "var(--cp-accent)", cursor: "pointer" }}>
               選擇檔案
               <input
                 type="file"

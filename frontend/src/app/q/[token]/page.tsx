@@ -16,6 +16,7 @@ import { Alert, Button, Card, Descriptions, List, Result, Space, Spin, Tag, Typo
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useEffect, useState } from "react";
 import FieldReportForm from "@/components/FieldReportForm";
 import { auth, fileUrl, type QrLookup, type QrVerdict } from "@/lib/api";
@@ -81,10 +82,10 @@ export default function QrPage() {
 
   const loginHref = `/login?next=${encodeURIComponent(`/q/${token}`)}`;
   const wrap = (children: React.ReactNode) => (
-    <div style={{ maxWidth: 480, margin: "0 auto", padding: 16, minHeight: "100vh", background: "#f5f5f5" }}>
+    <PublicShell maxWidth={480}>
       <Typography.Text type="secondary">PDM 圖面查詢</Typography.Text>
       <div style={{ marginTop: 8 }}>{children}</div>
-    </div>
+    </PublicShell>
   );
 
   if (error) {

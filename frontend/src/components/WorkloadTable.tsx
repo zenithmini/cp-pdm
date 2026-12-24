@@ -100,7 +100,7 @@ export default function WorkloadTable({
             <th style={{ textAlign: "left", minWidth: 110 }}>負責人</th>
             <th>已逾期</th>
             {data.weeks.map((w) => (
-              <th key={w} title={`${w} 起的一週`} style={w === thisWeek ? { color: "#1677ff" } : undefined}>
+              <th key={w} title={`${w} 起的一週`} style={w === thisWeek ? { color: "var(--cp-accent)" } : undefined}>
                 {w === thisWeek ? "本週" : dayjs(w).format("M/D")}
               </th>
             ))}
@@ -127,7 +127,7 @@ export default function WorkloadTable({
         .wl-table th { font-weight: 500; color: #595959; padding: 2px 6px; white-space: nowrap; text-align: center; }
         .wl-table td { width: 44px; height: 28px; text-align: center; border-radius: 4px; background: #fafafa; padding: 0; }
         .wl-btn { all: unset; cursor: pointer; display: block; width: 100%; height: 100%; line-height: 28px; font-variant-numeric: tabular-nums; }
-        .wl-btn:focus-visible { outline: 2px solid #1677ff; border-radius: 4px; }
+        .wl-btn:focus-visible { outline: 2px solid var(--cp-accent); border-radius: 4px; }
       `}</style>
     </div>
   );

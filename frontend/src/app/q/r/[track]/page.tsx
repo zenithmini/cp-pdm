@@ -3,6 +3,7 @@
 import { Alert, Card, Descriptions, Result, Space, Spin, Tag, Timeline, Typography } from "antd";
 import dayjs from "dayjs";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useEffect, useState } from "react";
 import { FIELD_REPORT_STATUS, type FieldReportTrack } from "@/lib/api";
 
@@ -27,10 +28,10 @@ export default function TrackPage() {
   }, [track]);
 
   const wrap = (children: React.ReactNode) => (
-    <div style={{ maxWidth: 480, margin: "0 auto", padding: 16, minHeight: "100vh", background: "#f5f5f5" }}>
+    <PublicShell maxWidth={480}>
       <Typography.Text type="secondary">PDM 現場回報追蹤</Typography.Text>
       <div style={{ marginTop: 8 }}>{children}</div>
-    </div>
+    </PublicShell>
   );
 
   if (error) return wrap(<Result status="warning" title={error} subTitle="連結可能不完整；也可以提供單號請設計單位查詢。" />);

@@ -32,7 +32,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, mech_calc
+from app.services import audit, mech_calc, pdf_brand
 
 AXIS_TYPES = {"c": "C 軸（旋轉）", "tilt": "A／B 傾斜軸", "head": "搖擺頭", "spindle": "主軸", "common": "共用（油壓、氣壓、冷卻）"}
 ROTARY = ("c", "tilt", "head")
@@ -611,7 +611,7 @@ def export_xlsx(db: Session, p: CalcPack, audience: str = "customer", rev: int |
     if audience == "internal":
         head += ["計算值", "來源紀錄", "工具", "紀錄判定", "需重新計算", "需求", "需求目標", "需求判定", "注意"]
     ws.append(head)
-    fill = PatternFill("solid", fgColor="EEF2F6")
+    fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     for c in ws[ws.max_row]:
         c.font = Font(bold=True)
         c.fill = fill
@@ -675,8 +675,8 @@ def export_pdf(db: Session, p: CalcPack, rev: int | None = None) -> bytes:
          para(date.today().isoformat())],
     ]
     grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                       ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f0f0")),
-                       ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f0f0f0"))])
+                       ("BACKGROUND", (0, 0), (0, -1), colors.HexColor(pdf_brand.LABEL_BG)),
+                       ("BACKGROUND", (2, 0), (2, -1), colors.HexColor(pdf_brand.LABEL_BG))])
     story.append(Table(head, colWidths=[26 * mm, 70 * mm, 26 * mm, 56 * mm], style=grid))
     story.append(Spacer(1, 5 * mm))
     data = [[para("軸 Axis"), para("項目 Item"), para("數值 Value"), para("單位 Unit")]]
@@ -687,12 +687,12 @@ def export_pdf(db: Session, p: CalcPack, rev: int | None = None) -> bytes:
                      para(_fmt_num(v) if v is not None else "—", right), para(x.get("unit") or "")])
     t = Table(data, colWidths=[28 * mm, 86 * mm, 32 * mm, 32 * mm], repeatRows=1)
     t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf3"))]))
+                           ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG))]))
     story.append(t)
     story.append(Spacer(1, 4 * mm))
     story.append(para("數值為設計計算值或公告值，實際性能依使用條件而異。Values are design values; actual performance depends on "
                       "operating conditions.", small))
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 

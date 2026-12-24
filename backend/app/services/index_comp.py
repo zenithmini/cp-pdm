@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CompJob, Machine, MachineParamSet, PrecisionTest, PrecisionTestItem, Role, User, utcnow
-from app.services import audit, i18n
+from app.services import audit, i18n, pdf_brand
 from app.services import cnc_params as cp
 from app.services.versioning import VersioningError
 
@@ -687,5 +687,5 @@ def report_pdf(db: Session, j: CompJob) -> bytes:
             [f"{j.created_by.display_name if j.created_by else ''}  {ship_docs._local(j.created_at)}",
              f"{j.written_by.display_name if j.written_by else ''}  {ship_docs._local(j.written_at)}"]]
     story += [Spacer(1, 5 * mm), ship_docs._table(sign, [91, 91], st)]
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()

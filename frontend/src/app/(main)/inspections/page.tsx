@@ -78,6 +78,7 @@ function ListTab() {
         </Space>
       </Space>
       <Table<Inspection>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={rows === null}

@@ -4,6 +4,7 @@ import { PaperClipOutlined, UploadOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Descriptions, Form, Image, Input, Result, Space, Spin, Tag, Typography, Upload } from "antd";
 import dayjs from "dayjs";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useEffect, useState } from "react";
 import type { QiPublic } from "@/lib/api";
 
@@ -46,14 +47,12 @@ export default function QualityVendorPage() {
   }
 
   const wrap = (node: React.ReactNode, company?: string) => (
-    <div style={{ minHeight: "100vh", background: "#f5f5f5", padding: "24px 12px" }}>
-      <div style={{ maxWidth: 860, margin: "0 auto" }}>
+    <PublicShell maxWidth={860}>
         <Typography.Title level={5} type="secondary" style={{ marginTop: 0 }}>
           {company || "品質異常改善回覆"}
         </Typography.Title>
         {node}
-      </div>
-    </div>
+    </PublicShell>
   );
 
   if (error) {

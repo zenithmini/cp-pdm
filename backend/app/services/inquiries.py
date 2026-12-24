@@ -30,7 +30,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.calc_packs import SPEC_TEMPLATES
 from app.services.notify import notify
 from app.services.versioning import VersioningError
@@ -728,8 +728,8 @@ def export_pdf(db: Session, user: User, inq: Inquiry) -> bytes:
             [para("客戶"), para(f"{inq.customer} {inq.contact}".strip()), para("產品"), para(PRODUCT_TYPES[inq.product_type])],
             [para("主旨"), para(inq.title), para("數量"), para(inq.quantity or "—")]]
     story.append(Table(head, colWidths=[22 * mm, 80 * mm, 20 * mm, 56 * mm],
-                       style=TableStyle(grid + [("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f0f0")),
-                                                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f0f0f0"))])))
+                       style=TableStyle(grid + [("BACKGROUND", (0, 0), (0, -1), colors.HexColor(pdf_brand.LABEL_BG)),
+                                                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor(pdf_brand.LABEL_BG))])))
     if inq.application:
         story += [Spacer(1, 3 * mm), para("應用說明", h2), para(inq.application)]
     pack = db.get(CalcPack, ev.get("pack_id")) if ev.get("pack_id") else None
@@ -748,7 +748,7 @@ def export_pdf(db: Session, user: User, inq: Inquiry) -> bytes:
         data.append([para(it["label"]), para(need), para(it.get("unit") or ""), para(PRIORITY[it["priority"]]),
                      para(_fmt(r.get("value")) if r.get("state") else "—"), para(STATE.get(r.get("state") or "", "—"))])
     story.append(Table(data, colWidths=[44 * mm, 36 * mm, 22 * mm, 16 * mm, 30 * mm, 30 * mm], repeatRows=1,
-                       style=TableStyle(grid + [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf3"))])))
+                       style=TableStyle(grid + [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG))])))
     story += [Spacer(1, 3 * mm), para(f"結論：{VERDICT[ev['verdict']]}", h2)]
     if ev.get("summary"):
         story.append(para(ev["summary"]))
@@ -758,7 +758,7 @@ def export_pdf(db: Session, user: User, inq: Inquiry) -> bytes:
     if ev.get("reply"):
         story += [Spacer(1, 2 * mm), para("回覆", h2), para(ev["reply"])]
     story += [Spacer(1, 4 * mm), para(f"評估：{ev.get('by') or ''}　數值為設計計算值，實際性能依使用條件而異。", small)]
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 

@@ -291,7 +291,7 @@ export default function GanttChart({ projectId, editable, users }: { projectId: 
       <span style={{ position: "absolute", left: after + 4, top: 8, fontSize: 12, whiteSpace: "nowrap" }}>
         {i.overdue && <span style={{ color: RED, fontWeight: 600 }}>逾期 {i.overdue_days} 天</span>}
         {waived && <span style={{ color: "#8c8c8c" }}>不需交付</span>}
-        {active && <span style={{ color: "#1677ff" }}> {start ? `${dayjs(start).format("M/D")}～${dayjs(due).format("M/D")}` : dayjs(due ?? start).format("M/D")}</span>}
+        {active && <span style={{ color: "var(--cp-accent)" }}> {start ? `${dayjs(start).format("M/D")}～${dayjs(due).format("M/D")}` : dayjs(due ?? start).format("M/D")}</span>}
       </span>
     );
     const cursor = editable ? (drag ? "grabbing" : "grab") : "default";
@@ -598,11 +598,11 @@ export default function GanttChart({ projectId, editable, users }: { projectId: 
         .gantt-derived { background: #fafafa; border: 1px dashed #8c8c8c; }
         .gantt-fill { height: 100%; background: #595959; }
         .gantt-derived .gantt-fill { background: #bfbfbf; }
-        .gantt-name { all: unset; cursor: pointer; color: #1677ff; }
+        .gantt-name { all: unset; cursor: pointer; color: var(--cp-accent); }
         .gantt-name:hover { text-decoration: underline; }
-        .gantt-name:focus-visible { outline: 2px solid #1677ff; }
+        .gantt-name:focus-visible { outline: 2px solid var(--cp-accent); }
         .gantt-toggle { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-        .gantt-toggle:focus-visible { outline: 2px solid #1677ff; }
+        .gantt-toggle:focus-visible { outline: 2px solid var(--cp-accent); }
         .lg-bar { display: inline-block; width: 20px; height: 10px; border-radius: 3px; vertical-align: middle; }
         .lg-diamond { display: inline-block; width: 9px; height: 9px; transform: rotate(45deg); background: #257de0; margin: 0 2px; }
         .lg-done { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #141414; vertical-align: middle; }

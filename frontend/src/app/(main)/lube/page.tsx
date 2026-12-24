@@ -96,6 +96,7 @@ function ListInner() {
         </Card>
       )}
       <Table<LubeBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={rows === null}
@@ -139,6 +140,7 @@ function ListInner() {
         </Button>
       </Space>
       <Table<LubeDue>
+        className="pdm-sticky"
         rowKey={(d) => `${d.machine?.id}-${d.key}`}
         size="small"
         loading={due === null}

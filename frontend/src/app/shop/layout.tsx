@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   icons: { apple: "/shop-icon-192.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#1f5fa8", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#161519", width: "device-width", initialScale: 1 };
 
 export default function ShopLayout({ children }: { children: React.ReactNode }) {
   return children;

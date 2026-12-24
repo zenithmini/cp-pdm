@@ -206,6 +206,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
         </Space>
       </Space>
       <Table<Doc>
+        className="pdm-sticky"
         rowKey="id"
         loading={loading}
         rowSelection={

@@ -81,7 +81,7 @@ export default function NotificationBell({ onChange }: { onChange?: () => void }
               renderItem={(n) => (
                 <List.Item
                   onClick={() => openItem(n)}
-                  style={{ cursor: "pointer", background: n.read_at ? undefined : "#f0f7ff", paddingInline: 8 }}
+                  style={{ cursor: "pointer", background: n.read_at ? undefined : "var(--cp-tint)", paddingInline: 8 }}
                 >
                   <List.Item.Meta
                     title={<Typography.Text strong={!n.read_at}>{n.title}</Typography.Text>}

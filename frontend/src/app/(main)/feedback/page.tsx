@@ -389,7 +389,7 @@ function Detail({
           <Button type="primary" loading={busy} onClick={send}>
             送出回覆
           </Button>
-          <label style={{ color: "#1677ff", cursor: "pointer" }}>
+          <label style={{ color: "var(--cp-accent)", cursor: "pointer" }}>
             <PaperClipOutlined /> 附檔
             <input
               type="file"

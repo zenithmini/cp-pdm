@@ -23,7 +23,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -621,7 +621,7 @@ def _sheet(wb, title, header, rows, widths, first=False):
     ws.append(header)
     for c in ws[1]:
         c.font = Font(bold=True)
-        c.fill = PatternFill("solid", fgColor="DDEBF7")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     for r in rows:
         ws.append(r)
     for i, w in enumerate(widths, start=1):

@@ -30,7 +30,7 @@ from app.models import (
     WorkInstruction,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -836,12 +836,12 @@ def report_pdf(p: ControlPlan) -> bytes:
     data = [[P(h) for h in head]] + [[P(c) for c in row[:12]] for row in _export_rows(p)]
     widths = [8, 32, 36, 12, 12, 30, 22, 24, 12, 16, 36, 37]
     t = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
-    style = [("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#999999")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDEBF7")),
+    style = [("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#999999")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG)),
              ("VALIGN", (0, 0), (-1, -1), "TOP")]
     for i, r in enumerate(p.rows, start=1):
         if r.special:
             style.append(("BACKGROUND", (4, i), (4, i), colors.HexColor("#FDE2E1" if r.special == "CC" else "#FFF1DC")))
     t.setStyle(TableStyle(style))
     story += [t, Spacer(0, 3 * mm), Paragraph("◆ CC 關鍵特性　▲ SC 重要特性", info)]
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()

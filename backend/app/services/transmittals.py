@@ -31,7 +31,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit, reports
+from app.services import audit, pdf_brand, reports
 from app.services.notify import notify
 
 log = logging.getLogger("pdm.transmittals")
@@ -634,8 +634,8 @@ def cover_pdf(db: Session, t: Transmittal) -> bytes:
     grid = TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f0f0f0")),
-        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f0f0f0")),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor(pdf_brand.LABEL_BG)),
+        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor(pdf_brand.LABEL_BG)),
     ])
     story.append(Table(head, colWidths=[24 * mm, 64 * mm, 24 * mm, 66 * mm], style=grid))
     if t.note:
@@ -652,7 +652,7 @@ def cover_pdf(db: Session, t: Transmittal) -> bytes:
         ])
     items_style = TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e6e6e6")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG)),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ])
     story.append(Table(rows, colWidths=[11 * mm, 40 * mm, 12 * mm, 56 * mm, 20 * mm, 11 * mm, 28 * mm], style=items_style, repeatRows=1))
@@ -662,7 +662,7 @@ def cover_pdf(db: Session, t: Transmittal) -> bytes:
     story.append(Spacer(1, 8 * mm))
     sign = [[p("收件簽收"), p(""), p("簽收日期"), p("")], [p("回覆代碼"), p("A　B　C　D"), p("意見"), p("")]]
     story.append(Table(sign, colWidths=[24 * mm, 64 * mm, 24 * mm, 66 * mm], rowHeights=[16 * mm, 16 * mm], style=grid))
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 

@@ -19,6 +19,7 @@ import {
   type TransmittalList,
   type TransmittalStatus,
 } from "@/lib/api";
+import { HEADER_H } from "@/lib/brand";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 function List() {
@@ -149,6 +150,7 @@ function List() {
         />
       </Space>
       <Table<TransmittalBrief>
+        sticky={{ offsetHeader: HEADER_H }}
         rowKey="id"
         size="small"
         loading={loading}

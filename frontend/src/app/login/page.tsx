@@ -4,6 +4,7 @@ import { LockOutlined, UserOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Form, Input, Modal, Space, Typography } from "antd";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import BrandLogo from "@/components/BrandLogo";
 import { api, auth } from "@/lib/api";
 
 /** 登入後要回去的站內頁面（例如圖面 QR 碼查詢頁）；只接受 / 開頭、不是 // 開頭的路徑，避免被導到外站。 */
@@ -89,10 +90,13 @@ export default function LoginPage() {
         minHeight: "100vh",
         display: "grid",
         placeItems: "center",
-        background: "#f0f2f5",
+        padding: 16,
+        background: "radial-gradient(circle at 50% 30%, #2c3035 0%, var(--cp-ink) 60%)",
       }}
     >
-      <Card style={{ width: 360 }}>
+      <div style={{ width: "100%", maxWidth: 380, display: "grid", justifyItems: "center", gap: 28 }}>
+        <BrandLogo height={72} />
+      <Card style={{ width: "100%", borderTop: "4px solid var(--cp-orange)" }}>
         <Typography.Title level={3} style={{ textAlign: "center", marginTop: 0 }}>
           PDM 工程資料管理系統
         </Typography.Title>
@@ -142,6 +146,7 @@ export default function LoginPage() {
           )}
         </Space>
       </Card>
+      </div>
       <Modal
         title={dialog === "signup" ? "申請帳號" : "忘記密碼"}
         open={!!dialog}

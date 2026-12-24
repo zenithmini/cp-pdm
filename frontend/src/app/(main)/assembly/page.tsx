@@ -44,6 +44,7 @@ function Instructions() {
         </Checkbox>
       </Space>
       <Table<WorkInstructionBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={!rows}
@@ -108,6 +109,7 @@ function Records() {
         </Checkbox>
       </Space>
       <Table<AssemblyRecordBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={!rows}

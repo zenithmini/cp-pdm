@@ -24,7 +24,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -583,7 +583,7 @@ def send_reminders(db: Session, now: date | None = None) -> dict:
 def _style(ws, widths):
     from openpyxl.styles import Alignment, Font, PatternFill
 
-    fill = PatternFill("solid", fgColor="DDEBF7")
+    fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     for c in ws[1]:
         c.font = Font(bold=True)
         c.fill = fill

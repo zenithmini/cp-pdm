@@ -173,7 +173,7 @@ function Editor({
         <Col span={9}>
           <Space style={{ marginBottom: 8 }}>
             <Typography.Text strong>內容（Markdown）</Typography.Text>
-            <label style={{ color: "#1677ff", cursor: "pointer" }}>
+            <label style={{ color: "var(--cp-accent)", cursor: "pointer" }}>
               <PictureOutlined /> 插入圖片
               <input
                 type="file"
@@ -462,8 +462,8 @@ export default function HelpPage() {
                         padding: "4px 8px",
                         borderRadius: 6,
                         cursor: "pointer",
-                        background: a.slug === slug ? "#e6f4ff" : undefined,
-                        color: a.slug === slug ? "#1677ff" : undefined,
+                        background: a.slug === slug ? "var(--cp-tint)" : undefined,
+                        color: a.slug === slug ? "var(--cp-accent)" : undefined,
                         display: "flex",
                         justifyContent: "space-between",
                         gap: 6,

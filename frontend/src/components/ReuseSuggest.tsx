@@ -61,7 +61,7 @@ export default function ReuseSuggest({
       style={{ marginBottom: 16, borderColor: "#91caff" }}
       title={
         <Space>
-          <BulbOutlined style={{ color: "#1677ff" }} />
+          <BulbOutlined style={{ color: "var(--cp-accent)" }} />
           {title}
           <Typography.Text type="secondary" style={{ fontWeight: 400, fontSize: 12 }}>
             {hint ?? "先看看有沒有現成的，可以減少重複出圖與料號"}
