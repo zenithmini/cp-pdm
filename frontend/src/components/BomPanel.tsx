@@ -142,6 +142,16 @@ export default function BomPanel({
                 items: [
                   { key: "pack", label: <a href={authUrl(`/api/documents/${docId}/pack`)}>PDF 加浮水印</a> },
                   { key: "originals", label: <a href={authUrl(`/api/documents/${docId}/pack?originals=true`)}>含原檔（無浮水印）</a> },
+                  { type: "divider" },
+                  {
+                    key: "hint",
+                    disabled: true,
+                    label: (
+                      <Typography.Text type="secondary" style={{ display: "block", maxWidth: 280, whiteSpace: "normal" }}>
+                        CAD 檔保留原始檔名。請全部解壓縮到同一個資料夾，再開組合件。
+                      </Typography.Text>
+                    ),
+                  },
                 ],
               }}
             >

@@ -2,6 +2,7 @@
 # PDM 第一次安裝（P89）：在主機的 deploy 資料夾執行。詳細步驟見 docs/安裝步驟說明書.md。
 #   ./install.sh                                        互動式安裝
 #   ./install.sh --site pdm.company.local --backup-dir /mnt/pdm-backup --yes   不詢問
+#   ./install.sh --data-dir /data/pdm                   圖檔與資料庫放在指定資料夾（不填用 Docker 預設位置）
 #   ./install.sh --env-only                             只產生 .env，不啟動
 # 會做：檢查 docker → 由 .env.example 產生 .env（隨機密碼與金鑰）→ 建立備份標記檔 → 建置並啟動 → 等待就緒。
 # 已經有 .env 時不會覆蓋，直接用現有設定啟動。
@@ -11,12 +12,14 @@ REPO="$(cd .. && pwd)"
 
 SITE=""
 BACKUP=""
+DATA=""
 YES=0
 ENV_ONLY=0
 while (( $# )); do
   case "$1" in
     --site) SITE="$2"; shift 2 ;;
     --backup-dir) BACKUP="$2"; shift 2 ;;
+    --data-dir) DATA="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --env-only) ENV_ONLY=1; shift ;;
     *) echo "不認得的參數：$1" >&2; exit 2 ;;
@@ -55,12 +58,21 @@ command -v python3 >/dev/null || die "找不到 python3"
 
 if [[ -f .env ]]; then
   say "已有 .env，沿用現有設定（不覆蓋）"
+  [[ -z "$DATA" ]] || die "已有 .env，不能用 --data-dir 改資料位置；請依安裝步驟說明書「資料位置」搬移"
   grep -qE '^PDM_REPO_DIR=' .env || setenv PDM_REPO_DIR "$REPO"
 else
   say "產生 .env"
   default_site="$(hostname -f 2>/dev/null || hostname)"
   [[ -n "$SITE" ]] || SITE="$(ask '同仁開啟 PDM 的網址主機名稱或 IP' "$default_site")"
   [[ -n "$BACKUP" ]] || BACKUP="$(ask '主機上已掛載 NAS 的備份資料夾' /mnt/pdm-backup)"
+  if [[ -z "$DATA" ]] && (( ! YES )); then
+    read -r -p "圖檔與資料庫放在哪個資料夾，例如 /data/pdm [留空＝Docker 預設位置]：" DATA
+  fi
+  DATA="${DATA%/}"
+  if [[ -n "$DATA" ]]; then
+    [[ "$DATA" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "資料夾要填完整路徑，只能用英數字與 . _ -，例如 /data/pdm：$DATA"
+    mkdir -p "$DATA/files" "$DATA/db" || die "無法建立資料夾 $DATA"
+  fi
   cp .env.example .env
   chmod 600 .env
   admin_pw="$(rand 12)"
@@ -70,6 +82,11 @@ else
   setenv PDM_SITE_ADDRESS "$SITE"
   setenv PDM_BACKUP_DIR "$BACKUP"
   setenv PDM_REPO_DIR "$REPO"
+  if [[ -n "$DATA" ]]; then
+    setenv PDM_FILES_DIR "$DATA/files"
+    setenv PDM_DB_DIR "$DATA/db"
+    say "圖檔放在 $DATA/files，資料庫放在 $DATA/db"
+  fi
   echo "$admin_pw" > .admin-initial-password
   chmod 600 .admin-initial-password
   say ".env 已建立；初始管理員密碼存在 deploy/.admin-initial-password（第一次登入改密碼後請刪除）"

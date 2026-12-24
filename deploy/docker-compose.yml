@@ -1,6 +1,6 @@
 # PDM 部署：docker compose --env-file .env up -d --build
 # 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、Redis、後端 API、背景 Worker、前端、每日備份
-# 檔案存在 docker volume「pdmfiles」（後端與 Worker 共用），每日備份複製到 NAS
+# 圖檔存在 .env 的 PDM_FILES_DIR、資料庫存在 PDM_DB_DIR；沒設定時用 docker volume「pdmfiles」「pgdata」。每日備份複製到 NAS
 # 上線前請依 上線檢查清單.md 逐項確認
 
 x-backend-env: &backend-env
@@ -10,7 +10,7 @@ x-backend-env: &backend-env
   PDM_SECRET_KEY: ${PDM_SECRET_KEY}
   PDM_ADMIN_USERNAME: ${PDM_ADMIN_USERNAME:-admin}
   PDM_ADMIN_PASSWORD: ${PDM_ADMIN_PASSWORD}
-  # 檔案儲存：主機磁碟（docker volume pdmfiles）。MinIO 自 2025 年底不再提供免費映像，改用本機儲存
+  # 檔案儲存：主機磁碟（PDM_FILES_DIR，沒設定時是 docker volume pdmfiles）。MinIO 自 2025 年底不再提供免費映像，改用本機儲存
   PDM_STORAGE_BACKEND: local
   PDM_LOCAL_STORAGE_DIR: /data/files
   # 舊圖匯入精靈（P67）：NAS 圖面資料夾唯讀掛載在 /import（主機路徑見 .env 的 PDM_IMPORT_DIR）
@@ -99,7 +99,7 @@ services:
       POSTGRES_USER: pdm
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ${PDM_DB_DIR:-pgdata}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pdm -d pdm"]
       interval: 5s
@@ -117,7 +117,7 @@ services:
     restart: unless-stopped
     environment: *backend-env
     volumes:
-      - pdmfiles:/data/files
+      - ${PDM_FILES_DIR:-pdmfiles}:/data/files
       - pdmupdate:/data/update
       - ${PDM_IMPORT_DIR:-./import}:/import:ro
       - ./certs:/certs:ro  # AD 的根憑證（PDM_LDAP_CA_FILE=/certs/ad-root.crt）
@@ -139,7 +139,7 @@ services:
     command: celery -A app.tasks worker -B -l info --concurrency 2 --schedule /tmp/celerybeat-schedule
     environment: *backend-env
     volumes:
-      - pdmfiles:/data/files
+      - ${PDM_FILES_DIR:-pdmfiles}:/data/files
       - ${PDM_IMPORT_DIR:-./import}:/import:ro
       - ./certs:/certs:ro
     depends_on:
@@ -183,7 +183,7 @@ services:
       PDM_BACKUP_REQUIRE_MARKER: ${PDM_BACKUP_REQUIRE_MARKER:-true}
     volumes:
       - ${PDM_BACKUP_DIR:?請在 .env 設定 PDM_BACKUP_DIR（NAS 掛載的備份資料夾）}:/backup
-      - pdmfiles:/data/files
+      - ${PDM_FILES_DIR:-pdmfiles}:/data/files
     depends_on:
       postgres: { condition: service_healthy }
 

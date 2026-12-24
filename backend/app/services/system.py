@@ -65,7 +65,9 @@ def check_storage() -> dict:
 
     s = get_settings()
     label = "S3 檔案儲存" if s.storage_backend == "s3" else "檔案儲存（主機磁碟）"
-    hint = "確認 S3 服務與 PDM_S3_* 設定" if s.storage_backend == "s3" else f"確認 {s.local_storage_dir} 已掛載（docker volume pdmfiles）且可寫入"
+    hint = "確認 S3 服務與 PDM_S3_* 設定" if s.storage_backend == "s3" else (
+        f"確認 {s.local_storage_dir} 已掛載（.env 的 PDM_FILES_DIR；沒設定時是 docker volume pdmfiles）且可寫入"
+    )
     probe = f"_healthcheck/{utcnow().isoformat()}".encode()
     try:
         st = get_storage()
