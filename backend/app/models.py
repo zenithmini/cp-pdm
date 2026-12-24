@@ -10,6 +10,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     LargeBinary,
     Column,
     Date,
@@ -5137,4 +5138,105 @@ class ClampTestItem(Base):
     at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     test: Mapped[ClampTest] = relationship(back_populates="items")
+    by: Mapped[User | None] = relationship()
+
+
+class LubeOil(Base):
+    """P101 油品主檔：潤滑油、油脂、油壓油、齒輪油，含黏度等級與替代品。"""
+
+    __tablename__ = "lube_oils"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(12), default="oil")  # oil / grease / hydraulic / gear
+    vg: Mapped[float | None] = mapped_column(Float)
+    nlgi: Mapped[str] = mapped_column(String(8), default="")
+    base: Mapped[str] = mapped_column(String(12), default="mineral")  # mineral / pao / ester
+    nu40: Mapped[float | None] = mapped_column(Float)
+    nu100: Mapped[float | None] = mapped_column(Float)
+    maker: Mapped[str] = mapped_column(String(80), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
+    alternates: Mapped[list] = mapped_column(JSON, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class LubeSpec(Base):
+    """P101 機種的潤滑點：油品、加注量、方式、換油週期（月數與運轉時數擇先到）與回廠檢查項目。"""
+
+    __tablename__ = "lube_specs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
+    points: Mapped[list] = mapped_column(JSON, default=list)
+    hours_per_day: Mapped[float] = mapped_column(Float, default=16.0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    rev: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    model: Mapped[Document] = relationship()
+    updated_by: Mapped[User | None] = relationship()
+
+
+class LubeRecord(Base):
+    """P101 一台機台的潤滑紀錄（組裝加注、出貨加注、換油、回廠檢查）。"""
+
+    __tablename__ = "lube_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("machines.id", ondelete="CASCADE"), index=True)
+    model_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(12), default="ship")  # assembly / ship / change / service
+    assembly_record_id: Mapped[int | None] = mapped_column(ForeignKey("assembly_records.id", ondelete="SET NULL"), nullable=True, index=True)
+    assembly_step_seq: Mapped[int | None] = mapped_column(Integer)
+    assembly_check_key: Mapped[str | None] = mapped_column(String(40))
+    service_order_id: Mapped[int | None] = mapped_column(ForeignKey("service_orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    run_hours: Mapped[float | None] = mapped_column(Float)
+    done_on: Mapped[date | None] = mapped_column(Date)
+    spec_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open / accepted / cancelled
+    result: Mapped[str] = mapped_column(String(12), default="")  # pass / deviation
+    deviation_note: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    cancel_reason: Mapped[str] = mapped_column(Text, default="")
+    accepted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    machine: Mapped[Machine] = relationship()
+    service_order: Mapped["ServiceOrder | None"] = relationship()
+    accepted_by: Mapped[User | None] = relationship(foreign_keys=[accepted_by_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    items: Mapped[list["LubeRecordItem"]] = relationship(back_populates="record", cascade="all, delete-orphan", order_by="LubeRecordItem.id")
+
+
+class LubeRecordItem(Base):
+    """潤滑紀錄裡一個潤滑點：動作、油品、批號、量與檢查判定。"""
+
+    __tablename__ = "lube_record_items"
+    __table_args__ = (UniqueConstraint("record_id", "point_key", name="uq_lube_record_items_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    record_id: Mapped[int] = mapped_column(ForeignKey("lube_records.id", ondelete="CASCADE"), index=True)
+    point_key: Mapped[str] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(12), default="checked")  # filled / changed / topped / checked
+    oil_id: Mapped[int | None] = mapped_column(ForeignKey("lube_oils.id", ondelete="SET NULL"), nullable=True)
+    lot: Mapped[str] = mapped_column(String(60), default="")
+    qty: Mapped[float | None] = mapped_column(Float)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    results: Mapped[dict] = mapped_column(JSON, default=dict)
+    judge: Mapped[str] = mapped_column(String(12), default="")  # pass / fail / incomplete
+    note: Mapped[str] = mapped_column(Text, default="")
+    photo_key: Mapped[str | None] = mapped_column(String(200))
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    record: Mapped[LubeRecord] = relationship(back_populates="items")
+    oil: Mapped[LubeOil | None] = relationship()
     by: Mapped[User | None] = relationship()

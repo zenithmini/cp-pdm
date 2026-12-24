@@ -296,6 +296,10 @@ def preview(db: Session, m: Machine) -> dict:
 
     cs = clamping.ship_section(db, m)
     sections.append(_section("clamp", "夾緊與剎車測試報告", cs["status"], cs["note"], test_id=cs["test_id"]))
+    from app.services import lubrication
+
+    ls = lubrication.ship_section(db, m)
+    sections.append(_section("lube", "潤滑加注紀錄與保養表", ls["status"], ls["note"], record_id=ls["record_id"]))
     revs = _config_revs(m)
     lang = machine_lang(m)
     docs = [_resolve_doc(d, revs) for d in defs(db, m.model_document_id) if not d.lang or d.lang == lang]
@@ -783,6 +787,12 @@ def build(db: Session, p: ShipPackage, m: Machine, pv: dict, cfg: dict) -> tuple
 
         parts.append((L("夾緊與剎車測試報告"), f"03d_{F('夾緊與剎車測試報告')}.pdf",
                       clamping.report_pdf(db, clamping.load(db, sec["clamp"]["test_id"])), note("clamp")))
+    if sec.get("lube", {}).get("record_id") and sec["lube"]["status"] == "ok":
+        from app.services import lubrication
+
+        parts.append((L("潤滑加注紀錄"), f"03e_{F('潤滑加注紀錄')}.pdf",
+                      lubrication.report_pdf(db, lubrication.load(db, sec["lube"]["record_id"])), note("lube")))
+        parts.append((L("潤滑保養表"), f"03f_{F('潤滑保養表')}.pdf", lubrication.chart_pdf(db, m), note("lube")))
     if cfg.get("include_comp_report"):
         from app.services import index_comp
 
