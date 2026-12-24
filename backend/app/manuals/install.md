@@ -30,6 +30,39 @@
 - `docker version` 與 `docker compose version` 都有回應。
 - 執行安裝的帳號是 root，或已加入 docker 群組。
 
+### 1.4 規格參考：現有圖檔約 100 GB
+
+| 項目 | 建議 |
+| --- | --- |
+| 主機 | 4 核心、16 GB 記憶體，Ubuntu Server 24.04 |
+| 磁碟 | 1 TB SSD 兩顆做鏡像（RAID 1），資料庫與圖檔放在一起即可 |
+| NAS 備份 | 至少留 1 TB 給 `pdm-backup` |
+| CAD Worker | 另一台有 SolidWorks 授權的 Windows 電腦；沒有也能先使用，只是不會自動轉檔與讀取 BOM |
+
+1 TB 的概估：原檔 100 GB，加上縮圖、PDF 與 3D 預覽，加上之後每次簽入的新版本（每一版都會完整保留），再加系統與更新空間。實際成長速度請每月到「系統狀態」確認。
+
+### 1.5 資料位置
+
+圖檔與資料庫預設放在 Docker 的位置（`/var/lib/docker/volumes`）。要指定資料夾時，請在**第一次安裝時**決定，例如 `/data/pdm`，安裝後會有：
+
+| 資料夾 | 內容 | `.env` 參數 |
+| --- | --- | --- |
+| `/data/pdm/files` | 圖檔原檔、縮圖、轉出的 PDF 與 3D | PDM_FILES_DIR |
+| `/data/pdm/db` | 資料庫：圖號、檔名、版次、BOM、審核紀錄、帳號 | PDM_DB_DIR |
+
+- **資料庫不要放 NAS 共用資料夾**，網路中斷可能損壞資料庫。備份才放 NAS。
+- `files` 裡的檔名是內容碼，不是原始檔名。**不要直接在裡面改名、搬移或刪除檔案**，要用圖面請從 PDM 網頁下載。
+- 資料夾在另一顆硬碟時，一定要讓 Docker 等硬碟掛好才啟動。否則開機時硬碟沒掛上，系統會在系統碟上建立一個空的資料庫。先用 `lsblk -f` 查硬碟的 UUID，在 `/etc/fstab` 加上（不要加 nofail）：`UUID=硬碟的UUID /data ext4 defaults 0 2`，再執行：
+
+```
+sudo mkdir -p /data && sudo mount -a && df -h /data
+sudo mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nRequiresMountsFor=/data\n' | sudo tee /etc/systemd/system/docker.service.d/pdm-data.conf
+sudo systemctl daemon-reload && sudo systemctl restart docker
+```
+
+**安裝後才要改位置**：先手動備份一次，`docker compose down` 停止服務，用 `sudo cp -a` 把原本兩個位置的內容複製到新資料夾，在 `.env` 填上兩個參數，再 `docker compose up -d`。確認圖面與資料都正常後，才刪除舊資料。
+
 ## 2. 取得程式
 
 擇一：
@@ -58,12 +91,12 @@ sudo ./install.sh
 安裝程式會：
 
 1. 檢查 docker 與 compose。
-2. 由 `.env.example` 產生 `.env`：資料庫密碼、登入金鑰與初始管理員密碼都隨機產生；詢問網址與備份資料夾；`PDM_REPO_DIR` 自動填入程式所在路徑。
+2. 由 `.env.example` 產生 `.env`：資料庫密碼、登入金鑰與初始管理員密碼都隨機產生；詢問網址、備份資料夾與資料位置；`PDM_REPO_DIR` 自動填入程式所在路徑。
 3. 在備份資料夾建立標記檔。
 4. 建置並啟動所有服務（第一次約 10～20 分鐘，需要能連到 Docker Hub、PyPI、npm；用含映像的更新包時不需要）。
 5. 等系統就緒後顯示網址、管理員帳號與下一步。
 
-不詢問的安裝方式：`sudo ./install.sh --site pdm.company.local --backup-dir /mnt/pdm-backup --yes`。只想先產生 `.env` 檢查設定：`./install.sh --env-only`。
+不詢問的安裝方式：`sudo ./install.sh --site pdm.company.local --backup-dir /mnt/pdm-backup --yes`。指定資料位置時加上 `--data-dir /data/pdm`。只想先產生 `.env` 檢查設定：`./install.sh --env-only`。
 
 **安裝完成後：**
 
@@ -192,6 +225,7 @@ cd /opt/pdm/deploy
 | PDM_ENV | production 時會拒絕弱密碼 |
 | PDM_SITE_ADDRESS | 同仁開啟 PDM 的主機名稱或 IP |
 | PDM_TLS | internal 或公司憑證路徑 |
+| PDM_FILES_DIR／PDM_DB_DIR | 圖檔與資料庫在主機的資料夾；不填用 Docker 預設位置（見 1.5） |
 | PDM_BACKUP_DIR | 主機上已掛載 NAS 的備份資料夾 |
 | PDM_BACKUP_CRON／PDM_BACKUP_KEEP_DAYS | 備份時間與保留天數 |
 | PDM_REPO_DIR | 主機上程式所在的完整路徑（線上更新用） |

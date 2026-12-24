@@ -58,6 +58,18 @@ jobs:
           cp .env.example .env
           sed -i "s#^PDM_BACKUP_DIR=.*#PDM_BACKUP_DIR=$RUNNER_TEMP/nas#" .env
           docker compose config --quiet
+          docker compose config --format json | python3 -c "import json,sys;v=json.load(sys.stdin)['services']['postgres']['volumes'][0];assert v['type']=='volume',v"
+          # 指定資料位置（install.sh --data-dir）
+          rm .env && mkdir -p "$RUNNER_TEMP/nas"
+          ./install.sh --env-only --yes --site pdm.test --backup-dir "$RUNNER_TEMP/nas" --data-dir "$RUNNER_TEMP/pdmdata"
+          docker compose config --format json | python3 -c "
+          import json, sys
+          s = json.load(sys.stdin)['services']
+          got = {n: [v['source'] for v in s[n]['volumes'] if v['target'] in ('/data/files', '/var/lib/postgresql/data')] for n in ('postgres', 'backend', 'worker', 'backup')}
+          d = sys.argv[1]
+          assert got == {'postgres': [d + '/db'], 'backend': [d + '/files'], 'worker': [d + '/files'], 'backup': [d + '/files']}, got
+          " "$RUNNER_TEMP/pdmdata"
+          rm .env .admin-initial-password
       - name: 更新包產生與驗證（P89）
         run: |
           deploy/make-update-package.sh --out "$RUNNER_TEMP/pkg"

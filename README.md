@@ -162,7 +162,7 @@ docker compose up -d --build
 - **HTTPS**：前面由 Caddy 處理。預設 `PDM_TLS=internal` 自建內部憑證，同仁電腦要匯入一次根憑證；有公司憑證就放進 `deploy/certs/` 並設定 `PDM_TLS=/certs/pdm.crt /certs/pdm.key`。`/api` 直接轉給後端，大檔下載不經過前端。只想試用時可設 `PDM_CADDYFILE=Caddyfile.http` 走純 HTTP。
 - **登入安全**：檔案連結、縮圖、預覽用 HttpOnly Cookie 驗證（只在讀取時有效），網址不帶登入憑證；同一帳號或 IP 15 分鐘內登入失敗 10 次會暫停 15 分鐘，失敗紀錄在稽核紀錄。`PDM_ENV=production` 時，密碼仍是範例值或太弱，後端會拒絕啟動。
 - **圖面 QR 碼網址**：QR 碼裡的網址用 `PDM_APP_BASE_URL`（或另外設定 `PDM_QR_BASE_URL`），請設成手機連得到的網址；網址是 localhost 時「浮水印與核准章」頁會提醒。
-- **檔案儲存**：實體檔案存在主機的 docker volume `pdmfiles`（`/data/files`），由備份容器每天增量複製到 NAS。MinIO 自 2025 年底不再提供免費映像，所以預設不再使用；要接公司既有的 S3 相容儲存時設 `PDM_STORAGE_BACKEND=s3` 與 `PDM_S3_*`。
+- **檔案儲存**：實體檔案存在主機的 `PDM_FILES_DIR`、資料庫存在 `PDM_DB_DIR`（`.env` 設定，`install.sh --data-dir` 會自動填；沒設定時用 docker volume `pdmfiles`、`pgdata`），由備份容器每天增量複製到 NAS。MinIO 自 2025 年底不再提供免費映像，所以預設不再使用；要接公司既有的 S3 相容儲存時設 `PDM_STORAGE_BACKEND=s3` 與 `PDM_S3_*`。
 - **上線驗證**：部署完成後執行 `./verify.sh` 自動檢查，再依[上線驗證計畫書](https://claude.ai/artifact/6pDtyc5XwRUZrnxR5yM1VX)在系統的「上線驗收」頁完成部署、試點、全面上線前三階段驗收，見「上線驗證（P66）」。
 - **系統狀態頁**（管理員）：資料庫、檔案儲存、磁碟、背景工作、Email（可寄測試信）、最近一次備份、CAD Worker、AI、掃描文字辨識、浮水印。
 
@@ -1120,6 +1120,10 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**打包檔名（1.102.1）**：
+- `services/bom.py` 的 `PackNames` 決定壓縮檔內的檔名，BOM 打包、發圖單檔案包與廠商入口共用。CAD 原檔（`CAD_SOURCE`）保留上傳時的檔名，因為 SolidWorks 組合件依檔名找零件；其他檔案開頭加圖號。BOM 打包選「含原檔」時全部保留原檔名。
+- 同名檔案（不分大小寫）放進以圖號命名的子資料夾，並在清單註明。測試在 `tests/test_pack_names.py`。
 
 **介面與公司色系（P102）**：
 - 色碼只定義在兩個地方，要改就一起改（`tests/test_brand_p102.py` 會檢查兩邊一致與對比度）：
