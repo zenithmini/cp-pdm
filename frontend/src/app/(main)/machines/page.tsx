@@ -145,6 +145,7 @@ function MachinesInner() {
         </Checkbox>
       </Space>
       <Table<Machine>
+        className="pdm-sticky"
         rowKey="id"
         size="middle"
         loading={loading}

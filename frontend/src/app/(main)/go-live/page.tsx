@@ -399,7 +399,7 @@ function GoLivePage() {
                     size="small"
                     hoverable
                     onClick={() => setStage(s.key)}
-                    style={s.key === stage ? { borderColor: "#1677ff" } : undefined}
+                    style={s.key === stage ? { borderColor: "var(--cp-accent)" } : undefined}
                     data-testid={`golive-stage-${s.key}`}
                   >
                     <Space direction="vertical" size={4} style={{ width: "100%" }}>

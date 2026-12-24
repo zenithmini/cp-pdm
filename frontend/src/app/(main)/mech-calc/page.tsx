@@ -156,7 +156,7 @@ function Calculator({ meta }: { meta: MechTools }) {
                     hoverable
                     onClick={() => pick(t.key)}
                     data-testid={`mech-tool-${t.key}`}
-                    style={{ borderColor: t.key === tool.key ? "#257de0" : undefined, background: t.key === tool.key ? "#f0f6fe" : undefined }}
+                    style={{ borderColor: t.key === tool.key ? "var(--cp-orange)" : undefined, background: t.key === tool.key ? "var(--cp-tint)" : undefined }}
                   >
                     <Typography.Text strong>{t.label}</Typography.Text>
                     <br />

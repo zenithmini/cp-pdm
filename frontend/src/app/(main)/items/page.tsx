@@ -29,6 +29,7 @@ import {
   type Preference,
   PREFERENCE,
 } from "@/lib/api";
+import { HEADER_H } from "@/lib/brand";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const fmt = (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD HH:mm") : "—");
@@ -165,14 +166,9 @@ function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily
         />
         <span style={{ flex: 1 }} />
         {editable && (
-          <>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
-              建立料號
-            </Button>
-            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
-              Excel 匯入
-            </Button>
-          </>
+          <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
+            Excel 匯入
+          </Button>
         )}
         <Button icon={<DownloadOutlined />} href="/api/items/export.xlsx">
           匯出 ERP 物料主檔
@@ -186,8 +182,14 @@ function ItemsTab({ initialQ, initialFamily }: { initialQ: string; initialFamily
             <Button icon={<SyncOutlined />}>從已發行圖面補建</Button>
           </Popconfirm>
         )}
+        {editable && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing("new")}>
+            建立料號
+          </Button>
+        )}
       </Space>
       <Table<Item>
+        sticky={{ offsetHeader: HEADER_H }}
         rowKey="id"
         size="small"
         loading={loading}

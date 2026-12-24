@@ -299,4 +299,15 @@ export function searchNav(groups: NavGroup[], q: string): (NavItem & { group: st
   return out;
 }
 
+const EXTRA_LABEL: Record<string, string> = { home: "首頁", inbox: "我的待辦", help: "說明中心", training: "新人訓練", account: "我的帳號" };
+
+/** 頁首的目前位置：類別 › 功能；在明細頁時功能名稱可以點回清單。 */
+export function crumbs(pathname: string, key: string): { label: string; href?: string }[] {
+  if (EXTRA_LABEL[key]) return [{ label: EXTRA_LABEL[key] }];
+  const i = findItem(key);
+  if (!i) return [];
+  const path = i.href.split("?")[0];
+  return pathname === path ? [{ label: i.group }, { label: i.label }] : [{ label: i.group }, { label: i.label, href: i.href }, { label: "明細" }];
+}
+
 export const MAX_PINS = 15;

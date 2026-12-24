@@ -69,6 +69,7 @@ function Orders() {
         </Checkbox>
       </Space>
       <Table<ServiceOrderBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={!rows}
@@ -115,6 +116,7 @@ function Warranties() {
         <Select style={{ width: 150 }} value={state} options={WSTATE} onChange={setState} data-testid="warranty-filter" />
       </Space>
       <Table<WarrantyRow>
+        className="pdm-sticky"
         rowKey={(r) => r.machine.id}
         size="small"
         loading={!rows}

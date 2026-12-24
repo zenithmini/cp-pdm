@@ -4,6 +4,7 @@ import { CheckCircleOutlined, DownloadOutlined, FilePdfOutlined, FileZipOutlined
 import { Alert, App, Button, Card, Descriptions, Input, Result, Space, Spin, Table, Tag, Typography, Upload } from "antd";
 import dayjs from "dayjs";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useCallback, useEffect, useState } from "react";
 import type { PortalView } from "@/lib/api";
 
@@ -79,12 +80,10 @@ export default function VendorPortalPage() {
   }
 
   const wrap = (children: React.ReactNode, company = "") => (
-    <div style={{ minHeight: "100vh", background: "#f5f5f5" }}>
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: 16 }}>
+    <PublicShell maxWidth={960}>
         <Typography.Text type="secondary">{company ? `${company}・` : ""}發圖單廠商入口</Typography.Text>
         <div style={{ marginTop: 8 }}>{children}</div>
-      </div>
-    </div>
+    </PublicShell>
   );
 
   if (error) {

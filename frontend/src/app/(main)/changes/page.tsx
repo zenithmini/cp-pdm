@@ -130,6 +130,7 @@ function Changes() {
         <DispositionReport />
       ) : tab === "ecr" ? (
         <Table<ECRBrief>
+        className="pdm-sticky"
           rowKey="id"
           dataSource={ecrs}
           onRow={(e) => ({ onClick: () => router.push(`/changes/ecr/${e.id}`), style: { cursor: "pointer" } })}
@@ -154,6 +155,7 @@ function Changes() {
         />
       ) : (
         <Table<ECNBrief>
+        className="pdm-sticky"
           rowKey="id"
           dataSource={ecns}
           onRow={(n) => ({ onClick: () => router.push(`/changes/ecn/${n.id}`), style: { cursor: "pointer" } })}

@@ -112,18 +112,18 @@ function List() {
         <Select value={due} onChange={setDue} style={{ width: 150 }} data-testid="gauge-filter-due"
           options={[{ value: "", label: "全部效期" }, { value: "attention", label: "需處理（將到期＋無效）" }, { value: "soon", label: "即將到期" }, { value: "invalid", label: "無效" }]} />
         <Input.Search allowClear placeholder="編號、名稱、規格、序號、位置" onSearch={setQ} style={{ width: 260 }} data-testid="gauge-search" />
-        {canEdit(me) && (
-          <>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} data-testid="gauge-new">新增</Button>
-            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)} data-testid="gauge-import">匯入</Button>
-          </>
-        )}
+        <span style={{ flex: 1 }} />
+        {canEdit(me) && <Button icon={<UploadOutlined />} onClick={() => setImporting(true)} data-testid="gauge-import">匯入</Button>}
         <Button icon={<DownloadOutlined />} href={authUrl("/api/gauges/export.xlsx")}>匯出 Excel</Button>
         <Button icon={<PrinterOutlined />} disabled={!sel.length} href={authUrl(`/api/gauges/labels.pdf?ids=${sel.join(",")}`)} target="_blank" data-testid="gauge-labels">
           列印標籤{sel.length ? `（${sel.length}）` : ""}
         </Button>
+        {canEdit(me) && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} data-testid="gauge-new">新增</Button>
+        )}
       </Space>
       <Table<GaugeBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={!rows}

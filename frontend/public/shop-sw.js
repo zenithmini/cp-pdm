@@ -1,6 +1,6 @@
 /* PDM 現場看圖（P74）：只快取 /shop 頁面外殼與靜態資源，讓離線時也能開啟。
    不攔截 /api：圖面離線快取由頁面自己管理（lib/shopCache.ts），避免舊資料冒充最新。 */
-const SHELL = "pdm-shop-shell-v1";
+const SHELL = "pdm-shop-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

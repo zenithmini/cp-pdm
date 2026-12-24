@@ -1,10 +1,7 @@
 "use client";
 
-import {
-  LogoutOutlined,
-  UserOutlined,
-} from "@ant-design/icons";
-import { Badge, Button, Layout, Space, Spin } from "antd";
+import { DownOutlined, LogoutOutlined, MenuOutlined, UserOutlined } from "@ant-design/icons";
+import { Badge, Breadcrumb, Button, ConfigProvider, Dropdown, Grid, Layout, Space, Spin } from "antd";
 import Link from "next/link";
 import * as shopCache from "@/lib/shopCache";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -16,8 +13,11 @@ import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
 import { SessionContext } from "@/lib/session";
-import { visibleGroups, selectedKey } from "@/lib/nav";
+import { crumbs, visibleGroups, selectedKey } from "@/lib/nav";
 import SideNav from "@/components/SideNav";
+
+/** 窄螢幕用手指操作，按鈕與輸入框加高到 40 px。 */
+const TOUCH = { token: { controlHeight: 40 } };
 
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -29,6 +29,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const mustChange = !!user?.must_change_password;
   const aiStatus = useAiStatus(!!user && !mustChange);
   const notice = useMaintenanceNotice(!!user);
+  const screens = Grid.useBreakpoint();
+  const narrow = screens.lg === false; // 小於 992 px：選單改成抽屜
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname, search]);
 
   useEffect(() => {
     if (!auth.token) {
@@ -84,6 +88,12 @@ function Shell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const logout = async () => {
+    await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    auth.clear();
+    await shopCache.clear();
+    router.replace("/login");
+  };
   const isAdmin = user.role === "admin";
   const aiOn = !!aiStatus && aiStatus.features.ask.mode !== "off";
   const groups = visibleGroups(isAdmin, aiOn);
@@ -92,6 +102,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider value={user}>
+      <ConfigProvider theme={narrow ? TOUCH : undefined}>
       <Layout hasSider style={{ minHeight: "100vh" }}>
         <SideNav
           userId={user.id}
@@ -100,48 +111,67 @@ function Shell({ children }: { children: React.ReactNode }) {
           inbox={inbox}
           badgeFor={badgeFor}
           hidden={mustChange}
+          narrow={narrow}
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          version={notice?.version}
         />
         <Layout>
           <Layout.Header
             style={{
-              background: "#fff",
-              padding: "0 24px",
+              position: "sticky",
+              top: 0,
+              zIndex: 100,
+              padding: narrow ? "0 12px" : "0 24px",
               display: "flex",
+              gap: 8,
               justifyContent: "space-between",
               alignItems: "center",
-              borderBottom: "1px solid #f0f0f0",
+              borderBottom: "1px solid #dee2e6",
             }}
           >
-            <span style={{ color: "#999", fontSize: 12 }} data-testid="app-version" title="PDM 版本">
-              {notice ? `PDM ${notice.version}` : ""}
-            </span>
-            <Space>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              {narrow && !mustChange && (
+                <Button type="text" icon={<MenuOutlined />} aria-label="開啟選單" onClick={() => setMenuOpen(true)} data-testid="nav-open" />
+              )}
+              <Breadcrumb
+                data-testid="app-breadcrumb"
+                style={{ overflow: "hidden", whiteSpace: "nowrap" }}
+                items={crumbs(pathname, selected).map((c) => ({ title: c.href ? <Link href={c.href}>{c.label}</Link> : c.label }))}
+              />
+            </div>
+            <Space size={narrow ? 0 : 8}>
               {!mustChange && <HelpButton />}
               {!mustChange && <NotificationBell onChange={refreshInbox} />}
-              <Link href="/account" title="我的帳號：改密碼、Email">
-                <UserOutlined /> {user.display_name}（{ROLES[user.role]}）
-              </Link>
-              <Button
-                icon={<LogoutOutlined />}
-                type="text"
-                onClick={async () => {
-                  await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-                  auth.clear();
-                  await shopCache.clear();
-                  router.replace("/login");
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items: [
+                    { key: "who", type: "group", label: `${user.display_name}（${ROLES[user.role]}）` },
+                    { key: "account", icon: <UserOutlined />, label: <Link href="/account">我的帳號</Link> },
+                    { type: "divider" },
+                    { key: "logout", icon: <LogoutOutlined />, label: <span data-testid="logout">登出</span>, onClick: logout },
+                  ],
                 }}
               >
-                登出
-              </Button>
+                <Button type="text" icon={<UserOutlined />} data-testid="user-menu" aria-label={`使用者選單：${user.display_name}`}>
+                  {!narrow && (
+                    <>
+                      {user.display_name} <DownOutlined style={{ fontSize: 10 }} />
+                    </>
+                  )}
+                </Button>
+              </Dropdown>
             </Space>
           </Layout.Header>
           <MaintenanceBanner data={notice} />
-          <Layout.Content style={{ padding: "24px 24px 80px" }}>
+          <Layout.Content style={{ padding: narrow ? "12px 12px 80px" : "24px 24px 80px" }}>
             {mustChange && pathname !== "/account" ? <Spin /> : children}
           </Layout.Content>
           {!mustChange && <FeedbackButton />}
         </Layout>
       </Layout>
+      </ConfigProvider>
     </SessionContext.Provider>
   );
 }

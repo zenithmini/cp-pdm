@@ -4,6 +4,7 @@ import { FilePdfOutlined, FileZipOutlined } from "@ant-design/icons";
 import { Button, Card, Descriptions, List, Result, Space, Spin, Typography } from "antd";
 import dayjs from "dayjs";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useEffect, useState } from "react";
 import type { ShipPublic } from "@/lib/api";
 
@@ -60,14 +61,12 @@ export default function ShipPackagePublicPage() {
   }, [base]);
 
   const wrap = (node: React.ReactNode, company?: string) => (
-    <div style={{ minHeight: "100vh", background: "#f5f5f5", padding: "24px 12px" }}>
-      <div style={{ maxWidth: 820, margin: "0 auto" }}>
+    <PublicShell maxWidth={820}>
         <Typography.Title level={5} type="secondary" style={{ marginTop: 0 }}>
           {company || "出貨文件"}
         </Typography.Title>
         {node}
-      </div>
-    </div>
+    </PublicShell>
   );
 
   if (error) {

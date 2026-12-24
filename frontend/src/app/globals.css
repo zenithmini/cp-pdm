@@ -1,0 +1,79 @@
+/* P102：康普公司色系與全站共用規則。色碼與 lib/brand.ts 一致。 */
+:root {
+  --cp-orange: #eb5f09;
+  --cp-accent: #c94f05;
+  --cp-link: #ba4b07;
+  --cp-tint: #fdf4ee;
+  --cp-ink: #161519;
+  --cp-mist: #f3f5f6;
+  --cp-head: #e9ebed;
+}
+
+body {
+  margin: 0;
+  background: var(--cp-mist);
+}
+
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--cp-orange) !important;
+  outline-offset: 1px;
+}
+
+/* 表格寬度不足時在表格內橫向捲動，不把整頁撐寬 */
+.ant-layout {
+  min-width: 0;
+}
+.ant-table-content {
+  overflow-x: auto;
+}
+
+/* 長清單：捲動時表頭固定在頁首下方。只在寬螢幕使用，較窄時改為橫向捲動 */
+@media (min-width: 1400px) {
+  .pdm-sticky .ant-table-content {
+    overflow: visible !important;
+  }
+  .pdm-sticky .ant-table-thead > tr > th {
+    position: sticky !important;
+    top: 56px;
+    z-index: 3;
+  }
+}
+
+/* 窄螢幕：卡片標題、按鈕與篩選列換行，表格欄位保留最小寬度並橫向捲動（控制項高度在 (main)/layout.tsx 設定） */
+@media (max-width: 991px) {
+  .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-block: 8px;
+  }
+  .ant-card-head-title {
+    white-space: normal;
+  }
+  .ant-card-extra {
+    margin-inline-start: 0 !important;
+    padding: 0 !important;
+  }
+  .ant-space-horizontal {
+    flex-wrap: wrap !important;
+    max-width: 100%;
+  }
+  .ant-space-item,
+  .ant-segmented {
+    max-width: 100%;
+  }
+  .ant-segmented {
+    overflow-x: auto;
+  }
+  .ant-tabs-top > .ant-tabs-nav {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ant-table-content th.ant-table-cell {
+    white-space: nowrap;
+  }
+  .ant-table-content .ant-table-cell:not(.ant-table-selection-column):not(.ant-table-row-expand-icon-cell):not(:empty) {
+    min-width: 88px;
+  }
+}

@@ -1,10 +1,11 @@
 "use client";
 
 import { FileSearchOutlined, HomeOutlined, InboxOutlined, MenuFoldOutlined, MenuUnfoldOutlined, QuestionCircleOutlined, ReadOutlined, SearchOutlined, StarFilled, StarOutlined } from "@ant-design/icons";
-import { App, Badge, Button, Input, Layout, Menu, Space, Tooltip, Typography } from "antd";
+import { App, Badge, Button, Drawer, Input, Layout, Menu, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { findItem, groupOf, MAX_PINS, searchNav, type NavGroup, type NavItem } from "@/lib/nav";
@@ -12,12 +13,18 @@ import { findItem, groupOf, MAX_PINS, searchNav, type NavGroup, type NavItem } f
 type MenuItem = Required<MenuProps>["items"][number];
 
 const CSS = `
-.pdm-nav .nav-pin { position: relative; z-index: 2; opacity: 0; margin-left: 6px; color: #bfbfbf; transition: opacity .15s; }
+.pdm-nav .nav-pin { position: relative; z-index: 2; opacity: 0; margin-left: 6px; color: rgba(255,255,255,.65); transition: opacity .15s; }
 .pdm-nav .ant-menu-item:hover .nav-pin, .pdm-nav .nav-pin.on { opacity: 1; }
 .pdm-nav .nav-pin.on { color: #faad14; }
 .pdm-nav .nav-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .pdm-nav .nav-row > a { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .pdm-nav .ant-menu-inline-collapsed .nav-pin { display: none; }
+.pdm-nav .ant-menu-item-selected { box-shadow: inset 4px 0 0 var(--cp-orange); }
+.pdm-nav .ant-menu-submenu-selected > .ant-menu-submenu-title .ant-menu-item-icon { color: var(--cp-orange); }
+.pdm-nav .nav-muted { color: rgba(255,255,255,.65); font-size: 12px; }
+.pdm-nav .nav-tool.ant-btn { color: #fff; }
+.pdm-nav .nav-tool.ant-btn:hover { color: #fff; background: #3b4047; }
+.pdm-nav .nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #5a6068 transparent; }
 `;
 
 function load<T>(key: string, fallback: T): T {
@@ -45,6 +52,10 @@ export default function SideNav({
   inbox,
   badgeFor,
   hidden,
+  narrow,
+  open,
+  onClose,
+  version,
 }: {
   userId: number;
   groups: NavGroup[];
@@ -52,11 +63,16 @@ export default function SideNav({
   inbox: number;
   badgeFor: (key: string) => React.ReactNode;
   hidden: boolean;
+  narrow: boolean; // 窄螢幕：改用抽屜顯示
+  open: boolean;
+  onClose: () => void;
+  version?: string;
 }) {
   const { message } = App.useApp();
   const router = useRouter();
   const openKey = `pdm:nav:open:${userId}`;
-  const [collapsed, setCollapsed] = useState(false);
+  const [folded, setCollapsed] = useState(false);
+  const collapsed = folded && !narrow;
   const [openKeys, setOpenKeys] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [pins, setPins] = useState<string[]>([]);
@@ -159,9 +175,9 @@ export default function SideNav({
       ? results.map((i) => ({
           key: `s:${i.key}`,
           icon: i.icon,
-          label: row(i, <Typography.Text type="secondary" style={{ fontSize: 12 }}>{i.group}</Typography.Text>),
+          label: row(i, <span className="nav-muted">{i.group}</span>),
         }))
-      : [{ key: "s:none", disabled: true, label: <Typography.Text type="secondary">找不到符合的功能</Typography.Text> }];
+      : [{ key: "s:none", disabled: true, label: <span className="nav-muted">找不到符合的功能</span> }];
     items.push({
       key: "s:knowledge-q",
       icon: <FileSearchOutlined />,
@@ -198,29 +214,20 @@ export default function SideNav({
   }
 
   if (hidden) return null;
-  return (
-    <Layout.Sider
-      width={236}
-      collapsedWidth={64}
-      collapsed={collapsed}
-      theme="light"
-      trigger={null}
-      className="pdm-nav"
-      style={{ borderRight: "1px solid #f0f0f0", position: "sticky", top: 0, height: "100vh", overflow: "hidden" }}
-      data-testid="side-nav"
-    >
+  const panel = (
+    <>
       <style>{CSS}</style>
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <div style={{ padding: collapsed ? "12px 8px" : "12px 12px 8px 20px", borderBottom: "1px solid #f5f5f5" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "space-between" }}>
-            {!collapsed && (
-              <Typography.Title level={4} style={{ margin: 0 }}>
-                PDM
-              </Typography.Title>
-            )}
-            <Tooltip title={collapsed ? "展開選單" : "收合選單"} placement="right">
+        <div style={{ padding: collapsed ? "12px 8px" : "12px 12px 10px 16px", borderBottom: "1px solid #2c3035" }}>
+          <div style={{ display: "flex", alignItems: "center", flexDirection: collapsed ? "column" : "row", gap: 8, justifyContent: "space-between" }}>
+            <Link href="/home" title="回首頁">
+              <BrandLogo variant={collapsed ? "mark" : "full"} height={collapsed ? 30 : 38} />
+            </Link>
+            {!narrow && (
+              <Tooltip title={collapsed ? "展開選單" : "收合選單"} placement="right">
               <Button
                 type="text"
+                className="nav-tool"
                 icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
                 data-testid="nav-collapse"
                 onClick={() => {
@@ -229,6 +236,7 @@ export default function SideNav({
                 }}
               />
             </Tooltip>
+            )}
           </div>
           {!collapsed && (
             <Input
@@ -236,7 +244,7 @@ export default function SideNav({
                 searchRef.current = el?.input ?? null;
               }}
               allowClear
-              size="small"
+              size={narrow ? "middle" : "small"}
               prefix={<SearchOutlined style={{ color: "#bfbfbf" }} />}
               placeholder="搜尋功能，例如：量具"
               value={q}
@@ -249,14 +257,16 @@ export default function SideNav({
                   setQ("");
                 }
               }}
-              style={{ marginTop: 8 }}
+              style={{ marginTop: 10 }}
               data-testid="nav-search"
             />
           )}
         </div>
-        <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
+        <div className="nav-scroll">
           <Menu
+            theme="dark"
             mode="inline"
+            inlineIndent={16}
             inlineCollapsed={collapsed}
             selectedKeys={[selected, `pin:${selected}`, `s:${selected}`]}
             openKeys={collapsed ? undefined : openKeys}
@@ -267,10 +277,44 @@ export default function SideNav({
             }}
             items={items}
             style={{ borderInlineEnd: 0 }}
-            onClick={() => q && setQ("")}
+            onClick={() => {
+              if (q) setQ("");
+              onClose();
+            }}
           />
         </div>
+        <div className="nav-muted" style={{ padding: "8px 16px", borderTop: "1px solid #2c3035", textAlign: collapsed ? "center" : "left" }} data-testid="app-version" title="PDM 版本">
+          {version ? (collapsed ? version : `PDM ${version}`) : ""}
+        </div>
       </div>
+    </>
+  );
+  if (narrow)
+    return (
+      <Drawer
+        placement="left"
+        width={280}
+        open={open}
+        onClose={onClose}
+        closable={false}
+        className="pdm-nav"
+        styles={{ body: { padding: 0, background: "var(--cp-ink)" } }}
+        data-testid="side-nav"
+      >
+        {panel}
+      </Drawer>
+    );
+  return (
+    <Layout.Sider
+      width={236}
+      collapsedWidth={64}
+      collapsed={collapsed}
+      trigger={null}
+      className="pdm-nav"
+      style={{ position: "sticky", top: 0, height: "100vh", overflow: "hidden" }}
+      data-testid="side-nav"
+    >
+      {panel}
     </Layout.Sider>
   );
 }

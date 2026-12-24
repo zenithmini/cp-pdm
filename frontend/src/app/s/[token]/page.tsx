@@ -4,6 +4,7 @@ import { CloudUploadOutlined, DownloadOutlined, PaperClipOutlined } from "@ant-d
 import { Alert, App, Button, Card, Descriptions, Input, Result, Space, Spin, Tag, Timeline, Typography, Upload, type UploadFile } from "antd";
 import dayjs from "dayjs";
 import { useParams } from "next/navigation";
+import PublicShell from "@/components/PublicShell";
 import { useCallback, useEffect, useState } from "react";
 import { SUBMITTAL_CODES, type VendorSubmittalView } from "@/lib/api";
 
@@ -70,12 +71,10 @@ export default function VendorSubmittalPage() {
   }
 
   const wrap = (children: React.ReactNode, company = "") => (
-    <div style={{ minHeight: "100vh", background: "#f5f5f5" }}>
-      <div style={{ maxWidth: 860, margin: "0 auto", padding: 16 }}>
+    <PublicShell maxWidth={860}>
         <Typography.Text type="secondary">{company ? `${company}・` : ""}廠商送審</Typography.Text>
         <div style={{ marginTop: 8 }}>{children}</div>
-      </div>
-    </div>
+    </PublicShell>
   );
 
   if (error) {

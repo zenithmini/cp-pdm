@@ -130,6 +130,7 @@ function Issues() {
         <Checkbox checked={overdue} onChange={(e) => setOverdue(e.target.checked)}>
           逾期
         </Checkbox>
+        <span style={{ flex: 1 }} />
         {canEdit(user) && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} data-testid="qi-new">
             新增
@@ -137,6 +138,7 @@ function Issues() {
         )}
       </Space>
       <Table<QiBrief>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         loading={!rows}

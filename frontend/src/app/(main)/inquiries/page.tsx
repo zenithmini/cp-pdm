@@ -115,6 +115,7 @@ export default function InquiriesPage() {
         }
       />
       <Table<InquiryRow>
+        className="pdm-sticky"
         rowKey="id"
         size="small"
         dataSource={rows}

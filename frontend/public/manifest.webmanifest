@@ -6,8 +6,8 @@
   "scope": "/shop",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f5f7fa",
-  "theme_color": "#1f5fa8",
+  "background_color": "#161519",
+  "theme_color": "#161519",
   "lang": "zh-Hant-TW",
   "icons": [
     { "src": "/shop-icon-192.png", "sizes": "192x192", "type": "image/png" },
