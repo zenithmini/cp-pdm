@@ -24,6 +24,7 @@ from app import help_defaults
 from app.manuals import menu, roles
 from app.models import HelpArticle, User
 from app.version import VERSION
+from app.services import pdf_brand
 
 MANUAL_TITLE = "PDM 使用說明書"
 INSTALL_TITLE = "PDM 安裝步驟說明書"
@@ -326,7 +327,7 @@ def to_pdf(md: str, title: str) -> bytes:
             data = [[Paragraph(rich(r[c] if c < len(r) else ""), cell) for c in range(ncol)] for r in b[1]]
             t = Table(data, colWidths=[doc.width / ncol] * ncol, repeatRows=1)
             t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#999999")),
-                                   ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef8")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+                                   ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG)), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
             story += [t, Spacer(1, 6)]
     doc.multiBuild(story)
     return buf.getvalue()

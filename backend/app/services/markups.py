@@ -28,7 +28,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, visual_compare, watermark
+from app.services import audit, pdf_brand, visual_compare, watermark
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 from app.storage import get_storage
@@ -609,7 +609,7 @@ def export_excel(db: Session, req: ReviewRequest) -> bytes:
     ws.append(headers)
     for c in ws[2]:
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor="1F4E78")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD_DARK)
     tz = watermark._now().tzinfo
 
     def t(d):

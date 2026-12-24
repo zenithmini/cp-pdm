@@ -31,7 +31,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.versioning import VersioningError, find_by_number
 
 log = logging.getLogger("pdm.bom")
@@ -984,7 +984,7 @@ def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = No
     ws.append(headers)
     for c in ws[3]:
         c.font = Font(bold=True)
-        c.fill = PatternFill("solid", fgColor="DDEBF7")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     red = Font(color="C00000")
     nodes = list(iter_nodes(tree["lines"])) if mode == "multi" else tree["lines"]
     for n in nodes:

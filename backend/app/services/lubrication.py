@@ -34,7 +34,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, i18n
+from app.services import audit, i18n, pdf_brand
 from app.services.versioning import VersioningError
 
 STATUS = {"open": "填寫中", "accepted": "已接受", "cancelled": "已作廢"}
@@ -1217,7 +1217,7 @@ def _build(doc, story, font: str, footer: str, draft: bool, L) -> None:
             c.drawCentredString(0, 0, L("草稿"))
         c.restoreState()
 
-    doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
+    pdf_brand.build(doc, story, on_page)
 
 
 def report_pdf(db: Session, r: LubeRecord) -> bytes:

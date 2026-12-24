@@ -28,7 +28,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -813,7 +813,7 @@ def _style(ws, widths):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
-        c.fill = PatternFill("solid", fgColor="DDEBF7")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     for row in ws.iter_rows(min_row=2):
         for c in row:
             c.alignment = Alignment(wrap_text=True, vertical="top")

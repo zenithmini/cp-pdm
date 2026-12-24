@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import DocType, Document, ErpOutbox, Item, ItemStatus, PartStatus, PurchasedPart, User, utcnow
-from app.services import audit, erp, reuse
+from app.services import audit, erp, pdf_brand, reuse
 from app.services.deliverables import _norm, _text
 from app.services.versioning import VersioningError, revision_key, split_number
 
@@ -530,7 +530,7 @@ def export_excel(db: Session, active_only: bool = False) -> bytes:
     ws.append(headers)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor="1F4E78")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD_DARK)
     stmt = select(Item).order_by(Item.number)
     if active_only:
         stmt = stmt.where(Item.status == ItemStatus.active)

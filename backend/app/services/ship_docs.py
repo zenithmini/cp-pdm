@@ -30,7 +30,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import assembly, audit, bom, i18n
+from app.services import assembly, audit, bom, i18n, pdf_brand
 from app.services.versioning import VersioningError
 
 KEY = "ship_docs_settings"
@@ -579,9 +579,9 @@ def _grid(header: bool = True, label_cols: tuple = ()):
 
     cmds = [("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#999999")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
     if header:
-        cmds.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e6e6e6")))
+        cmds.append(("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG)))
     for c in label_cols:
-        cmds.append(("BACKGROUND", (c, 0), (c, -1), colors.HexColor("#f0f0f0")))
+        cmds.append(("BACKGROUND", (c, 0), (c, -1), colors.HexColor(pdf_brand.LABEL_BG)))
     return TableStyle(cmds)
 
 
@@ -637,7 +637,7 @@ def cert_pdf(db: Session, p: ShipPackage, m: Machine, contents: list[dict], comp
     sign = [[L("品保核准"), _name(p.approved_by), L("核准日期"), _local(p.approved_at)[:10]]]
     story.append(Table([[_p(c, st["base"]) for c in r] for r in sign], colWidths=[28 * mm, 62 * mm, 28 * mm, 64 * mm],
                        rowHeights=[16 * mm], style=_grid(False, (0, 2))))
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 
@@ -656,7 +656,7 @@ def config_pdf(m: Machine, company: str, tr: i18n.Translator | None = None) -> b
                      _n(ln.quantity), _n(ln.total_quantity), tr.phrase(ln.unit)])
     story = [_p(f"{L('出貨組態清單')}　{m.serial}", st["h2"]), _p(f"{L('凍結時間')}：{_local(m.config_frozen_at)}", st["small"]),
              Spacer(1, 3 * mm), _table(rows, [10, 12, 48, 10, 62, 12, 14, 14], st)]
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 
@@ -712,7 +712,7 @@ def records_pdf(db: Session, m: Machine, kind: str, company: str, tr: i18n.Trans
             story.append(_p(f"{L('特採說明')}（{out['deviation_by']}）：{r.deviation_note}", st["small"]))
     if not recs:
         story.append(_p(L("沒有紀錄。"), st["base"]))
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 
@@ -734,7 +734,7 @@ def spares_pdf(data: dict, m: Machine, company: str, tr: i18n.Translator | None 
     story = [_p(f"{L('備品清單')}　{m.serial}", st["h2"]), _table(rows, [16, 32, 50, 10, 16, 12, 18, 28], st)]
     if not data["lines"]:
         story.append(_p(L("機種沒有設定備品。"), st["base"]))
-    doc.build(story)
+    pdf_brand.build(doc, story)
     return buf.getvalue()
 
 

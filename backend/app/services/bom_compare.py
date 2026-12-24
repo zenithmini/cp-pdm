@@ -12,7 +12,7 @@ import io
 from sqlalchemy.orm import Session
 
 from app.models import ChangeNotice, Document, DocumentVersion, number_with_revision
-from app.services import bom
+from app.services import bom, pdf_brand
 from app.services.versioning import VersioningError
 
 CHANGE_LABEL = {"added": "新增", "removed": "刪除", "qty": "數量", "revision": "換版", "unit": "單位", "meta": "項次／備註"}
@@ -276,7 +276,7 @@ def export_excel(result: dict) -> bytes:
     from openpyxl.styles import Alignment, Font, PatternFill
 
     wb = Workbook()
-    head_fill = PatternFill("solid", fgColor="DDEBF7")
+    head_fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     fills = {"added": PatternFill("solid", fgColor="E2EFDA"), "removed": PatternFill("solid", fgColor="FCE4D6"),
              "changed": PatternFill("solid", fgColor="FFF2CC")}
     qty_field = "total_quantity" if result["mode"] == "flat" else "quantity"

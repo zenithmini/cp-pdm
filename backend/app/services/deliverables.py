@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import Deliverable, DocState, DocType, Document, DocumentVersion, Project, User
-from app.services import reports
+from app.services import pdf_brand, reports
 from app.services.notify import notify
 from app.services.versioning import find_by_number
 
@@ -416,7 +416,7 @@ def export_excel(project: Project, items: list[dict]) -> bytes:
     ws.append(headers)
     for c in ws[2]:
         c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor="1F4E78")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD_DARK)
     for i in items:
         ws.append(
             [

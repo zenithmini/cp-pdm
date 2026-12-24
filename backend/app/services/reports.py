@@ -35,7 +35,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import workflow
+from app.services import pdf_brand, workflow
 
 DOC_STATES = ["in_work", "in_review", "released", "obsolete"]
 PRIORITIES = ["urgent", "high", "normal", "low"]
@@ -642,7 +642,7 @@ def export_excel(data: dict, project_label: str) -> bytes:
     from openpyxl.styles import Alignment, Font, PatternFill
 
     wb = Workbook()
-    head_fill = PatternFill("solid", fgColor="DDEBF7")
+    head_fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     title = f"PDM 報表｜{data['start']}～{data['end']}｜{project_label}｜時區 {data['timezone']}"
 
     def sheet(ws, name: str, headers: list[str], rows: list[list], widths: list[int]):

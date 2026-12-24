@@ -28,7 +28,7 @@ from app.models import (
     User,
     utcnow,
 )
-from app.services import audit, impact
+from app.services import audit, impact, pdf_brand
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
 from app.services.versioning import VersioningError
@@ -521,7 +521,7 @@ def checklist_xlsx(e: ChangeRequest) -> bytes:
     hr = ws.max_row
     for c in ws[hr]:
         c.font = Font(bold=True)
-        c.fill = PatternFill("solid", fgColor="E8EEF8")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     for i, x in enumerate(e.checklist or [], 1):
         ws.append([i, PHASES.get(x.get("phase"), ""), x.get("text", ""), "AI 建議" if x.get("source") == "ai" else "手動",
                    "、".join(r.get("number", "") for r in x.get("refs") or []), "✔" if x.get("done") else "",

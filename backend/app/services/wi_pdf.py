@@ -10,7 +10,7 @@ import re
 from sqlalchemy.orm import Session
 
 from app.models import WorkInstruction
-from app.services import assembly as asm
+from app.services import assembly as asm, pdf_brand
 
 log = logging.getLogger(__name__)
 
@@ -94,8 +94,8 @@ def wi_pdf(db: Session, wi: WorkInstruction) -> bytes:
         c.saveState()
         c.setFont(font, 8)
         c.setFillColor(colors.HexColor("#666666"))
-        c.drawString(12 * mm, H - 8 * mm, head_text)
-        c.drawRightString(W - 12 * mm, H - 8 * mm, f"{out['status_label']}")
+        c.drawString(46 * mm, H - 11 * mm, head_text)
+        c.drawRightString(W - 12 * mm, H - 11 * mm, f"{out['status_label']}")
         c.drawString(12 * mm, 7 * mm, f"{(out['document'] or {}).get('full_number', '')} {(out['document'] or {}).get('title', '')}")
         c.drawRightString(W - 12 * mm, 7 * mm, f"第 {d.page} 頁")
         if draft:
@@ -114,7 +114,7 @@ def wi_pdf(db: Session, wi: WorkInstruction) -> bytes:
     h2 = ParagraphStyle("h2", fontName=font, fontSize=11, leading=14, spaceBefore=4, spaceAfter=3)
     caution = ParagraphStyle("w", fontName=font, fontSize=8.5, leading=11, textColor=colors.HexColor("#9A2A00"))
     grid = [("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#999999")), ("VALIGN", (0, 0), (-1, -1), "TOP")]
-    headbg = ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DDEBF7"))
+    headbg = ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(pdf_brand.HEAD_BG))
 
     def P(x, s=st):
         return Paragraph(_esc(x), s)
@@ -134,8 +134,8 @@ def wi_pdf(db: Session, wi: WorkInstruction) -> bytes:
         ["建立", out["created_by"], "核准", f"{out['released_by']} {_date(wi.released_at)}".strip() or "—"],
     ]
     story = [Paragraph(f"{kind}　{_esc(wi.title)}", title), Spacer(0, 3 * mm),
-             table([[P(c) for c in r] for r in info], [22, 72, 22, 70], [("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2F2F2")),
-                                                                         ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F2F2F2"))])]
+             table([[P(c) for c in r] for r in info], [22, 72, 22, 70], [("BACKGROUND", (0, 0), (0, -1), colors.HexColor(pdf_brand.LABEL_BG)),
+                                                                         ("BACKGROUND", (2, 0), (2, -1), colors.HexColor(pdf_brand.LABEL_BG))])]
     if wi.note:
         story += [Spacer(0, 2 * mm), P(f"備註：{wi.note}")]
 
@@ -195,5 +195,5 @@ def wi_pdf(db: Session, wi: WorkInstruction) -> bytes:
         story += [CondPageBreak(60 * mm), KeepTogether(block)]
     if not steps:
         story.append(P("（尚未建立步驟）"))
-    doc.build(story, onFirstPage=page, onLaterPages=page)
+    pdf_brand.build(doc, story, page)
     return buf.getvalue()

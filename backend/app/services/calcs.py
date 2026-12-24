@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import CalcLink, CalcSheet, DocState, DocType, Document, SystemSetting, User, utcnow
-from app.services import audit
+from app.services import audit, pdf_brand
 from app.services.versioning import VersioningError
 
 KEY = "calcs"
@@ -383,7 +383,7 @@ def export_excel(rows: list[dict]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "計算書"
-    head_fill = PatternFill("solid", fgColor="DDEBF7")
+    head_fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     heads = ["編號", "名稱", "類別", "版次", "發行版", "狀態", "NG 數", "最小安全係數", "關聯件數", "待確認", "關聯文件", "建立人", "摘要"]
     ws.append(heads)
     for r in rows:

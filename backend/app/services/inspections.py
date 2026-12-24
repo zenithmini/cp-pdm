@@ -27,7 +27,7 @@ from app.models import (
     number_with_revision,
     utcnow,
 )
-from app.services import audit, fits
+from app.services import audit, fits, pdf_brand
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -564,7 +564,7 @@ def _style(ws, widths):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
-        c.fill = PatternFill("solid", fgColor="DDEBF7")
+        c.fill = PatternFill("solid", fgColor=pdf_brand.XLSX_HEAD)
     ws.freeze_panes = "A2"
 
 
