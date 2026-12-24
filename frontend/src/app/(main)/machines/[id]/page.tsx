@@ -14,6 +14,7 @@ import MachineShipPackage from "@/components/MachineShipPackage";
 import MachinePrecision from "@/components/MachinePrecision";
 import MachinePreload from "@/components/MachinePreload";
 import MachineClamp from "@/components/MachineClamp";
+import MachineLube from "@/components/MachineLube";
 import MachineService from "@/components/MachineService";
 import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
@@ -276,6 +277,7 @@ export default function MachinePage() {
 
       <MachinePreload machineId={m.id} modelId={m.model.id} />
       <MachineClamp machineId={m.id} modelId={m.model.id} />
+      <MachineLube machineId={m.id} modelId={m.model.id} />
 
       <MachinePrecision machineId={m.id} modelId={m.model.id} />
 

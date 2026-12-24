@@ -7143,8 +7143,8 @@ export interface ShopSettings {
 
 // ---------------------------------------------------------------- 組立作業指導書與組裝紀錄（P75）
 
-export type WiCheckKind = "torque" | "measure" | "check" | "text" | "preload" | "clamp";
-export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄", preload: "預壓調整", clamp: "夾緊測試" };
+export type WiCheckKind = "torque" | "measure" | "check" | "text" | "preload" | "clamp" | "lube";
+export const WI_CHECK_KINDS: Record<WiCheckKind, string> = { torque: "扭力", measure: "量測", check: "確認", text: "記錄", preload: "預壓調整", clamp: "夾緊測試", lube: "潤滑加注" };
 export interface WiCheck {
   key: string;
   label: string;
@@ -7428,10 +7428,11 @@ export interface ShipRecordItem {
   record: Pick<AssemblyRecordBrief, "id" | "number" | "status" | "done" | "step_total" | "fail" | "deviation" | "completed_by" | "completed_at"> | null;
 }
 export interface ShipSection {
-  key: "cert" | "config" | "final_test" | "assembly" | "precision" | "clamp" | "docs" | "spares" | "translation";
+  key: "cert" | "config" | "final_test" | "assembly" | "precision" | "clamp" | "lube" | "docs" | "spares" | "translation";
   label: string;
   status: ShipSectionStatus;
   test_id?: number | null; // P97 精度檢驗
+  record_id?: number | null; // P101 潤滑加注紀錄
   status_label: string;
   note: string;
   items?: (ShipDocItem | ShipRecordItem)[];
@@ -9699,4 +9700,227 @@ export interface ClampStats {
   deviation: number;
   service: number;
   clampers: ClampStatClamper[];
+}
+
+// ---------------------------------------------------------------- 潤滑與油品管理（P101）
+
+export const LUBE_CATEGORIES: Record<string, string> = { oil: "潤滑油", gear: "齒輪油", grease: "油脂", hydraulic: "油壓油" };
+export const LUBE_BASES: Record<string, string> = { mineral: "礦物油", pao: "合成油（PAO）", ester: "酯類合成油" };
+export const LUBE_NLGI = ["000", "00", "0", "1", "2", "3", "4", "5", "6"];
+export const LUBE_PARTS: Record<string, string> = { cambox: "凸輪箱", bearing: "主軸承", roller: "滾子", clamp: "夾緊油壓", other: "其他" };
+export const LUBE_METHODS: Record<string, string> = { bath: "油浴", nipple: "注油嘴", oilair: "油氣", unit: "油壓單元" };
+export const LUBE_UNITS = ["L", "cc", "g", "kg"];
+export const LUBE_ACTIONS: Record<string, string> = { filled: "加注", changed: "換油", topped: "補油", checked: "只檢查" };
+export type LubeCheckKey = "appearance" | "contamination" | "viscosity" | "leak";
+export const LUBE_CHECKS: Record<LubeCheckKey, string> = { appearance: "外觀與油位", contamination: "污染與金屬粉", viscosity: "黏度變化", leak: "漏油" };
+export const LUBE_COLORS: Record<string, string> = { normal: "正常", dark: "變深", milky: "乳化" };
+export const LUBE_LEVELS: Record<string, string> = { ok: "正常", low: "偏低", high: "偏高" };
+export const LUBE_METAL: Record<string, string> = { none: "無", slight: "少量", much: "多量" };
+export const LUBE_STATUS: Record<string, { label: string; color: string }> = {
+  open: { label: "填寫中", color: "processing" },
+  accepted: { label: "已接受", color: "success" },
+  cancelled: { label: "已作廢", color: "default" },
+};
+export const LUBE_JUDGE = PRELOAD_JUDGE;
+export const LUBE_DUE: Record<string, { label: string; color: string }> = {
+  ok: { label: "正常", color: "success" },
+  due_soon: { label: "快到期", color: "warning" },
+  overdue: { label: "已逾期", color: "error" },
+  none: { label: "未出貨", color: "default" },
+};
+export interface LubeOil {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  category_label: string;
+  vg: number | null;
+  nlgi: string;
+  base: string;
+  base_label: string;
+  nu40: number | null;
+  nu100: number | null;
+  maker: string;
+  model: string;
+  alternates: number[];
+  alternate_names: string[];
+  active: boolean;
+  note: string;
+  label: string;
+}
+export type LubeCheckSpec = { enabled: boolean; required: boolean; iso_max?: string; metal_max?: string; change_max?: number };
+export interface LubePoint {
+  key: string;
+  name: string;
+  part: string;
+  oil_id: number | null;
+  method: string;
+  qty: number | null;
+  unit: string;
+  level: string;
+  months: number | null;
+  hours: number | null;
+  break_in: number | null;
+  fill_required: boolean;
+  checks: Record<LubeCheckKey, LubeCheckSpec>;
+  oil?: LubeOil | null;
+}
+export interface LubeSpecData {
+  points: LubePoint[];
+  hours_per_day: number;
+  note: string;
+  rev?: number;
+}
+export interface LubeSpecOut {
+  model: { id: number; doc_number: string; title: string };
+  spec: LubeSpecData | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+export interface LubeData {
+  color?: string;
+  level?: string;
+  iso?: string;
+  metal?: string;
+  nu40?: number;
+  leak?: boolean;
+  leak_where?: string;
+  seal?: string;
+}
+export interface LubeResults {
+  fill?: { judge: string; notes: string[]; oil?: string; match?: "spec" | "alternate" | "other"; qty?: number };
+  appearance?: { color?: string; level?: string; judge: string; notes: string[] };
+  contamination?: { iso?: string; metal?: string; iso_max?: string; judge: string; notes: string[] };
+  viscosity?: { nu40: number; ref: number | null; change?: number; judge: string; notes: string[] };
+  leak?: { leak: boolean; where: string; seal: string; judge: string };
+  _missing?: string[];
+}
+export interface LubeItem {
+  point: LubePoint;
+  part_label: string;
+  method_label: string;
+  action: string;
+  action_label: string;
+  oil_id: number | null;
+  oil: string;
+  lot: string;
+  qty: number | null;
+  data: LubeData | null;
+  results: LubeResults | null;
+  judge: string;
+  judge_label: string;
+  note: string;
+  photo_url: string | null;
+  by: string | null;
+  at: string | null;
+}
+export interface LubeBrief {
+  id: number;
+  number: string;
+  kind: "assembly" | "ship" | "change" | "service";
+  kind_label: string;
+  status: string;
+  status_label: string;
+  result: string;
+  result_label: string;
+  machine: { id: number; serial: string; customer: string };
+  model_document_id: number | null;
+  judge: string;
+  judge_label: string;
+  summary: string;
+  run_hours: number | null;
+  done_on: string | null;
+  measured: number;
+  points: number;
+  assembly_record_id: number | null;
+  service_order_id: number | null;
+  created_by: string | null;
+  created_at: string | null;
+  accepted_at: string | null;
+}
+export interface LubeCompare {
+  key: string;
+  name: string;
+  prev_number: string | null;
+  prev_hours: number | null;
+  prev_nu40: number | null;
+  nu40: number | null;
+  ref_nu40: number | null;
+  prev_iso: string | null;
+  iso: string | null;
+  leak: boolean | null;
+}
+export interface LubeRecord extends LubeBrief {
+  spec: LubeSpecData;
+  items: LubeItem[];
+  missing: string[];
+  deviation_note: string;
+  note: string;
+  cancel_reason: string;
+  accepted_by: string | null;
+  assembly: { id: number; number: string; step_seq: number } | null;
+  service_order: { id: number; number: string } | null;
+  compare: LubeCompare[];
+  oils: LubeOil[];
+  can_edit: boolean;
+  can_reopen: boolean;
+  can_approve: boolean;
+}
+export interface LubePreview {
+  key: string;
+  action: string;
+  oil_id: number | null;
+  qty: number | null;
+  data: LubeData;
+  results: LubeResults;
+  judge: string;
+}
+export interface LubeDue {
+  key: string;
+  name: string;
+  part: string;
+  part_label: string;
+  oil: string;
+  qty: number;
+  unit: string;
+  months: number | null;
+  hours: number | null;
+  base_date: string | null;
+  base_hours: number | null;
+  base_record: string | null;
+  due_date: string | null;
+  due_hours: number | null;
+  by: "time" | "hours" | null;
+  est_hours: number | null;
+  state: string;
+  days: number | null;
+  first_change?: boolean;
+  machine?: { id: number; serial: string; customer: string };
+}
+export interface LubeMachine {
+  items: LubeBrief[];
+  has_spec: boolean;
+  model_document_id: number | null;
+  due: LubeDue[];
+  shipped: boolean;
+}
+export interface LubeStatPoint {
+  key: string;
+  name: string;
+  part_label: string;
+  count: number;
+  fail: number;
+  fail_rate: number | null;
+  viscosity_change: number[];
+  iso6: number[];
+  leaks: number;
+  intervals: number[];
+  hours: number | null;
+}
+export interface LubeStats {
+  count: number;
+  service: number;
+  change: number;
+  deviation: number;
+  points: LubeStatPoint[];
 }

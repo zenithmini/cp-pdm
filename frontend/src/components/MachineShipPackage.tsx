@@ -87,6 +87,15 @@ function SectionDetail({ s }: { s: ShipSection }) {
       </div>
     );
   }
+  if (s.key === "lube" && s.record_id) {
+    return (
+      <div style={{ marginTop: 4 }}>
+        <Link href={`/lube/${s.record_id}`} data-testid="ship-lube-link">
+          開啟潤滑加注紀錄
+        </Link>
+      </div>
+    );
+  }
   if ((s.key === "final_test" || s.key === "assembly") && s.items?.length) {
     return (
       <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>

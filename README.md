@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P100，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P101，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -104,6 +104,7 @@
 | P98 分度補償表產生 | 由 P97 的 ISO 230-2 實測產生旋轉軸補償：**螺距補償**＝−（正向平均＋反向平均）÷2，以參考點歸零、360° 接回 0°，補償間隔可與量測點不同（線性內插）；**反向間隙補償**＝反向差平均；可疊加機台目前補償；輸出 **FANUC**（3620～3625、增量值、自動選倍率 3623、一圈總和為 0、背隙 1851）、**Siemens 840D**（$AA_ENC_COMP）、**Heidenhain**（.COM 表＋MP710）、**三菱 M80／M800**（#4000 組＋#5001 起資料＋#2011），每種輸出都用參數解析器讀回比對；預估補償後 A／R／B／E；寫入成機台參數新版本，一鍵建立只含分度項目的再驗單，完成後顯示補償前、預估、再驗三條曲線；補償報告 PDF 依出貨語言，可附進出貨文件包 | ✅ 完成 |
 | P99 滾齒凸輪預壓調整紀錄 | 機種**預壓規格**（偏心套偏心量 e 與刻度、滾子節圓半徑 R、壓力角 α（可由 P60 扭轉剛性計算帶入）、量錶半徑、量測位置數；背隙、輸入軸啟動扭矩、輸出軸剛性、軸承摩擦扭矩、溫升的容許值，可設選填）；機台的**預壓調整紀錄**（PL-00001）依回合記錄偏心套角度、凸輪軸向位置與各位置量測（量錶 µm 換算角秒），即時判定並**建議下一回合的偏心套角度與格數**（理論係數 2·tan α ÷ R，同機種 ≥ 6 組且 R² ≥ 0.5 時改用歷史回歸並預估扭矩；靈敏度低、極限、各位置不均的提醒）；組裝指導書新增檢查項種類「預壓調整」，紀錄接受後自動填入、未接受不能完成步驟；服務工單可建立回廠重調紀錄並對照出廠值；不合格要品保特採；機種統計（回合數、最終角度／背隙／扭矩分佈）、Excel、PDF 依出貨語言；現場平板 `/shop?pl=` | ✅ 完成 |
 | P100 夾緊與剎車扭矩測試紀錄 | 機種**夾緊器規格**可設多組（液壓、氣壓、彈簧夾緊油壓釋放、電磁剎車），每組有設計夾緊扭矩（可由 P55 夾緊／P59 夾緊油壓缸計算帶入）、額定壓力、量錶半徑，以及保持扭矩、夾緊角度偏移、夾緊／釋放動作時間、壓力與洩漏、耐久動作的容許值，項目可設選填；機台的**夾緊測試單**（CT-00001）逐組輸入：保持扭矩用多點扭矩－角位移（量錶 µm 換算角秒），超過滑動門檻時內插出**滑動扭矩**，沒滑動記為「≥」，算出安全係數與夾緊剛性，曲線即時顯示；組裝指導書新增檢查項種類「夾緊測試」（接受後自動填入）；**出貨文件包**新增「夾緊與剎車測試報告」區段與 PDF；服務工單回廠複測對照出廠保持扭矩的衰退；不合格要品保特採；機種統計（滑動扭矩、安全係數、釋放時間分佈、不合格率）、Excel、PDF 依出貨語言；現場平板 `/shop?ct=` | ✅ 完成 |
+| P101 潤滑與油品管理 | **油品主檔**（潤滑油、齒輪油、油脂、油壓油；ISO VG／NLGI、基油、40／100 °C 黏度、廠牌型號、替代品，可由 P62 潤滑選定帶入黏度）；**機種潤滑點**（部位、指定油品、加注方式與量、油位要求、換油週期月數與運轉時數擇先到、首次換油時數、回廠檢查項目可設選填）；機台**潤滑紀錄**（LB-00001：組裝加注、出貨加注、換油、回廠檢查），逐點記錄油品、批號、量，用替代品要寫原因；回廠檢查判定外觀與油位、ISO 4406 清淨度與金屬粉、黏度變化、漏油與油封，並和上次比較；**換油到期**以最後一次加注或換油為基準，運轉時數用讀值外推或機種每日時數，30 天內與逾期每天通知一次，機台頁一鍵建立保養工單；組裝檢查項「潤滑加注」（接受後自動填入）；**出貨文件包**新增「潤滑加注紀錄與保養表」區段，附加注紀錄與客戶潤滑保養表 PDF（依出貨語言）；到期清單、機種統計、Excel；現場平板 `/shop?lb=` | ✅ 完成 |
 
 ## 架構
 
@@ -1118,6 +1119,13 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 匯出 Excel 驗收報告（總覽與判定，各階段項目、最新結果、測試人、日期、說明），給主管簽核。
 - 首頁待辦顯示「上線驗收待測」（指派給自己且還沒有結果的項目）。
 - API：`/api/go-live`（總覽）、`/defaults`、`/items`、`/items/{id}`、`/items/{id}/results`（multipart）、`/results/{rid}/attachment`、`/auto-results`（限管理員，檢查腳本回寫）、`/report.xlsx`。
+
+**潤滑與油品管理（P101）**：
+- migration 0082：`lube_oils`（`code` 唯一、`category`、`vg`、`nlgi`、`base`、`nu40`、`nu100`、`alternates`、`active`）、`lube_specs`（每個機種一份，`points` JSON：key、名稱、部位、`oil_id`、加注方式、`qty`／`unit`、`months`、`hours`、`break_in`、`fill_required`、`checks`；`hours_per_day`）、`lube_records`（`number`、`kind` assembly／ship／change／service、`run_hours`、`done_on`、組裝檢查項與服務工單關聯、`spec_snapshot`，快照含當時的油品資料）、`lube_record_items`（每個潤滑點一筆：`action` filled／changed／topped／checked、`oil_id`、`lot`、`qty`、`data`、`results`、`judge`）。
+- `services/lubrication.py`：`save_oil`、`clean_points`；`evaluate`（加注：指定油品／替代品要說明／其他油品不合格；回廠：外觀與油位、`iso_over` 從右邊對齊比較 ISO 4406、金屬粉、黏度變化、漏油；選填沒填不判定）；`overall`；`accept` 時有必填沒填一律擋下，不合格要特採；`due`（基準、月數與時數擇先到、`hour_rate` 讀值外推）、`due_all`、`send_reminders`（`SystemSetting` 記錄已通知的到期日，掛在 `app/tasks.py`）、`maintenance_order`（`service.create` 保養工單）；`ship_section`、`report_pdf`、`chart_pdf`（客戶潤滑保養表，`i18n.Translator`）、`stats`、`export_xlsx`、`due_xlsx`。檔名不用 `*_test.py`，避免被 pytest 當成測試檔。
+- 組裝（`services/assembly.py`）：檢查項種類 `lube`（必填、不能手動填寫）；出貨文件包（`services/ship_docs.py`）新增 `lube` 區段，PDF 合併加注紀錄（03e）與潤滑保養表（03f）。
+- API：`GET|POST /api/lube/oils`、`PUT /api/lube/oils/{id}`、`GET /api/lube/calcs`、`GET /api/lube/meta`、`GET|PUT /api/lube/specs/{model_id}`、`.../defaults`、`GET /api/lube`、`GET /api/lube/due|due.xlsx`、`GET /api/lube/stats|stats.xlsx`、`GET|POST /api/machines/{id}/lube`、`GET /api/machines/{id}/lube/chart.pdf`、`POST /api/machines/{id}/lube/maintenance-order`、`POST /api/assembly/records/{rid}/steps/{seq}/lube?key=`、`GET|POST /api/service/orders/{id}/lube`、`GET|PUT /api/lube/{id}`、`POST /{id}/preview`、`PUT /{id}/items/{key}`、`POST /{id}/items/{key}/photo`、`POST /{id}/accept|reopen|cancel`、`GET /{id}/export.xlsx|pdf`。
+- 前端：`/lube`（紀錄與統計、換油到期）、`/lube/[id]`、`/lube/oils`、`/lube/specs/[modelId]`；`components/lube/`（`LubePointForm`、`LubeView`、`ServiceLubeCard`）；`MachineLube` 卡片（`DueTable`、潤滑保養表、建立保養工單）；現場平板 `/shop?lb=` 與組裝檢查項「開啟加注紀錄」；出貨文件包區段連結。
 
 **夾緊與剎車扭矩測試紀錄（P100）**：
 - migration 0081：`clamp_specs`（每個機種一份，`clampers` JSON：key、名稱、軸、種類、`design_torque`、`pressure`、`indicator_r`、`calc`、各項目 enabled／required 與容許值）、`clamp_tests`（`number`、`kind` assembly／ship／service、組裝檢查項與服務工單關聯、`spec_snapshot`、`status`、`result`）、`clamp_test_items`（每組夾緊器一筆 `data`、`results`、`judge`）。

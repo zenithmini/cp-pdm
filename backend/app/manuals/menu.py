@@ -61,6 +61,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("assembly", "/assembly", "作業指導書／組裝紀錄", False, "組立作業指導書（SOP）與每台機台的組裝、出廠檢驗紀錄。"),
         ("preload", "/preload", "凸輪預壓調整", False, "滾齒凸輪預壓依回合記錄偏心套角度與各位置背隙、啟動扭矩，系統建議下一回合的調整量。"),
         ("clamp", "/clamp", "夾緊與剎車測試", False, "依機種的夾緊器規格逐組測保持扭矩、角度偏移、動作時間與洩漏，接受後放進出貨文件包。"),
+        ("lube", "/lube", "潤滑與油品", False, "油品主檔、機種潤滑點、出貨加注與換油紀錄；換油依時間與運轉時數擇先到提醒，回廠檢查油況。"),
         ("shop", "/shop", "現場平板看圖", False, "給現場平板用的簡化畫面，掃圖面 QR 碼就能看最新版。"),
         ("param-templates", "/param-templates", "控制器參數範本", False, "FANUC、Siemens、Heidenhain、三菱等控制器的參數範本與補償項目。"),
         ("machines", "/machines", "出貨機台", False, "每台出貨機台的序號、配置、參數備份與履歷。"),
