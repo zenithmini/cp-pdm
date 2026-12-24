@@ -1050,11 +1050,50 @@ def _safe(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "file"
 
 
+# CAD 原檔：組合件與工程圖依檔名找零件，改名就會找不到（或開到別處的舊版），所以打包時不能改檔名
+CAD_SOURCE = re.compile(r"\.(sldprt|sldasm|slddrw|ipt|iam|idw|prt|asm|dwg)$", re.IGNORECASE)
+
+
+class PackNames:
+    """壓縮檔裡的檔名。CAD 原檔保留上傳時的檔名，其他檔案開頭加圖號。
+
+    同名（Windows 不分大小寫）時，後面的檔案放進以圖號命名的子資料夾，檔名不變。
+    """
+
+    def __init__(self) -> None:
+        self._used: set[str] = set()
+
+    @staticmethod
+    def file_name(filename: str, number: str | None, keep: bool = False) -> str:
+        if keep or CAD_SOURCE.search(filename) or not number or filename.startswith(number):
+            return filename
+        return f"{number}_{filename}"
+
+    def add(self, name: str, number: str | None) -> tuple[str, bool]:
+        """回傳（壓縮檔內的路徑, 是否與前面的檔案同名）。"""
+        name = _safe(name)
+        path, k = name, 1
+        while path.lower() in self._used:
+            folder = _safe(number or "同名檔案")
+            path = f"{folder}/{name}" if k == 1 else f"{folder}({k})/{name}"
+            k += 1
+        self._used.add(path.lower())
+        return path, path != name
+
+    def discard(self, path: str) -> None:
+        self._used.discard(path.lower())
+
+
+def duplicate_note(path: str) -> str:
+    return "同名檔案，請確認組合件使用哪一個" if CAD_SOURCE.search(path) else "同名檔案，放在子資料夾"
+
+
 def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool = False) -> tuple[Path, str]:
     """把整個 BOM 樹（含同號的 2D 圖面）的檔案打包成 zip，附 BOM.xlsx。回傳（暫存檔路徑, 下載檔名）。
 
     每份文件取最新發行版；沒有發行版的用最新版本，並在檔案清單標示「未發行」。
     P13：PDF 依設定蓋浮水印；originals=True（工程師以上）放無浮水印原檔。
+    檔名：CAD 原檔保留上傳時的檔名（originals=True 時全部保留），組合件才找得到零件；其他檔案開頭加圖號。
     檢視者拿不到 CAD 原檔：改放 CAD Worker 轉出的 PDF，沒有 PDF 就不放並在清單註明。
     """
     from app.services import approval_stamp, watermark
@@ -1080,7 +1119,8 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
 
     storage = get_storage()
     files: list[dict] = []
-    used: set[str] = set()
+    names = PackNames()
+    names.add("BOM.xlsx", None)
     tmp = tempfile.NamedTemporaryFile(prefix="pdm-pack-", suffix=".zip", delete=False)
     tmp.close()
     with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
@@ -1101,14 +1141,9 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                     )
                     continue
                 src_key, src_name = pdf.rendition_file.storage_key, Path(v.filename).stem + ".pdf"
-            fname = src_name if not number or src_name.startswith(number) else f"{number}_{src_name}"
-            path = _safe(fname)
-            stem, suffix = Path(path).stem, Path(path).suffix
-            k = 2
-            while path in used:
-                path = f"{stem}({k}){suffix}"
-                k += 1
-            used.add(path)
+            path, duplicate = names.add(PackNames.file_name(src_name, number, keep=originals), number)
+            if duplicate:
+                status = f"{status}；{duplicate_note(path)}"
             stamped = None
             wm = user is not None and cfg["enabled"] and cfg["apply"]["pack"]
             planned = approval_stamp.plan(db, d, v) if not originals and watermark.is_pdf(src_name) else None
@@ -1124,7 +1159,7 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                             {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
                              "status": f"{status}；無法加浮水印，未附檔", "path": ""}
                         )
-                        used.discard(path)
+                        names.discard(path)
                         continue
                     log.warning("打包時浮水印失敗，改放原檔：%s %s", number, e)
             if stamped is not None:

@@ -673,8 +673,11 @@ def _footer(company: str, t: Transmittal, i: TransmittalItem) -> str:
 
 
 def item_sources(t: Transmittal, i: TransmittalItem, fmt: str) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """這一項要給的檔案：([(storage_key, 檔名, 種類 pdf/original)], 備註)。檔名以圖號開頭。"""
+    """這一項要給的檔案：([(storage_key, 檔名, 種類 pdf/original)], 備註)。
+
+    檔名以圖號開頭；CAD 原檔保留上傳時的檔名，組合件才找得到零件。"""
     from app.services import watermark
+    from app.services.bom import PackNames
 
     d, v = i.document, i.version
     number = number_with_revision(d, v.revision)
@@ -692,7 +695,7 @@ def item_sources(t: Transmittal, i: TransmittalItem, fmt: str) -> tuple[list[tup
                 notes.append("沒有 PDF（CAD Worker 尚未轉出）")
     if fmt in ("original", "both") and not (original_is_pdf and fmt == "both"):
         sources.append((v.file.storage_key, v.filename, "pdf" if original_is_pdf else "original"))
-    return [(key, fname if fname.startswith(number) else f"{number}_{fname}", kind) for key, fname, kind in sources], notes
+    return [(key, PackNames.file_name(fname, number), kind) for key, fname, kind in sources], notes
 
 
 def processed_pdf(db: Session, t: Transmittal, i: TransmittalItem, key: str, do_stamp: bool, cfg: dict) -> tuple[bytes | None, str]:
@@ -730,56 +733,48 @@ def package(db: Session, t: Transmittal, user: User | None) -> tuple[Path, str]:
     檢視者一律只拿 PDF 並強制加浮水印（浮水印總開關關閉時除外）。user 為 None 時是廠商入口下載。
     """
     from app.services import watermark
-    from app.services.bom import _safe
+    from app.services.bom import PackNames, _safe, duplicate_note
     from app.storage import get_storage
 
     if not is_active(t):
         raise TransmittalError(409, "草稿或作廢的發圖單不能下載檔案包")
     fmt, allowed, do_stamp, cfg = package_options(db, t, user)
     storage = get_storage()
-    used: set[str] = set()
+    names = PackNames()
+    list_name = names.add("清單.xlsx", None)[0]
     listing: list[list] = []
-
-    def unique(name: str) -> str:
-        path = _safe(name)
-        stem, suffix = Path(path).stem, Path(path).suffix
-        k = 2
-        while path in used:
-            path = f"{stem}({k}){suffix}"
-            k += 1
-        used.add(path)
-        return path
 
     tmp = tempfile.NamedTemporaryFile(prefix="pdm-transmittal-", suffix=".zip", delete=False)
     tmp.close()
     with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
-        zf.writestr(unique(f"{t.number}_發圖單.pdf"), cover_pdf(db, t))
+        zf.writestr(names.add(f"{t.number}_發圖單.pdf", None)[0], cover_pdf(db, t))
         for n, i in enumerate(t.items, 1):
             d, v = i.document, i.version
             number = number_with_revision(d, v.revision)
             sources, notes = item_sources(t, i, fmt)
             for key, name, kind in sources:
-                path = unique(name)
+                path, duplicate = names.add(name, number)
+                dup = f"；{duplicate_note(path)}" if duplicate else ""
                 if kind == "pdf":
                     try:
                         data, label = processed_pdf(db, t, i, key, do_stamp, cfg)
                         if data is not None:
                             zf.writestr(path, data)
-                            listing.append([n, number, v.revision, d.title, path, label, i.copies])
+                            listing.append([n, number, v.revision, d.title, path, label + dup, i.copies])
                             continue
                     except watermark.WatermarkError as e:
                         if not allowed:
-                            used.discard(path)
+                            names.discard(path)
                             notes.append("PDF 無法加浮水印，未附檔")
                             continue
                         log.warning("發圖單浮水印或核准章失敗，改放原檔：%s %s", number, e)
                 with zf.open(path, "w", force_zip64=True) as fp:
                     for chunk in storage.open_stream(key):
                         fp.write(chunk)
-                listing.append([n, number, v.revision, d.title, path, "PDF" if kind == "pdf" else "原檔", i.copies])
+                listing.append([n, number, v.revision, d.title, path, ("PDF" if kind == "pdf" else "原檔") + dup, i.copies])
             for note in notes:
                 listing.append([n, number, v.revision, d.title, "", note, i.copies])
-        zf.writestr(unique("清單.xlsx"), _listing_xlsx(t, listing))
+        zf.writestr(list_name, _listing_xlsx(t, listing))
     return Path(tmp.name), f"{t.number}_{_safe(t.recipient_name or '發圖')}.zip"
 
 
