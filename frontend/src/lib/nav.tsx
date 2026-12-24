@@ -181,6 +181,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "assembly", href: "/assembly", label: "作業指導書／組裝紀錄", icon: <OrderedListOutlined />, alias: "SOP 組裝 出廠檢驗" },
       { key: "preload", href: "/preload", label: "凸輪預壓調整", icon: <ToolOutlined />, alias: "預壓 偏心套 背隙 啟動扭矩 滾齒凸輪 preload" },
       { key: "clamp", href: "/clamp", label: "夾緊與剎車測試", icon: <LockOutlined />, alias: "夾緊 剎車 保持扭矩 滑動扭矩 安全係數 洩漏 clamp brake" },
+      { key: "lube", href: "/lube", label: "潤滑與油品", icon: <ExperimentOutlined />, alias: "潤滑 油品 換油 加注 油脂 黏度 清淨度 漏油 lubrication oil grease" },
       { key: "shop", href: "/shop", label: "現場平板看圖", icon: <TabletOutlined />, alias: "平板 QR" },
       { key: "param-templates", href: "/param-templates", label: "控制器參數範本", icon: <SlidersOutlined />, alias: "參數 補償 螺距 背隙 FANUC Siemens Heidenhain 三菱" },
       { key: "machines", href: "/machines", label: "出貨機台", icon: <ToolOutlined />, alias: "序號 機台履歷 參數備份" },

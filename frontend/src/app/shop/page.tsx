@@ -31,6 +31,7 @@ import ShopScanner, { canScan } from "@/components/ShopScanner";
 import PrecisionTablet from "@/components/precision/PrecisionTablet";
 import PreloadView from "@/components/preload/PreloadView";
 import ClampView from "@/components/clamp/ClampView";
+import LubeView from "@/components/lube/LubeView";
 import {
   api,
   ApiError,
@@ -782,9 +783,9 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
     setBusy(true);
     setErr("");
     try {
-      const path = c.kind === "clamp" ? "clamp" : "preload";
+      const path = c.kind === "clamp" || c.kind === "lube" ? c.kind : "preload";
       const p = await api<{ id: number }>(`/api/assembly/records/${recordId}/steps/${seq}/${path}?key=${encodeURIComponent(c.key)}`, { method: "POST" });
-      go(c.kind === "clamp" ? `/shop?ct=${p.id}` : `/shop?pl=${p.id}`);
+      go(c.kind === "clamp" ? `/shop?ct=${p.id}` : c.kind === "lube" ? `/shop?lb=${p.id}` : `/shop?pl=${p.id}`);
     } catch (x) {
       setErr(isNetworkError(x) ? "連線中斷，請連線後再按一次。" : (x as Error).message);
       setBusy(false);
@@ -874,6 +875,14 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
             {e?.text ? <span style={{ fontSize: 18 }} data-testid="asm-clamp-text">{e.text}</span> : <span style={{ fontSize: 17, color: "#ad4e00" }}>夾緊測試單接受後自動填入</span>}
           </>
         )}
+        {c.kind === "lube" && (
+          <>
+            <Button type="primary" disabled={busy} onClick={openPreload} style={{ height: 64, fontSize: 22, fontWeight: 700 }} data-testid="asm-lube">
+              {e?.result ? "查看加注紀錄" : "開啟加注紀錄"}
+            </Button>
+            {e?.text ? <span style={{ fontSize: 18 }} data-testid="asm-lube-text">{e.text}</span> : <span style={{ fontSize: 17, color: "#ad4e00" }}>加注紀錄接受後自動填入</span>}
+          </>
+        )}
         {c.kind === "text" && (
           <Input size="large" data-testid="asm-text" value={text} disabled={disabled || busy} onChange={(x) => setText(x.target.value)} style={{ width: 360, height: 64, fontSize: 24 }} placeholder="輸入內容" />
         )}
@@ -924,7 +933,7 @@ function CheckCard({ recordId, seq, c, disabled, onSaved }: {
           autoSize={{ minRows: 2 }}
         />
       )}
-      {c.kind !== "preload" && c.kind !== "clamp" && (c.kind !== "check" || pick === "fail") && (dirty || noteDirty) && (
+      {c.kind !== "preload" && c.kind !== "clamp" && c.kind !== "lube" && (c.kind !== "check" || pick === "fail") && (dirty || noteDirty) && (
         <Button
           type="primary"
           data-testid="asm-save"
@@ -1248,6 +1257,7 @@ function Shop() {
   const pt = Number(params.get("pt")) || null;
   const pl = Number(params.get("pl")) || null;
   const ctId = Number(params.get("ct")) || null;
+  const lbId = Number(params.get("lb")) || null;
   const gnum = params.get("g");
 
   return (
@@ -1288,6 +1298,8 @@ function Shop() {
           <PreloadTabletView id={pl} />
         ) : ctId ? (
           <ClampTabletView id={ctId} />
+        ) : lbId ? (
+          <LubeTabletView id={lbId} />
         ) : pt ? (
           <PrecisionTablet id={pt} onBack={(serial) => go(`/shop?m=${encodeURIComponent(serial)}`)} />
         ) : r ? (
@@ -1367,5 +1379,27 @@ export default function ShopPage() {
     <Suspense fallback={<Spin size="large" style={{ display: "block", marginTop: 80 }} />}>
       <Shop />
     </Suspense>
+  );
+}
+
+// ---------------------------------------------------------------- 潤滑加注與回廠檢查（P101）
+
+function LubeTabletView({ id }: { id: number }) {
+  const [back, setBack] = useState<string>("/shop");
+  return (
+    <div style={{ padding: 20, maxWidth: 1200, margin: "0 auto" }} data-testid="shop-lube">
+      <Button icon={<ArrowLeftOutlined />} style={{ height: 56, fontSize: 18, marginBottom: 12 }} onClick={() => go(back)}>
+        返回
+      </Button>
+      <LubeView
+        id={id}
+        tablet
+        onLoaded={(r) =>
+          setBack(
+            r.assembly ? `/shop?r=${r.assembly.id}&s=${r.assembly.step_seq}` : r.service_order ? `/shop?so=${r.service_order.id}` : `/shop?m=${encodeURIComponent(r.machine.serial)}`,
+          )
+        }
+      />
+    </div>
   );
 }

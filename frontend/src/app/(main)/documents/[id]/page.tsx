@@ -794,6 +794,9 @@ export default function DocumentPage() {
                     <Link href={`/clamp/specs/${doc.id}`} data-testid="doc-clamp-spec">
                       夾緊器規格（本機種）
                     </Link>
+                    <Link href={`/lube/specs/${doc.id}`} data-testid="doc-lube-spec">
+                      潤滑點（本機種）
+                    </Link>
                     <DocMachines documentId={doc.id} />
                   </Space>
                 ) : null,
