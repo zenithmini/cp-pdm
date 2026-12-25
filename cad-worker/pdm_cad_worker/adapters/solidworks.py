@@ -256,7 +256,8 @@ class SolidWorksAdapter(Adapter):
             if key in rows:
                 rows[key]["quantity"] += 1
                 continue
-            number, name = Path(path.replace("\\", "/")).stem, ""
+            file = path.replace("\\", "/").rsplit("/", 1)[-1]
+            number, name = Path(file).stem, ""
             model = comp.GetModelDoc2()
             if model is None:
                 missing += 1
@@ -269,7 +270,13 @@ class SolidWorksAdapter(Adapter):
                 lowered = {k.strip().lower(): v for k, v in props.items()}
                 number = next((lowered[p.lower()] for p in self.number_properties if lowered.get(p.lower())), number)
                 name = next((lowered[p.lower()] for p in self.name_properties if lowered.get(p.lower())), "")
-            rows[key] = {"number": number, "name": name, "quantity": 1, "note": f"組態：{config}" if config not in ("", "Default", "預設") else ""}
+            rows[key] = {
+                "number": number,
+                "name": name,
+                "file": file,  # 組合件實際參照的檔名：改版另存新檔名後，PDM 靠它判斷用的是哪一版
+                "quantity": 1,
+                "note": f"組態：{config}" if config not in ("", "Default", "預設") else "",
+            }
         if missing:
             result.notes.append(f"{missing} 個子件沒有載入（可能缺參考檔），料號改用檔名")
         out = []

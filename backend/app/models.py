@@ -787,6 +787,7 @@ class BomLine(Base):
     child_part_id: Mapped[int | None] = mapped_column(ForeignKey("purchased_parts.id"), index=True)
     raw_number: Mapped[str] = mapped_column(String(64), default="")
     raw_name: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(255), default="", server_default="")  # P103：組合件實際參照的檔名（CAD Worker 讀取）
     note: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(16), default="manual")
 

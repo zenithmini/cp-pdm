@@ -191,3 +191,54 @@ def test_example_config_parses():
 
     c = load(Path(__file__).resolve().parents[1] / "worker.example.toml")
     assert c.solidworks["restart_every"] == 50 and "{output}" in c.autocad["plot_script"]
+
+
+def test_solidworks_bom_reports_file_name():
+    """組合件參照的檔名要回傳給 PDM；同一個零件換了檔名就是另一行。"""
+    from pdm_cad_worker.adapters.base import Result
+    from pdm_cad_worker.adapters.solidworks import SolidWorksAdapter
+
+    class Comp:
+        ReferencedConfiguration = "Default"
+
+        def __init__(self, path):
+            self.path = path
+
+        def IsSuppressed(self):
+            return False
+
+        ExcludeFromBOM = False
+
+        def IsEnvelope(self):
+            return False
+
+        def GetPathName(self):
+            return self.path
+
+        def GetModelDoc2(self):
+            return None  # 沒有載入也要有檔名
+
+    class Doc:
+        def GetComponents(self, top):
+            old = "D:\\NAS\\轉台\\RSH320AB0003 主殼.sldprt"
+            return [Comp(old), Comp(old), Comp("\\\\nas\\cad\\RSH320AC0004 蓋板.SLDPRT")]
+
+    rows = SolidWorksAdapter._bom(object.__new__(SolidWorksAdapter), Doc(), Result())
+    assert [(r["number"], r["file"], r["quantity"]) for r in rows] == [
+        ("RSH320AB0003 主殼", "RSH320AB0003 主殼.sldprt", 2),
+        ("RSH320AC0004 蓋板", "RSH320AC0004 蓋板.SLDPRT", 1),
+    ]
+
+
+def test_assembly_file_names_reach_pdm(client, admin, make_runner):
+    upload(client, admin, "RSH320AB0000", "主殼", "model_3d", "RSH320AB0000 主殼.SLDPRT", b"part")
+    spec = {"bom": [{"number": "RSH320AB0000 主殼", "file": "RSH320AB0000 主殼.SLDPRT", "quantity": 1}]}
+    asm = upload(client, admin, "RSH320AA0000", "組立", "model_3d", "RSH320AA0000.SLDASM", json.dumps(spec).encode())
+    runner = make_runner()
+    while runner.run_once():
+        pass
+    from app.models import Document
+
+    with SessionLocal() as db:
+        line = db.get(Document, asm["id"]).latest_version.bom_lines[0]
+        assert line.file_name == "RSH320AB0000 主殼.SLDPRT"

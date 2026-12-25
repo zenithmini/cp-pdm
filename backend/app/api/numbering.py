@@ -89,6 +89,14 @@ def create_rule(db: DB, user: Admin, body: RuleIn):
     return numbering.rule_out(db, r)
 
 
+@router.post("/api/number-rules/campower")
+def load_campower(db: DB, user: Admin):
+    """載入康普編碼規則（已有同名規則就跳過）。"""
+    out = numbering.load_campower(db, user)
+    db.commit()
+    return out
+
+
 @router.put("/api/number-rules/{rule_id}")
 def update_rule(db: DB, user: Admin, rule_id: int, body: RuleIn):
     r = numbering.save_rule(db, user, _rule(db, rule_id), body.model_dump())
@@ -169,6 +177,12 @@ def check(db: DB, user: CurrentUser, number: str, doc_type: DocType):
     if db.scalar(select(Document.id).where(Document.doc_number == base, Document.doc_type == doc_type)):
         return {"status": "exists", "ok": False, "message": f"{base} 已經有同類型的文件"}
     return {**numbering.check(db, user, base, doc_type), "base": base}
+
+
+@router.get("/api/numbers/filename-check")
+def filename_check(user: CurrentUser, filename: str, number: str, doc_type: DocType):
+    """上傳前比對檔名與文件的圖號、版次；只提醒，不擋上傳。"""
+    return {"message": numbering.filename_warning(filename, number.strip(), doc_type)}
 
 
 @router.post("/api/numbers/{res_id}/void")

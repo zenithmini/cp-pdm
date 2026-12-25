@@ -10,7 +10,7 @@ class PermanentError(Exception):
 
 @dataclass
 class Result:
-    bom: list[dict] | None = None  # 只有組立：[{find_no, number, name, quantity, unit, note}]
+    bom: list[dict] | None = None  # 只有組立：[{find_no, number, name, quantity, unit, note, file}]
     properties: dict[str, str] = field(default_factory=dict)
     files: dict[str, Path] = field(default_factory=dict)  # pdf / step / stl / png
     notes: list[str] = field(default_factory=list)
