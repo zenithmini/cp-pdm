@@ -7,6 +7,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { api, DOC_TYPES, type Category, type Doc, type DocType, type NumberCheck, type Project } from "@/lib/api";
 import DocNumberInput from "./DocNumberInput";
+import FilenameWarning from "./FilenameWarning";
 import AttributesInput, { attrsToObject } from "./AttributesInput";
 
 interface Props {
@@ -24,6 +25,7 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [saving, setSaving] = useState(false);
   const [numCheck, setNumCheck] = useState<NumberCheck | null>(null);
+  const docNumber = Form.useWatch("doc_number", form) as string | undefined;
   const docType = (Form.useWatch("doc_type", form) ?? defaultType ?? "model_3d") as DocType;
 
   async function submit() {
@@ -103,6 +105,7 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
             }}
           />
         </Form.Item>
+        <FilenameWarning filename={files[0]?.name} number={docNumber} docType={docType} hint="請確認選對檔案、編號沒有填錯；確定沒問題可以直接上傳。" />
         <Form.Item name="title" label="名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
           <Input />
         </Form.Item>

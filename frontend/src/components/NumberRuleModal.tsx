@@ -196,6 +196,11 @@ export default function NumberRuleModal({ rule, open, onClose, onSaved }: { rule
         )}
         <Typography.Text>
           範例：<Typography.Text code data-testid="rule-example">{example(segs)}</Typography.Text>
+          {segs.length > 0 && !segs.some((s) => s.type === "seq") && (
+            <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+              沒有流水號：每個組合只有一個號碼。
+            </Typography.Text>
+          )}
           <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
             號碼是圖號主體，圖面與 3D 上傳時再接版次（例：{example(segs)}00）
           </Typography.Text>

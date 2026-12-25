@@ -148,7 +148,7 @@ export default function BomPanel({
                     disabled: true,
                     label: (
                       <Typography.Text type="secondary" style={{ display: "block", maxWidth: 280, whiteSpace: "normal" }}>
-                        CAD 檔保留原始檔名。請全部解壓縮到同一個資料夾，再開組合件。
+                        CAD 檔保留原始檔名，請全部解壓縮後再開組合件。「含原檔」會放組合件使用的零件版本；已有較新版的另外放在「較新版本」資料夾。
                       </Typography.Text>
                     ),
                   },
@@ -188,6 +188,16 @@ export default function BomPanel({
           type="warning"
           showIcon
           message={`有 ${tree.unresolved} 行未對應到文件或外購件${canEdit ? "，請點該行的「對應」或編輯 BOM" : ""}`}
+        />
+      )}
+
+      {!!tree.outdated && (
+        <Alert
+          type="info"
+          showIcon
+          data-testid="bom-outdated"
+          message={`有 ${tree.outdated} 個零件已有較新版，組合件還在使用舊檔名`}
+          description="要改用新版，請在 SolidWorks 把零件換成新檔名，再簽入組合件。打包「含原檔」時兩版都會放，新版在「較新版本」資料夾。"
         />
       )}
 
@@ -271,6 +281,13 @@ export default function BomPanel({
                         testid={`bom-lc-${r.path}`}
                       />
                     </span>
+                    {r.uses && (
+                      <Tooltip title={`${r.uses.used_file} → ${r.uses.newer_file}${r.uses.inferred ? "（依上傳時間推定）" : ""}`}>
+                        <Tag color="orange" style={{ marginLeft: 6 }} data-testid={`bom-uses-${r.path}`}>
+                          組合件使用 {r.uses.used} 版，已有 {r.uses.newer} 版
+                        </Tag>
+                      </Tooltip>
+                    )}
                     {r.cycle && (
                       <Tag color="red" style={{ marginLeft: 6 }}>
                         循環參照

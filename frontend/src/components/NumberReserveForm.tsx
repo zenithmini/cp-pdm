@@ -7,7 +7,7 @@ import FamilyParamsInput, { compactParams } from "@/components/FamilyParamsInput
 import ReuseSuggest from "@/components/ReuseSuggest";
 import { api, DOC_TYPES, type Deliverable, type ItemFamily, type NumberItem, type NumberRule, type Project } from "@/lib/api";
 
-type Preview = { key: string; numbers: string[]; exhausted: boolean };
+type Preview = { key: string; numbers: string[]; exhausted: boolean; message?: string };
 
 /** 申請圖號：選規則、依分段填值，即時預覽下一個號碼。 */
 export default function NumberReserveForm({ rules, onReserved }: { rules: NumberRule[]; onReserved: () => void }) {
@@ -32,6 +32,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
   const deliverableId = Form.useWatch("deliverable_id", form) as number | undefined;
   const title = (Form.useWatch("title", form) as string | undefined) ?? "";
   const rule = rules.find((r) => r.id === ruleId);
+  const single = !!rule && !rule.has_seq; // 沒有流水號：一次一個號碼
 
   useEffect(() => {
     api<Project[]>("/api/projects").then(setProjects).catch(() => undefined);
@@ -70,7 +71,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
     const t = setTimeout(() => {
       api<Preview>(`/api/number-rules/${rule.id}/preview`, {
         method: "POST",
-        json: { values: values ?? [], project_id: projectId ?? null, count: mode === "deliverable" ? 1 : count },
+        json: { values: values ?? [], project_id: projectId ?? null, count: mode === "deliverable" || single ? 1 : count },
       })
         .then((p) => {
           setPreview(p);
@@ -98,7 +99,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
           rule_id: rule.id,
           values: v.values ?? [],
           project_id: v.project_id ?? null,
-          count: mode === "deliverable" ? 1 : v.count ?? 1,
+          count: mode === "deliverable" || single ? 1 : v.count ?? 1,
           title: v.title ?? "",
           doc_type: v.doc_type ?? null,
           deliverable_id: mode === "deliverable" ? v.deliverable_id ?? null : null,
@@ -174,8 +175,8 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
             </Col>
             <Col span={12}>
               {mode === "free" ? (
-                <Form.Item name="count" label="數量">
-                  <InputNumber aria-label="數量" min={1} max={50} style={{ width: "100%" }} />
+                <Form.Item name="count" label="數量" extra={single ? "這個規則沒有流水號，一次一個號碼" : undefined}>
+                  <InputNumber aria-label="數量" min={1} max={50} disabled={single} style={{ width: "100%" }} />
                 </Form.Item>
               ) : (
                 <Form.Item name="deliverable_id" label="交付項目（尚未編號的）" rules={[{ required: true, message: "請選擇交付項目" }]}>
@@ -199,7 +200,7 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="title" label="預定品名">
-                <Input aria-label="預定品名" placeholder={mode === "free" && count > 1 ? "批次申請時所有號碼共用" : ""} />
+                <Input aria-label="預定品名" placeholder={mode === "free" && !single && count > 1 ? "批次申請時所有號碼共用" : ""} />
               </Form.Item>
             </Col>
             <Col span={12}>
@@ -251,17 +252,20 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
             <Typography.Text type="danger">{previewError}</Typography.Text>
           ) : preview ? (
             <>
-              <Typography.Text type="secondary">下一個號碼</Typography.Text>
-              <div style={{ fontSize: 24, fontWeight: 600, fontFamily: "monospace", margin: "4px 0 8px" }}>{preview.numbers[0] ?? "—"}</div>
+              <Typography.Text type="secondary">{single ? "圖號" : "下一個號碼"}</Typography.Text>
+              <div style={{ fontSize: 24, fontWeight: 600, fontFamily: "monospace", margin: "4px 0 8px" }}>{preview.numbers[0] ?? (single ? preview.key : "—")}</div>
               {preview.numbers.length > 1 && (
                 <Typography.Text type="secondary">
                   共 {preview.numbers.length} 個：{preview.numbers.join("、")}
                 </Typography.Text>
               )}
-              {preview.exhausted && <Alert style={{ marginTop: 8 }} type="error" showIcon message="這個組合的流水號不夠，請改選其他組合或減少數量" />}
+              {preview.exhausted && result.some((r) => r.number === preview.key) && (
+                <Alert style={{ marginTop: 8 }} type="success" showIcon message={`已經申請到 ${preview.key}；要申請別的號碼請改選項`} />
+              )}
+              {preview.exhausted && !result.some((r) => r.number === preview.key) && <Alert style={{ marginTop: 8 }} type="error" showIcon message={preview.message || "這個組合的流水號不夠，請改選其他組合或減少數量"} />}
               <div style={{ marginTop: 8 }}>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  預覽不會佔用號碼；送出時才實際取號，可能因為別人同時申請而往後順延。
+                  {single ? "預覽不會佔用號碼；送出時才實際登記。" : "預覽不會佔用號碼；送出時才實際取號，可能因為別人同時申請而往後順延。"}
                 </Typography.Text>
               </div>
             </>

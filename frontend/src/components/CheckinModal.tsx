@@ -4,6 +4,7 @@ import { InboxOutlined } from "@ant-design/icons";
 import { App, Checkbox, Form, Input, Modal, Upload } from "antd";
 import type { UploadFile } from "antd";
 import { useState } from "react";
+import FilenameWarning from "./FilenameWarning";
 import { api, type Doc, type Version } from "@/lib/api";
 
 export default function CheckinModal({ doc, open, onClose, onDone }: { doc: Doc; open: boolean; onClose: () => void; onDone: (v: Version) => void }) {
@@ -56,6 +57,12 @@ export default function CheckinModal({ doc, open, onClose, onDone }: { doc: Doc;
             <p>點選或拖曳檔案到這裡</p>
           </Upload.Dragger>
         </Form.Item>
+        <FilenameWarning
+          filename={files[0]?.name}
+          number={doc.doc_number}
+          docType={doc.doc_type}
+          hint="如果是改版，請先取消簽出，等目前版次發行後按「開新版次」，再簽入新檔名。確定沒有選錯檔案，也可以直接簽入。"
+        />
         <Form.Item name="comment" label="變更說明" rules={[{ required: true, message: "請說明這次修改了什麼" }]}>
           <Input.TextArea rows={3} />
         </Form.Item>
