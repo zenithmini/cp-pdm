@@ -14,7 +14,7 @@ import zipfile
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Callable
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -221,6 +221,8 @@ def replace_lines(
 ) -> DocumentVersion:
     """整份取代指定版本的 BOM（不檢查文件狀態；CAD Worker 依原檔內容回寫時使用）。"""
     new_lines: list[BomLine] = []
+    # 手動改 BOM 時畫面不會送檔名，沿用 CAD Worker 之前讀到的
+    known = {} if source == "cad" else {_child_key(x): x.file_name for x in v.bom_lines if x.file_name}
     for i, ln in enumerate(lines):
         child_doc, child_part = _ref(db, ln.get("child_document_id"), ln.get("child_part_id"))
         raw_number = str(ln.get("number") or ln.get("raw_number") or "").strip()
@@ -247,6 +249,7 @@ def replace_lines(
         elif child_part:
             raw_number = raw_number or child_part.part_number
             raw_name = raw_name or child_part.name
+        file = base_name(ln.get("file")) or known.get((child_doc.id, "") if child_doc else (None, raw_number), "")
         new_lines.append(
             BomLine(
                 line_no=len(new_lines) + 1,
@@ -257,6 +260,7 @@ def replace_lines(
                 child_part=child_part,
                 raw_number=raw_number[:64],
                 raw_name=raw_name[:255],
+                file_name=file[:255],
                 note=str(ln.get("note") or ""),
                 source=source,
             )
@@ -282,9 +286,34 @@ def replace_lines(
     return v
 
 
+def base_name(path) -> str:
+    """路徑只留檔名（Windows 與 Linux 的路徑都可以）。"""
+    return re.split(r"[\\/]", str(path or "").strip())[-1]
+
+
+def _child_key(ln: BomLine) -> tuple:
+    return (ln.child_document_id, "") if ln.child_document_id else (None, ln.raw_number)
+
+
+def fill_file_names(db: Session, v: DocumentVersion, rows: list[dict]) -> None:
+    """BOM 不覆寫時（已凍結，或設定只在空白時寫入），只補上組合件參照的檔名，BOM 內容不動。"""
+    lines = {_child_key(ln): ln for ln in v.bom_lines}
+    for row in rows:
+        file = base_name(row.get("file"))
+        if not file:
+            continue
+        res = resolve_number(db, str(row.get("number") or ""), str(row.get("name") or ""))
+        ln = lines.get((res.document.id, "") if res.document else (None, res.number))
+        if ln:
+            ln.file_name = file[:255]
+    db.flush()
+
+
 def copy_bom(src: DocumentVersion | None, dst: DocumentVersion) -> None:
     if not src or not src.bom_lines:
         return
+    # 換了檔案的新版組合件可能已經換過零件：參照的檔名要等 CAD Worker 重新讀取；同一個檔案（開新版次）才沿用
+    same_file = dst.file is not None and src.file is dst.file
     dst.bom_lines = [
         BomLine(
             line_no=ln.line_no,
@@ -295,6 +324,7 @@ def copy_bom(src: DocumentVersion | None, dst: DocumentVersion) -> None:
             child_part_id=ln.child_part_id,
             raw_number=ln.raw_number,
             raw_name=ln.raw_name,
+            file_name=ln.file_name if same_file else "",
             note=ln.note,
             source=ln.source,
         )
@@ -336,6 +366,90 @@ def structure_version(doc: Document, released_only: bool = False, as_of=None) ->
     return doc.latest_version
 
 
+@dataclass
+class Used:
+    """組合件實際使用的子件版本。
+
+    state：exact＝檔名相符；only＝子件只有一種檔名；inferred＝依上傳時間推定；
+    missing＝組合件參照的檔案不在 PDM；unknown＝無法確認。
+    """
+
+    version: DocumentVersion
+    target: DocumentVersion  # 目前該用的版本：最新發行版，沒有才用最新版本
+    state: str
+    file_name: str = ""
+
+    @property
+    def newer(self) -> DocumentVersion | None:
+        """比組合件使用的更新、而且檔名不同的版本（檔名相同時組合件會直接開到新版）。"""
+        vs = self.version.document.versions
+        if self.version.filename.lower() == self.target.filename.lower() or vs.index(self.target) <= vs.index(self.version):
+            return None
+        return self.target
+
+    @property
+    def note(self) -> str:
+        return {
+            "inferred": "依上傳時間推定",
+            "missing": f"PDM 沒有組合件使用的檔案「{self.file_name}」，請確認",
+            "unknown": "無法確認組合件使用的版本",
+        }.get(self.state, "")
+
+
+def _uploaded_at(v: DocumentVersion):
+    """這個檔案最早上傳的時間（開新版次會沿用同一個檔案）。"""
+    times = [_aware(x.created_at) for x in v.document.versions if x.file_id == v.file_id and x.created_at]
+    return min(times) if times else None
+
+
+def referenced_version(ln: BomLine, parent: DocumentVersion) -> Used | None:
+    """組合件 parent 的這一行實際使用子件的哪個版本。
+
+    公司改版時會另存新檔名（03 → 04），組合件還是找舊檔名，所以不能一律取最新版。
+    """
+    child = ln.child_document
+    if not child or not child.versions:
+        return None
+    versions = child.versions
+    target = structure_version(child)
+
+    def used(hits: list[DocumentVersion], state: str) -> Used:
+        last = hits[-1]
+        if target.filename.lower() == last.filename.lower():
+            v = target  # 檔名相同，組合件會開到同一個檔名的這一版
+        else:  # 開新版次會沿用舊檔案，要指到最早使用這個檔案的版次
+            v = next(x for x in versions if x.file_id == last.file_id and x.filename == last.filename)
+        return Used(v, target, state, ln.file_name)
+
+    if ln.file_name:
+        hits = [v for v in versions if v.filename.lower() == ln.file_name.lower()]
+        if hits:
+            return used(hits, "exact")
+    elif len({v.filename.lower() for v in versions}) == 1:
+        return Used(target, target, "only")
+    at = _uploaded_at(parent)
+    older = [v for v in versions if at and v.created_at and _aware(v.created_at) <= at]
+    if older:
+        return used(older, "missing" if ln.file_name else "inferred")
+    return Used(target, target, "missing" if ln.file_name else "unknown", ln.file_name)
+
+
+def _uses(u: Used | None) -> dict | None:
+    """BOM 畫面的提醒：組合件還在使用舊檔名的零件。"""
+    newer = u.newer if u else None
+    if not newer:
+        return None
+    a, b = u.version, newer
+    same_rev = a.revision == b.revision
+    return {
+        "used": a.label if same_rev else a.revision,
+        "newer": b.label if same_rev else b.revision,
+        "used_file": a.filename,
+        "newer_file": b.filename,
+        "inferred": u.state != "exact",
+    }
+
+
 def _node(ln: BomLine, level: int, parent_qty: float, path: str) -> dict:
     doc, part = ln.child_document, ln.child_part
     node = {
@@ -360,6 +474,7 @@ def _node(ln: BomLine, level: int, parent_qty: float, path: str) -> dict:
         "vendor": part.vendor.name if part and part.vendor else "",
         "cycle": False,
         "has_bom": False,
+        "uses": None,
         "children": [],
     }
     return node
@@ -372,9 +487,11 @@ def expand(
     levels: int = 0,
     released_only: bool = False,
     as_of=None,
+    on_used: Callable[[Used], None] | None = None,
 ) -> dict:
     """多階展開。levels=0 表示展開到底；released_only 時子組立只看發行版（給 ERP）；
-    as_of 指定時子件取當時的發行版（版本比較用）。"""
+    as_of 指定時子件取當時的發行版（版本比較用）。
+    on_used 指定時子件取組合件實際使用的版本，並逐一回報（打包原檔用）。"""
     version = version or doc.latest_version
 
     def walk(v: DocumentVersion, level: int, parent_qty: float, ancestors: tuple[int, ...], prefix: str) -> list[dict]:
@@ -384,7 +501,13 @@ def expand(
             node = _node(ln, level, parent_qty, f"{prefix}.{seg}" if prefix else seg)
             child = ln.child_document
             if child:
-                sv = structure_version(child, released_only, as_of)
+                ref = None if released_only or as_of is not None else referenced_version(ln, v)
+                node["uses"] = _uses(ref)
+                if on_used and ref:
+                    on_used(ref)
+                    sv = ref.version
+                else:
+                    sv = structure_version(child, released_only, as_of)
                 node["revision"] = sv.revision if sv else (None if released_only else child.revision)
                 node["released"] = bool(sv and sv.released_at)
                 node["has_bom"] = bool(sv and sv.bom_lines)
@@ -407,6 +530,7 @@ def expand(
         "bom_source": version.bom_source,
         "bom_updated_at": version.bom_updated_at.isoformat() if version.bom_updated_at else None,
         "unresolved": sum(1 for n in iter_nodes(lines) if n["kind"] == "unresolved"),
+        "outdated": len({n["document"]["id"] for n in iter_nodes(lines) if n["uses"]}),
         "lines": lines,
     }
 
@@ -1032,12 +1156,12 @@ def export_excel(tree: dict, mode: str = "single", files: list[dict] | None = No
     ws.freeze_panes = "A4"
     if files is not None:
         fs = wb.create_sheet("檔案清單")
-        fs.append(["圖號", "名稱", "類型", "版次", "狀態", "檔名（壓縮檔內）"])
+        fs.append(["圖號", "名稱", "類型", "版次", "狀態", "檔名（壓縮檔內）", "說明"])
         for c in fs[1]:
             c.font = Font(bold=True)
         for f in files:
-            fs.append([f["number"], f["title"], DOC_TYPE_LABEL.get(f["doc_type"], ""), f["revision"], f["status"], f["path"]])
-        for col, width in zip("ABCDEF", [22, 30, 10, 6, 14, 50]):
+            fs.append([f["number"], f["title"], DOC_TYPE_LABEL.get(f["doc_type"], ""), f["revision"], f["status"], f["path"], f.get("note", "")])
+        for col, width in zip("ABCDEFG", [22, 30, 10, 6, 14, 50, 50]):
             fs.column_dimensions[col].width = width
     buf = io.BytesIO()
     wb.save(buf)
@@ -1069,16 +1193,18 @@ class PackNames:
             return filename
         return f"{number}_{filename}"
 
-    def add(self, name: str, number: str | None) -> tuple[str, bool]:
-        """回傳（壓縮檔內的路徑, 是否與前面的檔案同名）。"""
+    def add(self, name: str, number: str | None, folder: str = "") -> tuple[str, bool]:
+        """回傳（壓縮檔內的路徑, 是否與前面的檔案同名）。folder 指定時放在這個子資料夾裡。"""
         name = _safe(name)
-        path, k = name, 1
+        prefix = f"{folder}/" if folder else ""
+        path = first = prefix + name
+        k = 1
         while path.lower() in self._used:
-            folder = _safe(number or "同名檔案")
-            path = f"{folder}/{name}" if k == 1 else f"{folder}({k})/{name}"
+            sub = _safe(number or "同名檔案")
+            path = f"{prefix}{sub}/{name}" if k == 1 else f"{prefix}{sub}({k})/{name}"
             k += 1
         self._used.add(path.lower())
-        return path, path != name
+        return path, path != first
 
     def discard(self, path: str) -> None:
         self._used.discard(path.lower())
@@ -1088,10 +1214,103 @@ def duplicate_note(path: str) -> str:
     return "同名檔案，請確認組合件使用哪一個" if CAD_SOURCE.search(path) else "同名檔案，放在子資料夾"
 
 
+NEWER_DIR = "較新版本"
+
+
+@dataclass
+class PackEntry:
+    document: Document
+    version: DocumentVersion
+    folder: str = ""
+    note: str = ""
+
+
+def _drawings(db: Session, models: list[Document]) -> dict[str, list[Document]]:
+    """和 3D 同圖號的 2D 圖面。"""
+    bases = {d.doc_number for d in models if d.doc_type == DocType.model_3d and d.doc_number}
+    out: dict[str, list[Document]] = {}
+    if bases:
+        for d in db.scalars(select(Document).where(Document.doc_type == DocType.drawing_2d, Document.doc_number.in_(bases))).all():
+            out.setdefault(d.doc_number, []).append(d)
+    return out
+
+
+def _same_revision(d: Document, revision: str) -> DocumentVersion | None:
+    same = [v for v in d.versions if v.revision == revision]
+    return next((v for v in reversed(same) if v.released_at), same[-1] if same else None)
+
+
+def _pack_latest(db: Session, doc: Document) -> tuple[dict, list[PackEntry]]:
+    """每份文件取最新發行版，沒有才取最新版本（PDF 加浮水印、檢視者）。"""
+    tree = expand(db, doc)
+    docs: "OrderedDict[int, Document]" = OrderedDict([(doc.id, doc)])
+    for n in iter_nodes(tree["lines"]):
+        if n["document"] and n["document"]["id"] not in docs:
+            docs[n["document"]["id"]] = db.get(Document, n["document"]["id"])
+    for ds in _drawings(db, list(docs.values())).values():
+        for d in ds:
+            docs.setdefault(d.id, d)
+    return tree, [PackEntry(d, structure_version(d)) for d in docs.values()]
+
+
+def _pack_used(db: Session, doc: Document) -> tuple[dict, list[PackEntry]]:
+    """原檔：最上層是組合件與它實際使用的零件版本，解壓縮後可以直接開；檔名不同的較新版本放子資料夾。"""
+    root = structure_version(doc)
+    top: "OrderedDict[int, PackEntry]" = OrderedDict([(root.id, PackEntry(doc, root))])
+    newer: "OrderedDict[int, PackEntry]" = OrderedDict()
+    pending: list[tuple[DocumentVersion, DocumentVersion]] = []
+
+    def on_used(u: Used) -> None:
+        v = u.version
+        if v.id not in top:
+            top[v.id] = PackEntry(v.document, v, note="；".join(x for x in ("組合件使用", u.note) if x))
+        if u.newer:
+            pending.append((u.newer, v))
+
+    tree = expand(db, doc, root, on_used=on_used)
+    seen: set[int] = set()
+    while pending:
+        v, old = pending.pop(0)
+        if v.id in seen or v.id in top:
+            continue
+        seen.add(v.id)
+        used = old.revision if old.revision != v.revision else old.label
+        newer[v.id] = PackEntry(v.document, v, NEWER_DIR, f"較新版本，組合件使用的是 {used} 版")
+        if v.bom_lines:  # 較新版的子組立可能用到上層沒有的零件
+
+            def on_newer(u: Used, parent: DocumentVersion = v) -> None:
+                x = u.version
+                if x.id not in top and x.id not in newer:
+                    newer[x.id] = PackEntry(x.document, x, NEWER_DIR, f"較新版本 {number_with_revision(parent.document, parent.revision)} 使用")
+                if u.newer:
+                    pending.append((u.newer, x))
+
+            expand(db, v.document, v, on_used=on_newer)
+
+    drawings = _drawings(db, [e.document for e in (*top.values(), *newer.values())])
+    listed = {e.document.id for e in top.values()}
+    for group in (top, newer):
+        for e in list(group.values()):
+            if e.document.doc_type != DocType.model_3d:
+                continue
+            for d in drawings.get(e.document.doc_number or "", []):
+                if d.id in listed:
+                    continue
+                v = _same_revision(d, e.version.revision)
+                note = ""
+                if v is None and group is top:
+                    v = structure_version(d)
+                    note = f"沒有 {e.version.revision} 版的圖面，放 {v.revision} 版" if v else ""
+                if v and v.id not in top and v.id not in newer:
+                    group[v.id] = PackEntry(d, v, e.folder, note)
+    return tree, [*top.values(), *newer.values()]
+
+
 def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool = False) -> tuple[Path, str]:
     """把整個 BOM 樹（含同號的 2D 圖面）的檔案打包成 zip，附 BOM.xlsx。回傳（暫存檔路徑, 下載檔名）。
 
     每份文件取最新發行版；沒有發行版的用最新版本，並在檔案清單標示「未發行」。
+    P103：originals=True 時零件取組合件實際使用的版本，檔名不同的較新版本放「較新版本」子資料夾。
     P13：PDF 依設定蓋浮水印；originals=True（工程師以上）放無浮水印原檔。
     檔名：CAD 原檔保留上傳時的檔名（originals=True 時全部保留），組合件才找得到零件；其他檔案開頭加圖號。
     檢視者拿不到 CAD 原檔：改放 CAD Worker 轉出的 PDF，沒有 PDF 就不放並在清單註明。
@@ -1104,18 +1323,7 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
     if originals and not allowed:
         raise VersioningError(403, "只有工程師與管理員可以打包原檔")
 
-    tree = expand(db, doc)
-    docs: "OrderedDict[int, Document]" = OrderedDict([(doc.id, doc)])
-    for n in iter_nodes(tree["lines"]):
-        if n["document"] and n["document"]["id"] not in docs:
-            docs[n["document"]["id"]] = db.get(Document, n["document"]["id"])
-    # 同圖號的 2D 圖面一起打包
-    bases = {d.doc_number for d in docs.values() if d.doc_type == DocType.model_3d and d.doc_number}
-    if bases:
-        for d in db.scalars(
-            select(Document).where(Document.doc_type == DocType.drawing_2d, Document.doc_number.in_(bases))
-        ).all():
-            docs.setdefault(d.id, d)
+    tree, entries = _pack_used(db, doc) if originals else _pack_latest(db, doc)
 
     storage = get_storage()
     files: list[dict] = []
@@ -1124,10 +1332,9 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
     tmp = tempfile.NamedTemporaryFile(prefix="pdm-pack-", suffix=".zip", delete=False)
     tmp.close()
     with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
-        for d in docs.values():
-            v = d.latest_released_version
-            status = "已發行" if v else "未發行（最新版本）"
-            v = v or d.latest_version
+        for e in entries:
+            d, v = e.document, e.version
+            status = "已發行" if v.released_at else "未發行（最新版本）" if v is d.latest_version else "未發行"
             if d.state == DocState.obsolete:
                 status = "作廢"
             number = number_with_revision(d, v.revision)
@@ -1137,11 +1344,11 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                 if not pdf:
                     files.append(
                         {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
-                         "status": f"{status}；無權限下載原檔，未附檔", "path": ""}
+                         "status": f"{status}；無權限下載原檔，未附檔", "path": "", "note": e.note}
                     )
                     continue
                 src_key, src_name = pdf.rendition_file.storage_key, Path(v.filename).stem + ".pdf"
-            path, duplicate = names.add(PackNames.file_name(src_name, number, keep=originals), number)
+            path, duplicate = names.add(PackNames.file_name(src_name, number, keep=originals), number, e.folder)
             if duplicate:
                 status = f"{status}；{duplicate_note(path)}"
             stamped = None
@@ -1153,15 +1360,15 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                     if planned:
                         data = approval_stamp.apply(db, d, v, data, planned)
                     stamped = watermark.apply_to(cfg, "pack", d, v, user, data) if wm else data
-                except watermark.WatermarkError as e:
+                except watermark.WatermarkError as err:
                     if not allowed:
                         files.append(
                             {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
-                             "status": f"{status}；無法加浮水印，未附檔", "path": ""}
+                             "status": f"{status}；無法加浮水印，未附檔", "path": "", "note": e.note}
                         )
                         names.discard(path)
                         continue
-                    log.warning("打包時浮水印失敗，改放原檔：%s %s", number, e)
+                    log.warning("打包時浮水印失敗，改放原檔：%s %s", number, err)
             if stamped is not None:
                 zf.writestr(path, stamped)
             else:
@@ -1169,7 +1376,8 @@ def pack(db: Session, doc: Document, user: "User | None" = None, originals: bool
                     for chunk in storage.open_stream(src_key):
                         out.write(chunk)
             files.append(
-                {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision, "status": status, "path": path}
+                {"number": number, "title": d.title, "doc_type": d.doc_type.value, "revision": v.revision,
+                 "status": status, "path": path, "note": e.note}
             )
         zf.writestr("BOM.xlsx", export_excel(tree, "multi", files))
     return Path(tmp.name), f"{tree['number'] or doc.title}_pack.zip"

@@ -38,6 +38,7 @@ RENDITION_KINDS = {"pdf": "application/pdf", "step": "application/step", "stl": 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 600
 MAX_REFERENCES = 500
+OLDER_NAMES = 2
 SETTINGS_KEY = "cad"
 WORKERS_KEY = "cad_workers"
 
@@ -230,10 +231,13 @@ def _file_entry(v: DocumentVersion, role: str) -> dict:
 
 def references(db: Session, job: CadJob) -> list[dict]:
     """Worker 要一起下載的參考檔（用原始檔名放在同一資料夾，SolidWorks 依檔名找到參考件）。"""
+    from app.services import bom
+
     v = job.version
     doc = v.document
     out: dict[int, dict] = {}
     roots: list[Document] = []
+    older: list[DocumentVersion] = []
     if job.kind == "sw_drawing" and doc.doc_number:
         roots = db.scalars(
             select(Document).where(Document.doc_number == doc.doc_number, Document.doc_type == DocType.model_3d, Document.id != doc.id)
@@ -242,6 +246,7 @@ def references(db: Session, job: CadJob) -> list[dict]:
             lv = d.latest_version
             if lv and kind_of(lv.filename) in ("sw_part", "sw_assembly"):
                 out.setdefault(lv.file_id, _file_entry(lv, "model"))
+            older.extend(_older_names(d))  # 工程圖可能還在參照改版前的檔名
     elif job.kind == "sw_assembly":
         roots = [doc]
     seen: set[int] = set()
@@ -259,9 +264,30 @@ def references(db: Session, job: CadJob) -> list[dict]:
             cv = child.latest_version
             if cv and kind_of(cv.filename) in ("sw_part", "sw_assembly"):
                 out.setdefault(cv.file_id, _file_entry(cv, "component"))
+            older.extend(_older_names(child, bom.referenced_version(ln, sv)))
             stack.append(child)
+    # 改版另存新檔名時，組合件可能還在找舊檔名：最新版都放好之後再補舊檔名的版本
+    for cv in older:
+        if len(out) >= MAX_REFERENCES:
+            break
+        out.setdefault(cv.file_id, _file_entry(cv, "component"))
     out.pop(v.file_id, None)
     return list(out.values())
+
+
+def _older_names(child: Document, used=None) -> list[DocumentVersion]:
+    """子件的其他檔名：組合件使用的那一版（bom.Used），以及最近兩個不同檔名的版本。"""
+    out = [used.version] if used else []
+    if not child.versions:
+        return out
+    names = {child.latest_version.filename.lower()}
+    for cv in reversed(child.versions):
+        if len(names) > OLDER_NAMES:
+            break
+        if cv.filename.lower() not in names:
+            names.add(cv.filename.lower())
+            out.append(cv)
+    return [cv for cv in out if kind_of(cv.filename) in ("sw_part", "sw_assembly")]
 
 
 def job_payload(db: Session, job: CadJob) -> dict:
@@ -423,6 +449,8 @@ def _apply_result(db: Session, job: CadJob, result: dict) -> None:
                 bom.replace_lines(db, doc, v, rows, user, "cad")
             except VersioningError as e:
                 job.error = f"BOM 未寫入：{e.message}"
+        elif has_bom:
+            bom.fill_file_names(db, v, rows)
     props = result.get("properties") or {}
     if props and cfg["property_map"]:
         _apply_properties(db, user, job, props, cfg)

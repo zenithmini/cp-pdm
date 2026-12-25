@@ -30,6 +30,7 @@ class BomLineIn(BaseModel):
     child_part_id: int | None = None
     number: str = ""  # 沒指定 child_* 時用料號自動對應
     name: str = ""
+    file: str = Field(default="", max_length=1000)  # 組合件參照的檔名（CAD Worker 回傳）
 
 
 class BomIn(BaseModel):

@@ -3,6 +3,8 @@
 管理員設定編碼規則（分段：固定文字、下拉選單、專案代碼、輸入、流水號），工程師依規則申請圖號，
 系統取下一個流水號並預留給申請人。號碼一律指「圖號主體」，不含版次（版次綁在末碼的類型上傳時再加）。
 
+P103：規則可以沒有流水號（例如凸輪用滾子數編號），圖號由選項直接組成，一個組合只有一個號碼。
+
 流水號依「前綴組合」各自計數：組合以 key 表示，流水號的位置寫成 {#}，例如 RSH320AB{#}。
 """
 
@@ -119,8 +121,10 @@ def _clean_segments(segments) -> list[dict]:
             if not 0 <= start < 10**width:
                 raise VersioningError(422, "流水號起始值超過位數")
             out.append({"type": t, "width": width, "start": start})
-    if sum(1 for s in out if s["type"] == "seq") != 1:
-        raise VersioningError(422, "規則必須有一個（而且只能一個）流水號分段")
+    if sum(1 for s in out if s["type"] == "seq") > 1:
+        raise VersioningError(422, "一個規則只能有一個流水號分段")
+    if all(s["type"] == "text" for s in out):
+        raise VersioningError(422, "規則不能只有固定文字；請加上選單、輸入、專案代碼或流水號分段")
     return out
 
 
@@ -175,8 +179,80 @@ def save_rule(db: Session, user: User, rule: NumberRule | None, data: dict) -> N
     return rule
 
 
-def _seq(rule: NumberRule) -> dict:
-    return next(s for s in rule.segments if s["type"] == "seq")
+# 康普的圖號：機種＋部位＋號碼＋版次。選項只放已經確認過的機種與部位，其餘由管理員在畫面上補
+_SINGLE = [("RSH320", ""), ("RTD320", ""), ("RTD170", ""), ("RTD250", "")]
+_TILT = [("RTB320BS", ""), ("RTB320BL", ""), ("RTB250", ""), ("RTA100", "")]
+_ROTARY = [("C320", ""), ("A230", ""), ("C250", ""), ("C100", "")]
+
+
+def _select(label: str, options: list[tuple[str, str]]) -> dict:
+    return {"type": "select", "label": label, "options": [{"value": v, "label": t} for v, t in options]}
+
+
+def campower_rules() -> list[dict]:
+    """康普編碼規則：單軸與雙軸各三種（一般零件、依滾子數、三碼部位）。"""
+    kinds = [
+        ("一般零件", [("AB", "主殼")], {"type": "seq", "width": 2, "start": 0},
+         "最後兩碼是流水號。特殊代號（例如 0A）不自動發號，上傳時直接輸入完整圖號。"),
+        ("依滾子數", [("BB", "轉塔"), ("CB", "凸輪")], {"type": "input", "label": "滾子數或分割數", "length": 2, "pattern": r"\d{2}"},
+         "最後兩碼是滾子數或分割數，不是流水號；同樣的圖號已經存在時，請到那份文件開新版次。"),
+        ("三碼部位", [("BAL", "煞車滑塊"), ("BAJ", "環抱脹圈")], {"type": "seq", "width": 1, "start": 0},
+         "部位三碼，流水號一碼。"),
+    ]
+    axes = [
+        ("單軸", [_select("機種", _SINGLE)], "機種"),
+        ("雙軸", [_select("搖擺軸機種", _TILT), _select("旋轉軸機種", _ROTARY)], "搖擺軸機種＋旋轉軸機種"),
+    ]
+    return [
+        {
+            "name": f"{axis}－{kind}",
+            "description": f"{prefix}＋部位＋號碼。{note}",
+            "doc_types": ["model_3d", "drawing_2d"],
+            "segments": [*heads, _select("部位", parts), tail],
+        }
+        for axis, heads, prefix in axes
+        for kind, parts, tail, note in kinds
+    ]
+
+
+def load_campower(db: Session, user: User) -> dict:
+    """建立康普編碼規則；已經有同名規則的跳過，不會改到管理員調整過的內容。"""
+    names = set(db.scalars(select(NumberRule.name)).all())
+    sort = (db.scalar(select(func.max(NumberRule.sort))) or 0) + 1
+    created, skipped = [], []
+    for i, data in enumerate(campower_rules()):
+        if data["name"] in names:
+            skipped.append(data["name"])
+            continue
+        save_rule(db, user, None, {**data, "sort": sort + i})
+        created.append(data["name"])
+    return {"created": created, "skipped": skipped}
+
+
+def filename_warning(filename: str, number: str, doc_type: DocType) -> str:
+    """檔名開頭的圖號或版次和文件不同時的提醒；檔名看不出圖號就不提醒。"""
+    from app.services.bom import split_number_name
+
+    found, _ = split_number_name(filename)
+    if not found or not number.strip() or not versioning.revision_in_number(doc_type):
+        return ""
+    try:
+        base, rev = versioning.split_number(found.upper(), doc_type)
+        doc_base, doc_rev = versioning.split_number(number, doc_type)
+    except VersioningError:
+        return ""
+    if base == doc_base.upper():
+        if rev == doc_rev:
+            return ""
+        return f"檔名是 {rev} 版，這份文件是 {doc_rev} 版。"
+    if len(base) < 6 or not re.search(r"[A-Z]", base) or not re.search(r"\d", base):
+        return ""  # 不像圖號，例如 part01
+    return f"檔名的圖號是 {found}，這份文件是 {number}。"
+
+
+def _seq(rule: NumberRule) -> dict | None:
+    """流水號分段；沒有流水號的規則回傳 None。"""
+    return next((s for s in rule.segments if s["type"] == "seq"), None)
 
 
 def make_key(db: Session, rule: NumberRule, values: list, project_id: int | None) -> str:
@@ -205,7 +281,8 @@ def make_key(db: Session, rule: NumberRule, values: list, project_id: int | None
                 raise VersioningError(422, f"「{s['label']}」要填 {s['length']} 碼" + ("，格式不符" if v else ""))
             parts.append(v)
     key = "".join(parts)
-    if len(key) - len(SEQ) + _seq(rule)["width"] > 32:
+    seq = _seq(rule)
+    if len(key) + (seq["width"] - len(SEQ) if seq else 0) > 32:
         raise VersioningError(422, "組出的圖號超過 32 碼")
     return key
 
@@ -232,13 +309,15 @@ def _pattern(db: Session, rule: NumberRule) -> re.Pattern:
     return re.compile("".join(parts))
 
 
-def match_rule(db: Session, number: str, doc_type: DocType | None) -> tuple[NumberRule, str, int] | None:
-    """號碼符合哪個規則：回傳（規則, key, 流水號）。"""
+def match_rule(db: Session, number: str, doc_type: DocType | None) -> tuple[NumberRule, str, int | None] | None:
+    """號碼符合哪個規則：回傳（規則, key, 流水號）；沒有流水號的規則，key 就是號碼、流水號是 None。"""
     rules = db.scalars(select(NumberRule).where(NumberRule.is_active.is_(True)).order_by(NumberRule.sort, NumberRule.id)).all()
     for r in rules:
         if doc_type is not None and r.doc_types and doc_type.value not in r.doc_types:
             continue
         m = _pattern(db, r).fullmatch(number)
+        if m and _seq(r) is None:
+            return r, number, None
         if m:
             a, b = m.span("seq")
             return r, number[:a] + SEQ + number[b:], int(m.group("seq"))
@@ -296,11 +375,29 @@ def _candidates(db: Session, rule: NumberRule, key: str, count: int, counter: Nu
     return out
 
 
+def _taken_message(db: Session, number: str) -> str | None:
+    """沒有流水號的規則：號碼已經被誰、哪份文件使用；還可以用時回傳 None。"""
+    doc = db.scalar(select(Document).where(Document.doc_number == number).order_by(Document.id).limit(1))
+    if doc:
+        return f"圖號 {number} 已經有文件「{doc.title}」（{doc.full_number}）；要改版請到那份文件用「開新版次」"
+    r = active_for(db, number)
+    if r is None:
+        return None
+    if r.status == NumberStatus.void:
+        return f"圖號 {number} 已作廢，不能使用"
+    who = r.reserved_by.display_name if r.reserved_by else "其他人"
+    title = f"（{r.title}）" if r.title else ""
+    return f"圖號 {number} 已由 {who} {'使用' if r.status == NumberStatus.used else '預約'}{title}"
+
+
 def preview(db: Session, rule: NumberRule, values: list, project_id: int | None, count: int = 1) -> dict:
     key = make_key(db, rule, values, project_id)
+    if _seq(rule) is None:
+        msg = _taken_message(db, key)
+        return {"key": key, "numbers": [] if msg else [key], "exhausted": bool(msg), "message": msg or ""}
     c = db.scalar(select(NumberCounter).where(NumberCounter.rule_id == rule.id, NumberCounter.key == key))
     nums = _candidates(db, rule, key, max(1, min(count, MAX_BATCH)), c, consume=False)
-    return {"key": key, "numbers": [n for n, _ in nums], "exhausted": len(nums) < count}
+    return {"key": key, "numbers": [n for n, _ in nums], "exhausted": len(nums) < count, "message": ""}
 
 
 def reserve(db: Session, user: User, rule: NumberRule, data: dict) -> list[NumberReservation]:
@@ -324,8 +421,16 @@ def reserve(db: Session, user: User, rule: NumberRule, data: dict) -> list[Numbe
     if deliverable and not doc_type:
         doc_type = deliverable.doc_type
     key = make_key(db, rule, data.get("values") or [], project_id)
-    counter = _counter(db, rule, key)
-    nums = _candidates(db, rule, key, count, counter, consume=True)
+    if _seq(rule) is None:
+        if count != 1:
+            raise VersioningError(422, "這個規則沒有流水號，一次只能申請一個號碼")
+        db.scalar(select(NumberRule.id).where(NumberRule.id == rule.id).with_for_update())  # 同時申請同一個號碼時排隊
+        msg = _taken_message(db, key)
+        if msg:
+            raise VersioningError(409, msg)
+        nums = [(key, None)]
+    else:
+        nums = _candidates(db, rule, key, count, _counter(db, rule, key), consume=True)
     cfg = get_config(db)
     now = utcnow()
     out = []
@@ -436,7 +541,7 @@ def claim(db: Session, user: User, doc: Document, mode: str = "upload") -> None:
             note="上傳時自動登記" if mode != "import" else "舊圖匯入時自動登記",
         )
     )
-    if rule:
+    if rule and seq is not None:
         c = _counter(db, rule, key)
         if seq >= c.next_value:
             c.next_value = seq + 1
@@ -686,7 +791,8 @@ def expiring_count(db: Session, user: User) -> int:
 
 def rule_out(db: Session, rule: NumberRule) -> dict:
     counters = db.scalars(select(NumberCounter).where(NumberCounter.rule_id == rule.id).order_by(NumberCounter.key)).all()
-    w = _seq(rule)["width"]
+    seq = _seq(rule)
+    w = seq["width"] if seq else 0
     return {
         "id": rule.id,
         "name": rule.name,
@@ -696,6 +802,7 @@ def rule_out(db: Session, rule: NumberRule) -> dict:
         "is_active": rule.is_active,
         "sort": rule.sort,
         "issued": issued_count(db, rule),
+        "has_seq": seq is not None,
         "example": "".join(
             s.get("value") or (s["options"][0]["value"] if s["type"] == "select" else "PRJ" if s["type"] == "project"
                                else "X" * s.get("length", 0) if s["type"] == "input" else str(s.get("start", 0)).zfill(w))

@@ -1,7 +1,7 @@
 "use client";
 
-import { EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Form, InputNumber, Space, Spin, Switch, Table, Tabs, Tag, Typography } from "antd";
+import { EditOutlined, ImportOutlined, PlusOutlined } from "@ant-design/icons";
+import { App, Button, Card, Form, InputNumber, Popconfirm, Space, Spin, Switch, Table, Tabs, Tag, Typography } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import NumberReserveForm from "@/components/NumberReserveForm";
@@ -13,11 +13,36 @@ import { canEdit, useCurrentUser } from "@/lib/session";
 function RulesTab({ rules, onChanged }: { rules: NumberRule[]; onChanged: () => void }) {
   const [editing, setEditing] = useState<NumberRule | null>(null);
   const [open, setOpen] = useState(false);
+  const { message } = App.useApp();
+  async function loadCampower() {
+    try {
+      const r = await api<{ created: string[]; skipped: string[] }>("/api/number-rules/campower", { method: "POST" });
+      if (r.created.length) message.success(`已建立 ${r.created.length} 個規則${r.skipped.length ? `，${r.skipped.length} 個已存在、沒有更動` : ""}`);
+      else message.info("康普編碼規則都已經存在，沒有更動");
+      onChanged();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
   return (
     <>
-      <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => { setEditing(null); setOpen(true); }}>
-        新增規則
-      </Button>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true); }}>
+          新增規則
+        </Button>
+        <Popconfirm
+          title="載入康普編碼規則？"
+          description={
+            <div style={{ maxWidth: 320 }}>
+              建立單軸、雙軸各三個規則：一般零件、依滾子數、三碼部位。已有同名規則就跳過。機種與部位只有幾個，載入後請自行補齊。
+            </div>
+          }
+          okText="載入"
+          onConfirm={loadCampower}
+        >
+          <Button icon={<ImportOutlined />}>載入康普編碼規則</Button>
+        </Popconfirm>
+      </Space>
       <Table<NumberRule>
         rowKey="id"
         size="small"
@@ -34,7 +59,7 @@ function RulesTab({ rules, onChanged }: { rules: NumberRule[]; onChanged: () => 
                 ))}
               </Space>
             ) : (
-              <Typography.Text type="secondary">還沒有發出號碼</Typography.Text>
+              <Typography.Text type="secondary">{r.has_seq ? "還沒有發出號碼" : "沒有流水號，圖號由選項直接組成"}</Typography.Text>
             ),
         }}
         columns={[
@@ -46,7 +71,7 @@ function RulesTab({ rules, onChanged }: { rules: NumberRule[]; onChanged: () => 
                 <Tag key={i}>{s.type === "text" ? s.value : s.type === "select" ? `${s.label}` : s.type === "seq" ? `流水號 ${s.width} 位` : s.type === "input" ? `${s.label} ${s.length} 碼` : SEGMENT_TYPES[s.type]}</Tag>
               )),
           },
-          { title: "範例", width: 140, render: (_, r) => <Typography.Text code>{r.example}</Typography.Text> },
+          { title: "範例", width: 190, render: (_, r) => <Typography.Text code>{r.example}</Typography.Text> },
           { title: "適用類型", width: 160, render: (_, r) => (r.doc_types.length ? r.doc_types.map((t) => DOC_TYPES[t]).join("、") : "全部") },
           { title: "已發出", width: 80, dataIndex: "issued" },
           { title: "狀態", width: 80, render: (_, r) => (r.is_active ? <Tag color="green">啟用</Tag> : <Tag>停用</Tag>) },

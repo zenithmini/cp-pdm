@@ -1095,6 +1095,8 @@ export interface BomNode {
   vendor: string;
   cycle: boolean;
   has_bom: boolean;
+  /** 組合件還在使用舊檔名的零件（沒有時是 null） */
+  uses?: { used: string; newer: string; used_file: string; newer_file: string; inferred: boolean } | null;
   children: BomNode[];
   preference?: Preference;
   preference_note?: string;
@@ -1117,6 +1119,7 @@ export interface BomTree {
   bom_source: string;
   bom_updated_at: string | null;
   unresolved: number;
+  outdated?: number;
   lines: BomNode[];
   warnings?: string[];
 }
@@ -2203,6 +2206,7 @@ export interface NumberRule {
   is_active: boolean;
   sort: number;
   issued: number;
+  has_seq: boolean;
   example: string;
   counters: { key: string; next: string; next_value: number }[];
 }
