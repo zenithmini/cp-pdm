@@ -109,6 +109,7 @@
 | P103 檔名含版次的組合件打包與康普編碼規則 | 配合公司**改版另存新檔名**（03 → 04）的做法：記錄 SolidWorks 組合件**實際參照的檔名**，打包「含原檔」時最上層放組合件使用的版本，解壓縮後可以直接開；已有較新版的放「**較新版本**」資料夾，工程圖取相同版次，清單註明用途與推定情況；BOM 分頁提醒「**組合件使用 03 版，已有 04 版**」；上傳與簽入時**檔名的圖號或版次和文件不同**會提醒；編碼規則可以**沒有流水號**（轉塔、凸輪依滾子數或分割數編號），管理員可一鍵**載入康普編碼規則**（單軸、雙軸各三種） | ✅ 完成 |
 | P104 職務權限 | 群組設定**各模組權限**（不可看／可看／可編輯／可管理）就是職務，附研發主管、機構工程師、業務、採購、品保、現場範本；一人多職務取最高等級，管理員不受限制；更新後原帳號與密碼保留，但要**重新指定職務**，未指定前只能用我的帳號；使用者頁**批次指定職務**、首頁提醒管理員；選單、頁面分頁、首頁待辦、通知、知識搜尋、AI 問答與報表都依職務過濾 | ✅ 完成（整合分支，尚未合併） |
 | P105 工作派工與主管總覽 | 專案有**負責人**；主管與專案負責人派工，只需填名稱、負責人、完成日；工作連結圖面後依簽出、送審、發行**自動更新狀態，全部發行自動完成**；12 項標準工作範本可修改；甘特圖顯示工作、圖面與前置關係，拖動時可**一起順延**；「我的工作」手機可用；「主管總覽」列出逾期與卡住、各專案進度、每人工作量、本週完成與下週到期 | ✅ 完成（整合分支，尚未合併） |
+| P106 週報、加班與行事曆 | **每週自動產生**部門與個人週報（完成、發行圖面、進行中、逾期、卡住、下週預定、專案進度與上週比較），主管補充後定稿，匯出 Word／PDF；**加班規劃**線上核准，列印月表與 Excel；**工作行事曆**匯入國定假日與補班日、登記請假日期，順延與每人可用時數依此計算；ECR 加變更前後內容，可**列印設計變更單** | ✅ 完成（整合分支，尚未合併） |
 
 ## 架構
 
@@ -1132,6 +1133,14 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 改日期走 `POST /api/tasks/{id}/reschedule`：不帶 `mode` 是試算，`only`／`cascade` 才寫入。
 - 主管總覽是 `GET /api/reports/work-overview`；每週時數由 `spread_hours()` 分配。3,000 項工作時約 0.6 秒（SQLite，`perf_seed` 資料）。
 - 前端：`components/TaskEditModal`、`TaskDrawer`、`TaskTable`、`TaskShift`（順延確認，甘特圖共用）、`TaskTemplates`、`ProjectTasks`。測試在 `tests/test_p105_work_tasks.py`。
+
+**週報、加班與工作行事曆（P106）**：
+- 資料表（migration 0086）：`calendar_days`（只存例外日）、`leave_days`、`overtimes`、`weekly_reports`；`change_requests.before_text`、`after_text`。API 都在 `api/work_calendar.py`。
+- 工作天一律用 `services/workcal.py`：`load(db)` 取得 `Calendar`，有 `add_workdays`、`workdays_between`、`workdays`；`available_hours()` 算每人每週可用時數。沒匯入日曆的年度只看週末。
+- 加班時間存公司當地時間（不含時區），跨日歸 `start_at` 的月份。通知與首頁件數的對象由 `overtime.approvers()` 決定：主管；沒有其他主管時才是管理員。
+- 週報由 Celery beat 每 10 分鐘呼叫 `weekly_reports.run_due()`，到了設定時間才產生；`weekly_report_state` 記錄開始時間與最近一期，停機後只補最近一期。內容存成 `data` 快照，加班與圖面在讀取時依權限過濾（`data_for()`）。
+- 設計變更單是 `GET /api/changes/ecr/{id}/form.pdf`，送審後以凍結的影響清單為準。表格型 PDF 用 `pdf_brand.Simple`。
+- 測試在 `tests/test_p106_reports_overtime.py`。
 
 **職務權限（P104）**：
 - `Group.permissions`（JSON，migration 0084）記錄模組 → `view`／`edit`／`manage`；空的群組只用於審核流程。模組清單、API 對應、範本與過濾規則都在 `app/services/permissions.py`。
