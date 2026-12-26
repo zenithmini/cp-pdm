@@ -73,7 +73,7 @@ def test_dashboard_is_personal(client, admin, make_user):
     eng = client.get("/api/dashboard/me", headers=u["eng"]).json()
     assert eng["counts"] == {
         "pending": 0, "returned": 0, "checkouts": 1, "ecrs": 1, "ecns": 0, "unread": eng["counts"]["unread"],
-        "deliverables": 0, "deliverables_overdue": 0, "transmittals": 0, "transmittals_overdue": 0, "numbers_expiring": 0, "field_reports": 0, "periodic_review": 0, "submittals": 0, "submittals_overdue": 0, "paper_recall": 0, "paper_loans": 0, "dr_actions": 0, "dr_actions_overdue": 0,
+        "deliverables": 0, "tasks": 0, "tasks_overdue": 0, "deliverables_overdue": 0, "transmittals": 0, "transmittals_overdue": 0, "numbers_expiring": 0, "field_reports": 0, "periodic_review": 0, "submittals": 0, "submittals_overdue": 0, "paper_recall": 0, "paper_loans": 0, "dr_actions": 0, "dr_actions_overdue": 0,
         "gates_to_sign": 0, "gate_conditions": 0, "gate_conditions_overdue": 0, "go_live": 0, "feedback": 0, "feedback_replies": 0,
         "maintenance_due": 0, "import_plans_due": 0, "signoff_pending": 0, "assembly_open": 0, "ship_packages_pending": 0,
         "service_assigned": 0, "warranty_expiring": 0,
