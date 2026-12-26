@@ -49,8 +49,8 @@ def _fail(e: DeliverableError):
 
 
 @router.get("/projects/{project_id}/schedule")
-def get_schedule(db: DB, _: CurrentUser, project_id: int):
-    data = schedule.project_schedule(db, _project(db, project_id))
+def get_schedule(db: DB, user: CurrentUser, project_id: int):
+    data = schedule.project_schedule(db, _project(db, project_id), user)
     db.commit()
     return data
 

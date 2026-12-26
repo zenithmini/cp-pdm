@@ -118,6 +118,7 @@ class Seeder:
         self.reviews()
         self.changes()
         self.field_reports()
+        self.work_tasks()
         self.notifications()
         self.audit()
         return self.counts
@@ -319,6 +320,28 @@ class Seeder:
         did0 = self.next_id(m.Deliverable.__table__)
         self.put(m.Deliverable, ({"id": did0 + i, "project_id": r.choice(self.project_ids), "title": f"{r.choice(PARTS)}圖面", "created_by_id": r.choice(self.engineers),
                                   "owner_id": r.choice(self.engineers), "due_date": (self.when(0.8, 1) + timedelta(days=60)).date(), "created_at": self.when(0.5, 1)} for i in range(n)))
+
+    def work_tasks(self) -> None:
+        """P105：每個專案 20 項工作，一半連結圖面，部分有前置工作。"""
+        m, r = self.m, self.r
+        tid0, tasks, links, deps = self.next_id(m.WorkTask.__table__), [], [], []
+        lid = self.next_id(m.WorkTaskDocument.__table__)
+        for pid in self.project_ids:
+            for k in range(20):
+                i = tid0 + len(tasks)
+                due = (self.when(0.7, 1) + timedelta(days=60)).date()
+                done = k < 8
+                tasks.append({"id": i, "project_id": pid, "stage": ["方案設計", "細部設計", "圖面發行"][k // 7], "title": f"{r.choice(PARTS)}設計 {k}", "note": "",
+                              "owner_id": r.choice(self.engineers), "assigned_by_id": self.engineers[0], "start_date": due - timedelta(days=9), "due_date": due,
+                              "hours": r.choice([None, 8, 16, 40]), "priority": "normal", "status": "done" if done else "not_started", "blocked": "",
+                              "completed_at": self.when(0.8, 1) if done else None})
+                if k % 2:
+                    links.append({"id": lid + len(links), "task_id": i, "document_id": r.choice(self.doc_meta)[0], "reference": False})
+                if k % 4 == 3:
+                    deps.append({"task_id": i, "depends_on_id": i - 1})
+        self.put(m.WorkTask, tasks)
+        self.put(m.WorkTaskDocument, links)
+        self.put(m.work_task_dependencies, deps)
 
     def notifications(self) -> None:
         m, a, r = self.m, self.a, self.r

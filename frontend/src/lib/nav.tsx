@@ -37,6 +37,8 @@ import {
   FileSearchOutlined,
   FlagOutlined,
   FolderOutlined,
+  FundProjectionScreenOutlined,
+  ProjectOutlined,
   FormOutlined,
   LineChartOutlined,
   LockOutlined,
@@ -89,6 +91,8 @@ export interface NavItem {
   admin?: boolean;
   /** P104：所屬模組，沒有查看權限時不顯示；沒填的是個人功能或系統設定。要和後端 permissions.PAGE_MODULE 一致（有測試檢查） */
   module?: ModuleKey;
+  /** P105：只有主管（專案與進度可管理）與專案負責人看得到 */
+  lead?: boolean;
   /** 需要開啟 AI 問答 */
   ai?: boolean;
   /** 搜尋用的別名 */
@@ -103,6 +107,16 @@ export interface NavGroup {
 }
 
 export const NAV_GROUPS: NavGroup[] = [
+  {
+    key: "g-work",
+    label: "專案與工作",
+    icon: <ProjectOutlined />,
+    items: [
+      { key: "tasks", href: "/tasks", label: "我的工作", module: "projects", icon: <CarryOutOutlined />, alias: "派工 待辦 指派 任務" },
+      { key: "work-overview", href: "/work-overview", label: "主管總覽", module: "projects", icon: <FundProjectionScreenOutlined />, lead: true, alias: "進度 逾期 工作量 負荷" },
+      { key: "projects", href: "/projects", label: "專案與分類", module: "projects", icon: <FolderOutlined />, alias: "甘特圖 時程 交付清單" },
+    ],
+  },
   {
     key: "g-design",
     label: "設計開發",
@@ -233,7 +247,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "系統設定",
     icon: <SettingOutlined />,
     items: [
-      { key: "projects", href: "/projects", label: "專案與分類", module: "projects", icon: <FolderOutlined /> },
       { key: "users", href: "/users", label: "使用者管理", icon: <TeamOutlined />, admin: true, alias: "帳號" },
       { key: "groups", href: "/groups", label: "群組／職務", icon: <ClusterOutlined />, admin: true },
       { key: "workflows", href: "/workflows", label: "審核流程", icon: <PartitionOutlined />, admin: true },
@@ -254,10 +267,10 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** 依角色、職務權限與 AI 開關過濾後的分類。 */
-export function visibleGroups(isAdmin: boolean, aiOn: boolean, allowed: (module: ModuleKey | undefined) => boolean): NavGroup[] {
+export function visibleGroups(isAdmin: boolean, aiOn: boolean, allowed: (module: ModuleKey | undefined) => boolean, leads: boolean): NavGroup[] {
   return NAV_GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((i) => (!i.admin || isAdmin) && (!i.ai || aiOn) && allowed(i.module)),
+    items: g.items.filter((i) => (!i.admin || isAdmin) && (!i.ai || aiOn) && (!i.lead || leads) && allowed(i.module)),
   })).filter((g) => g.items.length);
 }
 

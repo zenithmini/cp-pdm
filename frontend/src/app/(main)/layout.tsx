@@ -98,7 +98,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   };
   const isAdmin = user.role === "admin";
   const aiOn = !!aiStatus && aiStatus.features.ask.mode !== "off";
-  const groups = visibleGroups(isAdmin, aiOn, (m) => can(user, m));
+  const groups = visibleGroups(isAdmin, aiOn, (m) => can(user, m), can(user, "projects", "manage") || !!user.leads_projects);
   const selected = selectedKey(pathname, search);
   const badgeFor = (key: string) => (key === "users" && accountTodo > 0 ? <Badge count={accountTodo} size="small" /> : null);
 

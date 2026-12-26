@@ -1,11 +1,12 @@
 "use client";
 
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Col, Form, Input, Modal, Progress, Row, Select, Table, Tag } from "antd";
+import { App, Button, Card, Col, Form, Input, Modal, Progress, Row, Select, Space, Table, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { TemplateManagerModal } from "@/components/TaskTemplates";
 import { api, type Category, type DeliverableStats, type Project, type WorkflowTemplate } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { can, canEdit, useCurrentUser } from "@/lib/session";
 
 export default function ProjectsPage() {
   const user = useCurrentUser();
@@ -16,6 +17,8 @@ export default function ProjectsPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [editing, setEditing] = useState<Project | "new" | null>(null);
+  const [people, setPeople] = useState<{ id: number; display_name: string }[]>([]);
+  const [tplOpen, setTplOpen] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
   const [projectForm] = Form.useForm();
   const [catForm] = Form.useForm();
@@ -24,6 +27,7 @@ export default function ProjectsPage() {
     setProjects(await api("/api/projects"));
     setCategories(await api("/api/categories"));
     setTemplates(await api("/api/workflows"));
+    setPeople(await api("/api/tasks/assignees"));
     setStats(await api("/api/deliverables/stats"));
   }, []);
   useEffect(() => {
@@ -33,6 +37,7 @@ export default function ProjectsPage() {
   async function saveProject() {
     const v = await projectForm.validateFields();
     if ("workflow_template_id" in v) v.workflow_template_id = v.workflow_template_id ?? null;
+    v.owner_id = v.owner_id ?? null;
     try {
       if (editing === "new") await api("/api/projects", { method: "POST", json: v });
       else if (editing) await api(`/api/projects/${editing.id}`, { method: "PUT", json: v });
@@ -67,15 +72,19 @@ export default function ProjectsPage() {
           title="專案"
           extra={
             editable && (
-              <Button
-                icon={<PlusOutlined />}
-                onClick={() => {
-                  projectForm.resetFields();
-                  setEditing("new");
-                }}
-              >
-                新增專案
-              </Button>
+              <Space wrap>
+                {can(user, "projects", "manage") && <Button onClick={() => setTplOpen(true)}>工作範本</Button>}
+                <Button
+                  icon={<PlusOutlined />}
+                  onClick={() => {
+                    projectForm.resetFields();
+                    projectForm.setFieldsValue({ owner_id: user.id });
+                    setEditing("new");
+                  }}
+                >
+                  新增專案
+                </Button>
+              </Space>
             )
           }
         >
@@ -83,11 +92,12 @@ export default function ProjectsPage() {
             rowKey="id"
             dataSource={projects}
             pagination={false}
-            scroll={{ x: 860 }}
+            scroll={{ x: 960 }}
             onRow={(p) => ({ onClick: () => router.push(`/projects/${p.id}`), style: { cursor: "pointer" } })}
             columns={[
               { title: "代號", dataIndex: "code", width: 120 },
               { title: "名稱", dataIndex: "name", width: 180 },
+              { title: "負責人", dataIndex: "owner_name", width: 100, render: (v: string | null) => v ?? "—" },
               { title: "說明", dataIndex: "description", ellipsis: true },
               {
                 title: "審核流程",
@@ -166,6 +176,16 @@ export default function ProjectsPage() {
           <Form.Item name="description" label="說明" initialValue="">
             <Input.TextArea rows={3} />
           </Form.Item>
+          <Form.Item name="owner_id" label="專案負責人" extra="可以派這個專案的工作，並看得到它的主管總覽">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="選擇負責人"
+              disabled={editing !== "new" && !(can(user, "projects", "manage") || editing?.owner_id === user.id)}
+              options={people.map((p) => ({ value: p.id, label: p.display_name }))}
+            />
+          </Form.Item>
           {user.role === "admin" && (
             <Form.Item name="workflow_template_id" label="審核流程" extra="留空使用預設範本">
               <Select allowClear placeholder="預設範本" options={templates.map((t) => ({ value: t.id, label: t.name }))} />
@@ -173,6 +193,8 @@ export default function ProjectsPage() {
           )}
         </Form>
       </Modal>
+
+      <TemplateManagerModal open={tplOpen} onClose={() => setTplOpen(false)} />
 
       <Modal title="新增分類" open={catOpen} onOk={saveCategory} onCancel={() => setCatOpen(false)}>
         <Form form={catForm} layout="vertical">

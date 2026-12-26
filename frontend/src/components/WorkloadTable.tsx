@@ -3,7 +3,7 @@
 import { Empty, Popover, Space, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
-import { DELIVERABLE_STATUS, type Workload, type WorkloadItem } from "@/lib/api";
+import { DELIVERABLE_STATUS, TASK_STATUS, type DeliverableStatus, type TaskStatus, type Workload, type WorkloadItem } from "@/lib/api";
 
 /** 單一藍色由淺到深（數量），深色格用白字。 */
 const STEPS = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac"];
@@ -16,11 +16,16 @@ function shade(n: number, max: number) {
   return { background: STEPS[i], color: i >= 3 ? "#fff" : "#141414" };
 }
 
+function StatusTag({ item }: { item: WorkloadItem }) {
+  const s = item.kind === "task" ? TASK_STATUS[item.status as TaskStatus] : DELIVERABLE_STATUS[item.status as DeliverableStatus];
+  return <Tag color={s.color}>{s.label}</Tag>;
+}
+
 function ItemList({ items, linkProject }: { items: WorkloadItem[]; linkProject: boolean }) {
   return (
     <Space direction="vertical" size={4} style={{ maxWidth: 360, maxHeight: 320, overflow: "auto" }}>
       {items.map((i) => (
-        <div key={i.id}>
+        <div key={`${i.kind}-${i.id}`}>
           {linkProject && (
             <Link href={`/projects/${i.project.id}?tab=schedule`}>
               <Typography.Text type="secondary">{i.project.code}</Typography.Text>{" "}
@@ -31,7 +36,7 @@ function ItemList({ items, linkProject }: { items: WorkloadItem[]; linkProject: 
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               預定 {i.due_date}
             </Typography.Text>{" "}
-            <Tag color={DELIVERABLE_STATUS[i.status].color}>{DELIVERABLE_STATUS[i.status].label}</Tag>
+            <StatusTag item={i} />
             {i.overdue_days > 0 && <Tag color="red">逾期 {i.overdue_days} 天</Tag>}
           </div>
         </div>
@@ -55,7 +60,7 @@ export default function WorkloadTable({
   onSelect?: (c: WorkloadCell) => void;
   linkProject?: boolean;
 }) {
-  if (!data.owners.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有已指定負責人且有預定日的未完成項目" />;
+  if (!data.owners.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有已指定負責人且有完成日的未完成工作或交付項目" />;
   const thisWeek = data.weeks.find((w) => !dayjs(data.today).isBefore(w) && dayjs(data.today).diff(w, "day") < 7);
 
   function cell(owner: Workload["owners"][number], week: string | "overdue", items: WorkloadItem[]) {

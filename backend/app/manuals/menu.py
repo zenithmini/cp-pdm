@@ -6,6 +6,12 @@ tests/test_manuals.py 會比對。每一項附一段簡短說明；有對應說�
 
 # (key, 分類名稱, [(key, 網址, 名稱, 限管理員, 說明)])
 GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
+    ("g-work", "專案與工作", [
+        ("tasks", "/tasks", "我的工作", False, "自己負責、協作與派出去的工作；連結圖面的工作會依簽出、送審、發行自動更新狀態。"),
+        ("work-overview", "/work-overview", "主管總覽", False,
+         "逾期與卡住的工作、各專案進度、每人工作量、本週完成與下週到期。主管看全部，專案負責人看自己的專案。"),
+        ("projects", "/projects", "專案與分類", False, "專案清單、專案負責人、交付清單、工作、時程與文件分類。"),
+    ]),
     ("g-design", "設計開發", [
         ("inquiries", "/inquiries", "客戶詢價", False,
          "登記客戶的客製需求，系統自動對照各機種規格表、凸輪案例與設計經驗，工程師評估回覆並產生技術評估書；接單可直接轉專案與成本估算。"),
@@ -90,7 +96,6 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("feedback", "/feedback", "意見回報", False, "系統使用上的問題或建議，回報給管理員處理。"),
     ]),
     ("g-system", "系統設定", [
-        ("projects", "/projects", "專案與分類", False, "專案、機種與文件分類的設定。"),
         ("users", "/users", "使用者管理", True, "建立帳號、設定角色、停用離職人員（管理員）。"),
         ("groups", "/groups", "群組／職務", True, "群組與職務設定，審核流程與權限會用到（管理員）。"),
         ("workflows", "/workflows", "審核流程", True, "依文件類別設定審核關卡與會簽人員（管理員）。"),

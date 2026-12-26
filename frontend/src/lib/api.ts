@@ -26,6 +26,8 @@ export interface User extends UserBrief {
   needs_job: boolean;
   /** 只有 /api/auth/me 會帶：模組 → 等級，沒列到的是不可看 */
   permissions?: Partial<Record<ModuleKey, PermLevel>>;
+  /** P105：是專案負責人 */
+  leads_projects?: boolean;
 }
 export type PermLevel = "view" | "edit" | "manage";
 export type ModuleKey =
@@ -42,6 +44,9 @@ export interface Project {
   name: string;
   description: string;
   workflow_template_id: number | null;
+  /** P105 專案負責人：可以派自己專案的工作 */
+  owner_id: number | null;
+  owner_name: string | null;
 }
 export interface Category {
   id: number;
@@ -1479,6 +1484,8 @@ export interface Dashboard {
     ecrs: number;
     ecns: number;
     unread: number;
+    tasks: number;
+    tasks_overdue: number;
     deliverables: number;
     deliverables_overdue: number;
     transmittals: number;
@@ -1538,6 +1545,7 @@ export interface Dashboard {
   field_reports?: FieldReport[];
   periodic_review?: PeriodicReviewDoc[];
   submittals?: (SubmittalBrief & { role: "reviewer" | "co_reviewer" | "creator" })[];
+  tasks: TaskBrief[];
   deliverables: Deliverable[];
   transmittals: TransmittalBrief[];
   pending: DashReview[];
@@ -1695,6 +1703,8 @@ export interface Deliverable {
   due_date: string | null;
   waived: boolean;
   note: string;
+  /** P105 所屬工作 */
+  task: { id: number; title: string } | null;
   document: { id: number; number: string; title: string; doc_type: DocType; state: DocState; revision: string } | null;
   status: DeliverableStatus;
   done_on: string | null;
@@ -1955,6 +1965,7 @@ export interface ScheduleGroup {
   done: number;
   overdue: number;
   item_ids: number[];
+  task_ids: number[];
   unassigned?: boolean;
 }
 export interface Schedule {
@@ -1962,14 +1973,144 @@ export interface Schedule {
   range: { start: string; end: string };
   milestones: ScheduleGroup[];
   items: Deliverable[];
+  tasks: ScheduleTask[];
+}
+
+// ---------------------------------------------------------------- 工作派工（P105）
+
+export type TaskStatus = "not_started" | "in_progress" | "in_review" | "done" | "cancelled";
+export const TASK_STATUS: Record<TaskStatus, { label: string; color: string }> = {
+  not_started: { label: "未開始", color: "default" },
+  in_progress: { label: "進行中", color: "blue" },
+  in_review: { label: "待審查", color: "orange" },
+  done: { label: "已完成", color: "green" },
+  cancelled: { label: "已取消", color: "default" },
+};
+export type TaskPriority = "high" | "normal" | "low";
+export const TASK_PRIORITY: Record<TaskPriority, string> = { high: "優先", normal: "一般", low: "可延後" };
+export interface Person {
+  id: number;
+  display_name: string;
+}
+export interface TaskBrief {
+  id: number;
+  title: string;
+  stage: string;
+  project: { id: number; code: string; name: string } | null;
+  owner: Person | null;
+  start_date: string | null;
+  due_date: string | null;
+  hours: number | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  done_on: string | null;
+  overdue: boolean;
+  overdue_days: number;
+  late: boolean;
+  days_left: number | null;
+  /** 底下要完成的圖面張數；0 = 沒有連結圖面，由負責人自己回報完成 */
+  units: number;
+  units_done: number;
+  progress: number;
+  blocked: string;
+}
+export interface ScheduleTask extends TaskBrief {
+  item_ids: number[];
+  depends_on_ids: number[];
+  can_edit: boolean;
+}
+export interface TaskDoc {
+  id: number;
+  number: string;
+  title: string;
+  state?: DocState;
+  revision?: string;
+  checked_out_by?: string | null;
+}
+export interface WorkTask extends TaskBrief {
+  note: string;
+  owner: Person;
+  assigned_by: Person;
+  members: Person[];
+  depends_on: { id: number; title: string; status: TaskStatus; due_date: string | null }[];
+  waiting_for: string[];
+  documents: (TaskDoc & { link_id: number; reference: boolean; revise: boolean; unit_status: DeliverableStatus | null })[];
+  deliverables: { id: number; title: string; doc_number: string; document: TaskDoc | null; status: DeliverableStatus }[];
+  can_edit: boolean;
+  can_report: boolean;
+  can_link: boolean;
+}
+export interface TaskList {
+  items: WorkTask[];
+  today: string;
+  can_assign: boolean;
+  is_manager: boolean;
+}
+export interface TaskShift {
+  affected: {
+    id: number;
+    title: string;
+    owner: Person;
+    start_date: string | null;
+    due_date: string | null;
+    new_start: string | null;
+    new_due: string | null;
+    days: number;
+  }[];
+  can_cascade: boolean;
+}
+export interface TaskTemplateItem {
+  stage: string;
+  name: string;
+  note: string;
+  hours: number | null;
+}
+export interface TaskTemplate {
+  id: number;
+  name: string;
+  description: string;
+  items: TaskTemplateItem[];
+}
+export interface OverviewItem extends TaskBrief {
+  kind: "task" | "deliverable";
+  stuck_review?: { id: number | null; number: string; submitted_on: string; days: number } | null;
+}
+export interface WorkOverview {
+  today: string;
+  all_projects: boolean;
+  counts: { open: number; overdue: number; blocked: number; stuck_review: number };
+  attention: OverviewItem[];
+  projects: {
+    id: number;
+    code: string;
+    name: string;
+    owner: Person | null;
+    total: number;
+    done: number;
+    progress: number | null;
+    stage: string;
+    expected_end: string | null;
+    undated: number;
+    overdue: number;
+    blocked: number;
+    behind_days: number;
+  }[];
+  weeks: string[];
+  week_hours: number;
+  free_below: number;
+  default_hours: number;
+  people: { owner: Person; open: number; overdue: number; unscheduled: number; no_hours: number; weeks: number[] }[];
+  done_this_week: OverviewItem[];
+  due_next_week: OverviewItem[];
 }
 export interface WorkloadItem {
+  kind: "task" | "deliverable";
   id: number;
   project: { id: number; code: string; name: string };
   doc_number: string;
   title: string;
   due_date: string;
-  status: DeliverableStatus;
+  status: DeliverableStatus | TaskStatus;
   overdue_days: number;
 }
 export interface WorkloadOwner {
@@ -4450,6 +4591,7 @@ export interface TsEntry {
   hours: number;
   document: { id: number; full_number: string; title: string; doc_type: DocType } | null;
   deliverable: { id: number; title: string; milestone: string } | null;
+  task: { id: number; title: string } | null;
   change_notice: { id: number; number: string; title: string } | null;
   note: string;
   can_edit?: boolean;
@@ -4465,6 +4607,7 @@ export interface TsSuggestion {
   project: TsRef;
   activity: string;
   document: TsEntry["document"];
+  task: TsEntry["task"];
   deliverable: TsEntry["deliverable"];
   change_notice: TsEntry["change_notice"];
   last_week_hours: number;

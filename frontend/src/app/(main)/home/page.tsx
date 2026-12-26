@@ -6,13 +6,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS, SUBMITTAL_STATUS } from "@/lib/api";
 import { can, useCurrentUser } from "@/lib/session";
+import { TaskDue, TaskTags } from "@/components/TaskTags";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const OLD_CHECKOUT_DAYS = 14;
 
 // P102：首頁數字分三區。沒列在這兩組的都是「待我處理」；有逾期的項目會移到「逾期與異常」
 const URGENT = new Set(["inquiry_overdue", "spc_alarms", "machine_params_deviation"]);
-const DOING = new Set(["checkouts", "ecrs", "ecns", "deliverables", "transmittals", "paper_loans", "assembly_open", "gauges_borrowed", "training_left", "quality_mine"]);
+const DOING = new Set(["checkouts", "ecrs", "ecns", "tasks", "deliverables", "transmittals", "paper_loans", "assembly_open", "gauges_borrowed", "training_left", "quality_mine"]);
 const ZONES = [
   { key: "urgent", title: "逾期與異常", color: "#cf1322" },
   { key: "todo", title: "待我處理", color: "var(--cp-orange)" },
@@ -72,6 +73,7 @@ export default function HomePage() {
     { key: "checkouts", title: "我簽出的文件", value: c.checkouts, href: "/documents?mine=1" },
     { key: "ecrs", title: "我的未結 ECR", value: c.ecrs, href: "/changes?tab=ecr" },
     { key: "ecns", title: "我的未結 ECN", value: c.ecns, href: "/changes?tab=ecn" },
+    { key: "tasks", title: "我的工作", value: c.tasks, href: "/tasks" },
     { key: "deliverables", title: "我負責的交付", value: c.deliverables, href: "/projects" },
     { key: "transmittals", title: "待回覆的發圖", value: c.transmittals, href: "/transmittals?flag=pending" },
     ...(c.submittals
@@ -157,6 +159,7 @@ export default function HomePage() {
 
   // 分區：有逾期的放最上面；數值為 0 的不顯示
   const overdue: Record<string, number | undefined> = {
+    tasks: c.tasks_overdue,
     deliverables: c.deliverables_overdue,
     dr_actions: c.dr_actions_overdue,
     gate_conditions: c.gate_conditions_overdue,
@@ -342,6 +345,27 @@ export default function HomePage() {
                     <Space wrap>
                       <Link href={`/changes/${e.kind}/${e.id}`}>{e.number}</Link>
                       <span>{e.title}</span>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {can(user, "projects") && (
+          <Col xs={24}>
+            <ListCard title="我的工作" count={c.tasks} more="/tasks">
+              <List
+                size="small"
+                data-testid="my-tasks"
+                dataSource={data.tasks}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有未完成的工作" /> }}
+                renderItem={(t) => (
+                  <List.Item extra={<TaskDue t={t} />}>
+                    <Space wrap>
+                      <Link href={`/tasks?task=${t.id}`}>{t.title}</Link>
+                      {t.project && <Typography.Text type="secondary">{t.project.code}</Typography.Text>}
+                      <TaskTags t={t} />
                     </Space>
                   </List.Item>
                 )}

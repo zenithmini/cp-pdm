@@ -44,6 +44,7 @@ def load(db: Session, project_id: int | None = None, owner_id: int | None = None
         selectinload(Deliverable.owner),
         selectinload(Deliverable.project),
         selectinload(Deliverable.document).selectinload(Document.versions),
+        selectinload(Deliverable.task),
     )
     if project_id is not None:
         stmt = stmt.where(Deliverable.project_id == project_id)
@@ -104,6 +105,7 @@ def item_out(d: Deliverable, now: date | None = None) -> dict:
         "due_date": d.due_date,
         "waived": d.waived,
         "note": d.note,
+        "task": {"id": d.task.id, "title": d.task.title} if d.task else None,
         "document": (
             {
                 "id": doc.id,
@@ -477,6 +479,8 @@ def template_excel() -> bytes:
 def send_reminders(db: Session, now: date | None = None) -> dict:
     """送出到期與逾期提醒（呼叫端負責 commit）。同一天重跑不會重複通知。"""
     now = now or today()
+    from app.services import work_tasks
+
     remind_days = get_settings().deliverable_remind_days
     items = [d for d in load(db) if d.owner is not None and d.due_date is not None and not d.waived]
     link_documents(db, items)
@@ -484,7 +488,7 @@ def send_reminders(db: Session, now: date | None = None) -> dict:
     weekly: dict[int, list[Deliverable]] = defaultdict(list)
     for d in items:
         st = status_of(d, now)
-        if st["status"] == "done":
+        if st["status"] == "done" or work_tasks.reminds(d.task, d.owner_id, now):  # 工作自己會提醒，同一張圖不重複
             continue
         link = f"/projects/{d.project_id}?tab=deliverables"
         label = f"{d.project.code}｜{d.doc_number + ' ' if d.doc_number else ''}{d.title}"

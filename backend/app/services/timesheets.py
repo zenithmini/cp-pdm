@@ -25,6 +25,7 @@ from app.models import (
     SystemSetting,
     TimesheetEntry,
     User,
+    WorkTask,
 )
 from app.services import audit, pdf_brand
 from app.services.notify import notify
@@ -148,6 +149,7 @@ def _options():
         selectinload(TimesheetEntry.project),
         selectinload(TimesheetEntry.document).selectinload(Document.versions),
         selectinload(TimesheetEntry.deliverable),
+        selectinload(TimesheetEntry.task),
         selectinload(TimesheetEntry.change_notice),
     )
 
@@ -183,6 +185,7 @@ def entry_out(e: TimesheetEntry, user: User | None = None, cfg: dict | None = No
         "hours": e.hours,
         "document": _doc(e.document),
         "deliverable": {"id": e.deliverable.id, "title": e.deliverable.title, "milestone": e.deliverable.milestone} if e.deliverable else None,
+        "task": {"id": e.task.id, "title": e.task.title} if e.task else None,
         "change_notice": {"id": e.change_notice.id, "number": e.change_notice.number, "title": e.change_notice.title} if e.change_notice else None,
         "note": e.note,
     }
@@ -207,10 +210,10 @@ def clean(db: Session, actor: User, data: dict, entry: TimesheetEntry | None = N
     cfg = get_config(db)
     admin = actor.role == Role.admin
     base = {} if entry is None else {k: getattr(entry, k) for k in ("user_id", "work_date", "project_id", "activity", "hours", "document_id",
-                                                                     "deliverable_id", "change_notice_id", "note")}
+                                                                     "deliverable_id", "change_notice_id", "task_id", "note")}
     v = dict(base)
     v.update({k: data[k] for k in data if k in ("work_date", "project_id", "activity", "hours", "document_id", "deliverable_id",
-                                                 "change_notice_id", "note")})
+                                                 "change_notice_id", "task_id", "note")})
     if entry is None:
         v["user_id"] = data.get("user_id") or actor.id
         if v["user_id"] != actor.id:
@@ -245,6 +248,15 @@ def clean(db: Session, actor: User, data: dict, entry: TimesheetEntry | None = N
             v["project_id"] = doc.project_id
     else:
         v["document_id"] = None
+    task = None
+    if v.get("task_id"):
+        task = db.get(WorkTask, v["task_id"])
+        if not task or task.project_id is None:
+            fail(404, "找不到專案工作")
+        if not v.get("project_id"):
+            v["project_id"] = task.project_id
+    else:
+        v["task_id"] = None
     if not v.get("project_id"):
         fail(422, "請選擇專案")
     if not db.get(Project, v["project_id"]):
@@ -257,6 +269,8 @@ def clean(db: Session, actor: User, data: dict, entry: TimesheetEntry | None = N
             fail(422, "交付項目不屬於這個專案")
     else:
         v["deliverable_id"] = None
+    if task and task.project_id != v["project_id"]:
+        fail(422, "工作不屬於這個專案")
     if v.get("change_notice_id"):
         if not db.get(ChangeNotice, v["change_notice_id"]):
             fail(404, "找不到 ECN")
@@ -332,7 +346,7 @@ def query(db: Session, *, start: date | None = None, end: date | None = None, pr
 
 
 def _combo_key(e: TimesheetEntry):
-    return (e.project_id, e.activity, e.document_id, e.deliverable_id, e.change_notice_id)
+    return (e.project_id, e.activity, e.document_id, e.deliverable_id, e.task_id, e.change_notice_id)
 
 
 def week(db: Session, viewer: User, user_id: int, start: date | None = None) -> dict:
@@ -351,7 +365,8 @@ def week(db: Session, viewer: User, user_id: int, start: date | None = None) -> 
     suggestions = []
     for c in sorted(combos.values(), key=lambda x: -x["hours"])[:15]:
         o = entry_out(c["entry"])
-        suggestions.append({k: o[k] for k in ("project", "activity", "document", "deliverable", "change_notice")} | {"last_week_hours": _h(c["hours"])})
+        keys = ("project", "activity", "document", "deliverable", "task", "change_notice")
+        suggestions.append({k: o[k] for k in keys} | {"last_week_hours": _h(c["hours"])})
     u = db.get(User, user_id)
     return {
         "user": {"id": u.id, "display_name": u.display_name},
@@ -402,7 +417,7 @@ def project_summary(db: Session, project: Project, viewer: User) -> dict:
 
     no_rate = 0.0
     for e in rows:
-        name = (e.deliverable.milestone if e.deliverable else "") or NO_MILESTONE
+        name = (e.deliverable.milestone if e.deliverable else "") or (e.task.stage if e.task else "") or NO_MILESTONE
         b = by_ms.setdefault(name, {"id": None, "name": name, "budget_hours": None, "hours": 0.0, "cost": 0.0})
         b["hours"] += e.hours
         c = cost(e)

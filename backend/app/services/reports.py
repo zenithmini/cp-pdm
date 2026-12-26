@@ -154,6 +154,9 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
     from app.services import deliverables, field_reports, numbering, paper_copies, periodic_review, submittals, transmittals
 
     n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
+    from app.services import work_tasks
+
+    n_tasks, n_tasks_overdue, my_tasks = work_tasks.for_user(db, user, limit)
     n_trans, n_trans_overdue, my_trans = transmittals.for_user(db, user, limit)
     n_fr, my_fr = field_reports.for_user(db, user, limit)
     n_pr, my_pr = periodic_review.for_user(db, user, limit)
@@ -182,6 +185,8 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "ecrs": len(ecrs),
             "ecns": len(ecns),
             "unread": unread,
+            "tasks": n_tasks,
+            "tasks_overdue": n_tasks_overdue,
             "deliverables": n_deliv,
             "deliverables_overdue": n_overdue,
             "transmittals": n_trans,
@@ -221,6 +226,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
         "field_reports": my_fr,
         "periodic_review": my_pr,
         "submittals": my_sb,
+        "tasks": my_tasks,
         "deliverables": my_deliv,
         "transmittals": my_trans,
         "pending": [_review_brief(r, [u for u in opts if u.id != user.id]) for r, opts in pending[:limit]],

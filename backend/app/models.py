@@ -103,6 +103,15 @@ class User(Base):
 
         return permissions.of(self)
 
+    @property
+    def leads_projects(self) -> bool:
+        """P105：是不是某個專案的負責人（選單顯示主管總覽）。"""
+        from sqlalchemy import select
+        from sqlalchemy.orm import object_session
+
+        db = object_session(self)
+        return bool(db and db.scalar(select(Project.id).where(Project.owner_id == self.id).limit(1)))
+
 
 class Project(Base):
     __tablename__ = "projects"
@@ -114,9 +123,15 @@ class Project(Base):
     # 這個專案使用的審核流程範本；空的就用預設範本
     workflow_template_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_templates.id"))
     budget_hours: Mapped[float | None] = mapped_column(Float)  # P43：專案預算工時
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_projects_owner_id"), index=True)  # P105：專案負責人
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     workflow_template: Mapped["WorkflowTemplate | None"] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+
+    @property
+    def owner_name(self) -> str | None:
+        return self.owner.display_name if self.owner else None
 
 
 class Category(Base):
@@ -1027,6 +1042,8 @@ class Deliverable(Base):
     # 提醒去重：最後一次送出的提醒種類（due_soon／overdue／overdue_weekly）與日期
     reminded_stage: Mapped[str] = mapped_column(String(16), default="", server_default="")
     reminded_on: Mapped[date | None] = mapped_column(Date)
+    # P105：歸在哪項工作下（專案進度只算一次）
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("work_tasks.id", name="fk_deliverables_task_id", ondelete="SET NULL"), index=True)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -1034,6 +1051,95 @@ class Deliverable(Base):
     project: Mapped[Project] = relationship()
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
     document: Mapped["Document | None"] = relationship()
+    task: Mapped["WorkTask | None"] = relationship(back_populates="deliverables")
+
+
+# ---------------------------------------------------------------- P105：工作派工
+
+
+work_task_members = Table(
+    "work_task_members",
+    Base.metadata,
+    Column("task_id", ForeignKey("work_tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+work_task_dependencies = Table(
+    "work_task_dependencies",
+    Base.metadata,
+    Column("task_id", ForeignKey("work_tasks.id", ondelete="CASCADE"), primary_key=True),
+    Column("depends_on_id", ForeignKey("work_tasks.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class WorkTask(Base):
+    """一項工作（P105）。連結圖面或交付項目時狀態由圖面推算，status 只存人工回報的部分。"""
+
+    __tablename__ = "work_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    stage: Mapped[str] = mapped_column(String(100), default="")  # 專案階段名稱，和交付項目用同一套（project_milestones.name）
+    title: Mapped[str] = mapped_column(String(255))
+    note: Mapped[str] = mapped_column(Text, default="")
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    assigned_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    hours: Mapped[float | None] = mapped_column(Float)  # 預估工時
+    priority: Mapped[str] = mapped_column(String(8), default="normal")  # high／normal／low
+    status: Mapped[str] = mapped_column(String(16), default="not_started")  # not_started／in_progress／done／cancelled
+    blocked: Mapped[str] = mapped_column(Text, default="")  # 卡住原因，空白 = 沒有卡住
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded_stage: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project | None] = relationship()
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])
+    assigned_by: Mapped[User] = relationship(foreign_keys=[assigned_by_id])
+    members: Mapped[list[User]] = relationship(secondary=work_task_members, order_by=User.id)
+    documents: Mapped[list["WorkTaskDocument"]] = relationship(
+        back_populates="task", order_by="WorkTaskDocument.id", cascade="all, delete-orphan"
+    )
+    deliverables: Mapped[list[Deliverable]] = relationship(back_populates="task", order_by=Deliverable.sort)
+    depends_on: Mapped[list["WorkTask"]] = relationship(
+        secondary=work_task_dependencies,
+        primaryjoin=lambda: WorkTask.id == work_task_dependencies.c.task_id,
+        secondaryjoin=lambda: WorkTask.id == work_task_dependencies.c.depends_on_id,
+        order_by=lambda: WorkTask.id,
+        backref=backref("successors", order_by=lambda: WorkTask.id),
+    )
+
+
+class WorkTaskDocument(Base):
+    """工作連結的圖面。連結時已發行的圖面視為要改版：版本 id 大於 baseline 的發行才算完成。"""
+
+    __tablename__ = "work_task_documents"
+    __table_args__ = (UniqueConstraint("task_id", "document_id", name="uq_work_task_document"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("work_tasks.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    baseline_version_id: Mapped[int | None] = mapped_column(Integer)  # 連結當時的最新發行版（不設外鍵，只用來比大小）
+    reference: Mapped[bool] = mapped_column(default=False, server_default=false())  # 僅參考，不影響工作狀態
+
+    task: Mapped[WorkTask] = relationship(back_populates="documents")
+    document: Mapped["Document"] = relationship()
+
+
+class WorkTaskTemplate(Base):
+    """工作範本：建立專案時一次帶入。items = [{stage, name, note, hours}]。"""
+
+    __tablename__ = "work_task_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Recipient(Base):
@@ -2324,6 +2430,7 @@ class TimesheetEntry(Base):
     hours: Mapped[float] = mapped_column(Float)
     document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"), index=True)
     deliverable_id: Mapped[int | None] = mapped_column(ForeignKey("deliverables.id", ondelete="SET NULL"), index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("work_tasks.id", name="fk_timesheet_entries_task_id", ondelete="SET NULL"), index=True)
     change_notice_id: Mapped[int | None] = mapped_column(ForeignKey("change_notices.id", ondelete="SET NULL"), index=True)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -2332,6 +2439,7 @@ class TimesheetEntry(Base):
     user: Mapped[User] = relationship()
     project: Mapped[Project] = relationship()
     document: Mapped[Document | None] = relationship()
+    task: Mapped["WorkTask | None"] = relationship()
     deliverable: Mapped["Deliverable | None"] = relationship()
     change_notice: Mapped["ChangeNotice | None"] = relationship()
 

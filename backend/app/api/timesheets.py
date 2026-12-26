@@ -25,6 +25,7 @@ class EntryIn(BaseModel):
     document_id: int | None = None
     deliverable_id: int | None = None
     change_notice_id: int | None = None
+    task_id: int | None = None
     note: str = ""
     user_id: int | None = None
 
@@ -37,6 +38,7 @@ class EntryUpdate(BaseModel):
     document_id: int | None = None
     deliverable_id: int | None = None
     change_notice_id: int | None = None
+    task_id: int | None = None
     note: str | None = None
 
 

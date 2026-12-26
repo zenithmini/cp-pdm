@@ -474,6 +474,13 @@ def _transferable(db: Session, uid: int) -> list[dict]:
         "reserved_by_id", lambda r: {"id": r.id, "title": f"{r.number} {r.title}".strip(), "link": "/numbers"})
     dl = [d for d in q(select(Deliverable).where(Deliverable.owner_id == uid).order_by(Deliverable.id)) if deliverables.status_of(d)["status"] not in ("done", "waived")]
     cat("deliverables", "交付項目負責人", dl, "owner_id", lambda d: {"id": d.id, "title": d.title, "link": f"/projects/{d.project_id}"})
+    from app.models import WorkTask
+    from app.services import work_tasks
+
+    wts = [t for t in work_tasks.load(db, WorkTask.owner_id == uid) if work_tasks.state_of(t)["status"] not in work_tasks.CLOSED]
+    cat("work_tasks", "未完成的工作", wts, "owner_id", lambda t: {"id": t.id, "title": t.title, "link": f"/tasks?task={t.id}"})
+    cat("project_owner", "專案負責人", q(select(Project).where(Project.owner_id == uid).order_by(Project.code)), "owner_id",
+        lambda p: {"id": p.id, "title": f"{p.code} {p.name}", "link": f"/projects/{p.id}"})
     cat("design_review_actions", "設計審查待辦", q(select(DesignReviewAction).where(DesignReviewAction.owner_id == uid, DesignReviewAction.status == "open").order_by(DesignReviewAction.id)),
         "owner_id", lambda a: {"id": a.id, "title": a.title, "link": f"/design-reviews/{a.review_id}"})
     cat("field_reports", "現場回報指派", q(select(FieldReport).where(FieldReport.assignee_id == uid, FieldReport.status.in_(field_reports.OPEN)).order_by(FieldReport.id)),

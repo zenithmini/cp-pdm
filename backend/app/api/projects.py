@@ -2,9 +2,9 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from app.deps import DB, CurrentUser, Editor
-from app.models import Category, Project, Role, WorkflowTemplate
+from app.models import Category, Project, Role, User, WorkflowTemplate
 from app.schemas import CategoryIn, CategoryOut, ProjectIn, ProjectOut
-from app.services import audit
+from app.services import audit, permissions
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -24,11 +24,26 @@ def _check_template(db, user, body: ProjectIn, current: int | None = None) -> No
         raise HTTPException(404, "找不到審核流程範本")
 
 
+def _check_owner(db, user, body: ProjectIn, p: Project | None = None) -> None:
+    """P105 專案負責人可以派工，所以既有專案只有主管（可管理）與現任負責人能改。"""
+    if "owner_id" not in body.model_fields_set or (p is not None and body.owner_id == p.owner_id):
+        return
+    if p is not None and p.owner_id != user.id and not permissions.can(user, "projects", "manage"):
+        raise HTTPException(403, "只有主管與現任專案負責人可以更換負責人")
+    if body.owner_id is not None:
+        u = db.get(User, body.owner_id)
+        if not u or not u.is_active:
+            raise HTTPException(404, "找不到負責人")
+        if not permissions.can(u, "projects", "edit") or u.role == Role.viewer:
+            raise HTTPException(422, f"{u.display_name} 的職務不能編輯「專案與進度」，不能當專案負責人")
+
+
 @router.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(db: DB, user: Editor, body: ProjectIn):
     if db.scalar(select(Project).where(Project.code == body.code)):
         raise HTTPException(409, "專案代號已存在")
     _check_template(db, user, body)
+    _check_owner(db, user, body)
     p = Project(**body.model_dump())
     db.add(p)
     db.flush()
@@ -45,11 +60,12 @@ def update_project(db: DB, user: Editor, project_id: int, body: ProjectIn):
     if body.code != p.code and db.scalar(select(Project).where(Project.code == body.code)):
         raise HTTPException(409, "專案代號已存在")
     _check_template(db, user, body, p.workflow_template_id)
+    _check_owner(db, user, body, p)
     for k, v in body.model_dump(exclude_unset=False).items():
-        if k == "workflow_template_id" and k not in body.model_fields_set:
+        if k in ("workflow_template_id", "owner_id") and k not in body.model_fields_set:
             continue
         setattr(p, k, v)
-    audit.log(db, user, "update", "project", p.id, workflow_template_id=p.workflow_template_id)
+    audit.log(db, user, "update", "project", p.id, workflow_template_id=p.workflow_template_id, owner_id=p.owner_id)
     db.commit()
     return p
 

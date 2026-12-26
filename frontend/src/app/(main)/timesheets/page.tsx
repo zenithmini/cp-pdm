@@ -181,7 +181,7 @@ function MyWeek() {
               { title: "專案", render: (_, s) => `${s.project.code} ${s.project.name}` },
               { title: "類別", dataIndex: "activity", width: 90 },
               { title: "文件", render: (_, s) => docLink(s.document) },
-              { title: "交付項目／ECN", render: (_, s) => s.deliverable?.title ?? s.change_notice?.number ?? "—" },
+              { title: "工作／交付／ECN", render: (_, s) => s.task?.title ?? s.deliverable?.title ?? s.change_notice?.number ?? "—" },
               { title: "上週時數", dataIndex: "last_week_hours", width: 90, render: (v: number) => h(v) },
               {
                 title: "",
@@ -216,9 +216,10 @@ function MyWeek() {
             ellipsis: true,
             render: (_, e) => (
               <>
+                {e.task && <div>{e.task.title}</div>}
                 {e.deliverable && <div>{e.deliverable.title}</div>}
                 {e.change_notice && <Link href={`/changes/ecn/${e.change_notice.id}`}>{e.change_notice.number}</Link>}
-                {!e.deliverable && !e.change_notice && "—"}
+                {!e.task && !e.deliverable && !e.change_notice && "—"}
               </>
             ),
           },

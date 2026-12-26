@@ -4,9 +4,9 @@ import { App, DatePicker, Form, Input, InputNumber, Modal, Select } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
-import { api, type DocRef, type Project, type TsEntry, type TsSuggestion } from "@/lib/api";
+import { api, type DocRef, type Project, type TaskList, type TsEntry, type TsSuggestion, type WorkTask } from "@/lib/api";
 
-export type TsDraft = Partial<Pick<TsEntry, "project" | "activity" | "document" | "deliverable" | "change_notice" | "note">> & {
+export type TsDraft = Partial<Pick<TsEntry, "project" | "activity" | "document" | "deliverable" | "task" | "change_notice" | "note">> & {
   id?: number;
   work_date?: string;
   hours?: number | null;
@@ -18,6 +18,7 @@ interface FormValues {
   activity: string;
   document_ids?: number[];
   deliverable_id?: number | null;
+  task_id?: number | null;
   change_notice_id?: number | null;
   hours?: number;
   note?: string;
@@ -44,6 +45,7 @@ export default function TimesheetEntryModal({
   const [form] = Form.useForm<FormValues>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [deliverables, setDeliverables] = useState<{ id: number; title: string; milestone: string }[]>([]);
+  const [tasks, setTasks] = useState<WorkTask[]>([]);
   const [ecns, setEcns] = useState<{ id: number; number: string; title: string }[]>([]);
   const [saving, setSaving] = useState(false);
   const projectId = Form.useWatch("project_id", form);
@@ -63,6 +65,7 @@ export default function TimesheetEntryModal({
       activity: draft?.activity ?? activities[0],
       document_ids: draft?.document ? [draft.document.id] : [],
       deliverable_id: draft?.deliverable?.id ?? null,
+      task_id: draft?.task?.id ?? null,
       change_notice_id: draft?.change_notice?.id ?? null,
       hours: draft?.hours ?? undefined,
       note: draft?.note ?? "",
@@ -72,12 +75,16 @@ export default function TimesheetEntryModal({
   useEffect(() => {
     if (!open || !projectId) {
       setDeliverables([]);
+      setTasks([]);
       return;
     }
     api<{ items: { id: number; title: string; milestone: string }[] }>(`/api/projects/${projectId}/deliverables`)
       .then((r) => setDeliverables(r.items))
       .catch(() => setDeliverables([]));
-  }, [open, projectId]);
+    api<TaskList>(`/api/tasks?project_id=${projectId}`)
+      .then((r) => setTasks(r.items.filter((t) => t.status !== "cancelled" || t.id === draft?.task?.id)))
+      .catch(() => setTasks([]));
+  }, [open, projectId, draft]);
 
   async function save() {
     let v: FormValues;
@@ -93,6 +100,7 @@ export default function TimesheetEntryModal({
       hours: v.hours,
       document_id: v.document_ids?.[0] ?? null,
       deliverable_id: v.deliverable_id ?? null,
+      task_id: v.task_id ?? null,
       change_notice_id: v.change_notice_id ?? null,
       note: v.note ?? "",
       ...(draft?.id ? {} : { user_id: userId }),
@@ -155,9 +163,21 @@ export default function TimesheetEntryModal({
             optionFilterProp="label"
             placeholder="選擇專案"
             options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
-            onChange={() => form.setFieldValue("deliverable_id", null)}
+            onChange={() => form.setFieldsValue({ deliverable_id: null, task_id: null })}
           />
         </Form.Item>
+        {(tasks.length > 0 || draft?.task) && (
+          <Form.Item name="task_id" label="工作（選填）">
+            <Select
+              data-testid="ts-task"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="選擇這個專案的工作"
+              options={tasks.map((t) => ({ value: t.id, label: t.stage ? `${t.title}（${t.stage}）` : t.title }))}
+            />
+          </Form.Item>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Form.Item name="deliverable_id" label="交付項目（選填，用來對應階段）">
             <Select

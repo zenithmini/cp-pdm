@@ -11,8 +11,8 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Deliverable, Project, ProjectMilestone, User
-from app.services import audit, deliverables
+from app.models import Deliverable, Project, ProjectMilestone, User, WorkTask
+from app.services import audit, deliverables, work_tasks
 from app.services.deliverables import DeliverableError
 
 NO_MILESTONE = "（未分階段）"
@@ -66,9 +66,11 @@ def create_milestone(db: Session, project: Project, user: User, data: dict) -> P
 def update_milestone(db: Session, m: ProjectMilestone, user: User, data: dict) -> None:
     name = _check(db, m.project_id, data.get("name", m.name), data.get("start_date"), data.get("end_date"), m)
     if name != m.name:
-        # 改名：同專案交付項目跟著改
+        # 改名：同專案的交付項目與工作跟著改
         for d in db.scalars(select(Deliverable).where(Deliverable.project_id == m.project_id, Deliverable.milestone == m.name)).all():
             d.milestone = name
+        for t in db.scalars(select(WorkTask).where(WorkTask.project_id == m.project_id, WorkTask.stage == m.name)).all():
+            t.stage = name
     old = {"name": m.name, "start_date": str(m.start_date or ""), "end_date": str(m.end_date or "")}
     m.name, m.start_date, m.end_date = name, data.get("start_date"), data.get("end_date")
     if data.get("sort") is not None:
@@ -85,6 +87,8 @@ def delete_milestone(db: Session, m: ProjectMilestone, user: User) -> int:
     items = db.scalars(select(Deliverable).where(Deliverable.project_id == m.project_id, Deliverable.milestone == m.name)).all()
     for d in items:
         d.milestone = ""
+    for t in db.scalars(select(WorkTask).where(WorkTask.project_id == m.project_id, WorkTask.stage == m.name)).all():
+        t.stage = ""
     audit.log(db, user, "milestone_delete", "project", m.project_id, milestone=m.name, cleared=len(items))
     db.delete(m)
     db.flush()
@@ -121,9 +125,11 @@ def _range(items: list[dict]) -> tuple[date | None, date | None]:
     return (min(starts) if starts else None, max(ends) if ends else None)
 
 
-def _group(name: str, items: list[dict], m: ProjectMilestone | None = None) -> dict:
-    counted = [i for i in items if i["status"] != "waived"]
-    derived = _range(items)
+def _group(name: str, items: list[dict], m: ProjectMilestone | None = None, tasks: list[dict] | None = None) -> dict:
+    """歸在工作底下的交付項目由工作代表，不重複計數。"""
+    tasks = tasks or []
+    counted = tasks + [i for i in items if i["status"] != "waived" and not i["task"]]
+    derived = _range(items + tasks)
     return {
         "id": m.id if m else None,
         "name": name,
@@ -136,10 +142,24 @@ def _group(name: str, items: list[dict], m: ProjectMilestone | None = None) -> d
         "done": sum(i["status"] == "done" for i in counted),
         "overdue": sum(i["overdue"] for i in counted),
         "item_ids": [i["id"] for i in items],
+        "task_ids": [t["id"] for t in tasks],
     }
 
 
-def project_schedule(db: Session, project: Project) -> dict:
+def _schedule_tasks(db: Session, project: Project, user: User, now: date) -> list[dict]:
+    """P105：時程圖上的工作列；底下的交付項目用 item_ids 對到 items。"""
+    out = []
+    for t in work_tasks.load(db, WorkTask.project_id == project.id):
+        i = work_tasks.brief(t, now)
+        if i["status"] == "cancelled":
+            continue
+        out.append({**i, "item_ids": [d.id for d in t.deliverables], "depends_on_ids": [d.id for d in t.depends_on],
+                    "can_edit": work_tasks.can_edit(user, t)})
+    out.sort(key=lambda i: (i["start_date"] or i["due_date"] or date.max, i["due_date"] or date.max, i["id"]))
+    return out
+
+
+def project_schedule(db: Session, project: Project, user: User) -> dict:
     """甘特圖資料：階段（依階段順序；項目用到但沒建立的階段排在後面）、項目、今天。"""
     now = today()
     rows = deliverables.load(db, project.id)
@@ -148,25 +168,32 @@ def project_schedule(db: Session, project: Project) -> dict:
     by_ms: dict[str, list[dict]] = defaultdict(list)
     for i in items:
         by_ms[(i["milestone"] or "").strip()].append(i)
+    tasks = _schedule_tasks(db, project, user, now)
+    tasks_by: dict[str, list[dict]] = defaultdict(list)
+    for t in tasks:
+        tasks_by[t["stage"]].append(t)
+        by_ms.setdefault(t["stage"], [])
     groups = []
     seen = set()
     for m in milestones(db, project.id):
-        groups.append(_group(m.name, by_ms.get(m.name, []), m))
+        groups.append(_group(m.name, by_ms.get(m.name, []), m, tasks_by[m.name]))
         seen.add(m.name)
     for name, its in by_ms.items():
         if name and name not in seen:
-            groups.append(_group(name, its))
+            groups.append(_group(name, its, None, tasks_by[name]))
             seen.add(name)
-    if by_ms.get(""):
-        groups.append(_group(NO_MILESTONE, by_ms[""]))
+    if by_ms.get("") or tasks_by[""]:
+        groups.append(_group(NO_MILESTONE, by_ms.get("", []), None, tasks_by[""]))
         groups[-1]["unassigned"] = True
     dates = [d for g in groups for d in (g["start_date"], g["end_date"], g["derived_start"], g["derived_end"]) if d]
     dates += [i["done_on"] for i in items if i["done_on"]]
+    dates += [d for t in tasks for d in (t["start_date"], t["due_date"], t["done_on"]) if d]
     return {
         "today": now,
         "range": {"start": min(dates + [now]), "end": max(dates + [now])},
         "milestones": groups,
         "items": items,
+        "tasks": tasks,
     }
 
 
@@ -195,22 +222,33 @@ def workload(db: Session, start: date | None = None, weeks: int = 12, project_id
     rows = deliverables.load(db, project_id)
     deliverables.link_documents(db, rows)
     people: dict[int, dict] = {}
+
+    def add(owner: User, due: date, brief: dict) -> None:
+        p = people.setdefault(owner.id, {"owner": {"id": owner.id, "display_name": owner.display_name},
+                                         "overdue": [], "weeks": [[] for _ in week_list], "later": 0})
+        if brief["overdue_days"]:
+            p["overdue"].append(brief)
+        elif first <= due <= last:
+            p["weeks"][(due - first).days // 7].append(brief)
+        elif due > last:
+            p["later"] += 1
+
     for d in rows:
         if d.owner is None or d.due_date is None or d.waived:
             continue
         i = deliverables.item_out(d, now)
         if i["status"] in ("done", "waived"):
             continue
-        p = people.setdefault(d.owner_id, {"owner": {"id": d.owner.id, "display_name": d.owner.display_name},
-                                           "overdue": [], "weeks": [[] for _ in week_list], "later": 0})
-        brief = {"id": i["id"], "project": i["project"], "doc_number": i["doc_number"], "title": i["title"],
-                 "due_date": i["due_date"], "status": i["status"], "overdue_days": i["overdue_days"]}
-        if i["overdue"]:
-            p["overdue"].append(brief)
-        elif first <= d.due_date <= last:
-            p["weeks"][(d.due_date - first).days // 7].append(brief)
-        elif d.due_date > last:
-            p["later"] += 1
+        if d.task is not None and d.task.owner_id == d.owner_id and work_tasks.reminds(d.task, d.owner_id, now):
+            continue  # 由所屬的工作代表，不重複計數
+        add(d.owner, d.due_date, {"kind": "deliverable", "id": i["id"], "project": i["project"], "doc_number": i["doc_number"], "title": i["title"],
+                 "due_date": i["due_date"], "status": i["status"], "overdue_days": i["overdue_days"]})
+    for t in work_tasks.load(db, WorkTask.project_id == project_id if project_id else WorkTask.project_id.is_not(None),
+                             WorkTask.due_date.is_not(None), WorkTask.status.not_in(work_tasks.CLOSED)):
+        i = work_tasks.brief(t, now)
+        if i["status"] not in work_tasks.CLOSED:
+            add(t.owner, t.due_date, {"kind": "task", "id": i["id"], "project": i["project"], "doc_number": "", "title": i["title"],
+                                      "due_date": i["due_date"], "status": i["status"], "overdue_days": i["overdue_days"]})
     owners = sorted(people.values(), key=lambda p: (-len(p["overdue"]) - sum(len(w) for w in p["weeks"]), p["owner"]["display_name"]))
     return {"today": now, "weeks": week_list, "owners": owners,
             "max": max([len(w) for p in owners for w in p["weeks"]] or [0])}

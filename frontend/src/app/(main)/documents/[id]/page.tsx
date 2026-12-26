@@ -43,6 +43,7 @@ import DocRequirements from "@/components/DocRequirements";
 import DocSelfCheck, { ScStateTag } from "@/components/DocSelfCheck";
 import DocLessons from "@/components/DocLessons";
 import DocPaperCopies from "@/components/DocPaperCopies";
+import DocTasks from "@/components/DocTasks";
 import DocMachines from "@/components/DocMachines";
 import DocOptions from "@/components/DocOptions";
 import DocSpares from "@/components/DocSpares";
@@ -417,6 +418,8 @@ export default function DocumentPage() {
       </Card>
 
       <DocItemCard docId={doc.id} editable={canEdit(user)} refresh={`${doc.state}-${latest.id}-${doc.title}`} />
+
+      <DocTasks docId={doc.id} refresh={`${doc.state}-${latest.id}`} />
 
       <TranslationCard kind="document" id={doc.id} editable={canEdit(user)} />
 

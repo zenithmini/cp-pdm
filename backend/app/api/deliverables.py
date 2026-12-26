@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field
 
 from app.api.common import disposition
 from app.deps import DB, Admin, CurrentUser, Editor
-from app.models import Deliverable, DocType, Project
+from app.models import Deliverable, DocType, Project, WorkTask
 from app.schemas import ProjectOut
-from app.services import audit, deliverables
+from app.services import audit, deliverables, work_tasks
 from app.services.deliverables import DeliverableError
 
 router = APIRouter(prefix="/api", tags=["deliverables"])
@@ -54,6 +54,14 @@ def _item(db, item_id: int) -> Deliverable:
 def _out(db, d: Deliverable) -> dict:
     db.refresh(d)
     return deliverables.item_out(d)
+
+
+def _settle(db, task_id: int | None, user) -> None:
+    """P105：改成不需交付、換文件或刪除後，所屬工作可能因此完成或重新開啟。"""
+    if task_id:
+        db.expire_all()
+        for t in work_tasks.load(db, WorkTask.id == task_id):
+            work_tasks.settle(db, t, user)
 
 
 def _fail(e: DeliverableError):
@@ -136,6 +144,7 @@ def update_item(db: DB, user: Editor, item_id: int, body: DeliverableIn):
     db.flush()
     deliverables.link_documents(db, [d])
     audit.log(db, user, "deliverable_update", "project", d.project_id, item=d.id, title=d.title)
+    _settle(db, d.task_id, user)
     db.commit()
     return _out(db, d)
 
@@ -144,7 +153,10 @@ def update_item(db: DB, user: Editor, item_id: int, body: DeliverableIn):
 def delete_item(db: DB, user: Editor, item_id: int):
     d = _item(db, item_id)
     audit.log(db, user, "deliverable_delete", "project", d.project_id, item=d.id, title=d.title, number=d.doc_number)
+    task_id = d.task_id
     db.delete(d)
+    db.flush()
+    _settle(db, task_id, user)
     db.commit()
 
 
@@ -232,6 +244,7 @@ def run_reminders(db: DB, user: Admin):
     )
 
     stats = deliverables.send_reminders(db)
+    stats.update(work_tasks.send_reminders(db))
     stats.update(transmittals.send_reminders(db))
     stats.update(numbering.send_reminders(db))
     stats.update(periodic_review.send_reminders(db))

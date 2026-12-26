@@ -373,6 +373,9 @@ def release(db: Session, doc: Document, user: User, action: str = "release") -> 
     from app.services import control_plans
 
     control_plans.on_released(db, doc, user)
+    from app.services import work_tasks
+
+    work_tasks.on_released(db, doc, user)  # P105：圖面全部發行的工作自動完成
     return v
 
 

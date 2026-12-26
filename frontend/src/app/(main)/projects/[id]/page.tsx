@@ -42,6 +42,7 @@ import DeliverableEditModal from "@/components/DeliverableEditModal";
 import DeliverableImportModal from "@/components/DeliverableImportModal";
 import DocumentList from "@/components/DocumentList";
 import GanttChart from "@/components/GanttChart";
+import ProjectTasks from "@/components/ProjectTasks";
 import ProjectHours from "@/components/ProjectHours";
 import {
   api,
@@ -238,12 +239,13 @@ function Deliverables({ projectId }: { projectId: number }) {
           emptyText: data.items.length ? "沒有符合條件的項目" : <Empty description="還沒有交付項目，可以逐項新增或從 Excel 匯入" />,
         }}
         rowClassName={(d) => (d.overdue ? "deliverable-overdue" : "")}
-        scroll={{ x: 1420 }}
+        scroll={{ x: 1550 }}
         columns={[
           { title: "階段", dataIndex: "milestone", width: 100, render: (m: string) => m || "—" },
           { title: "編號", dataIndex: "doc_number", width: 140, render: (n: string) => n || "—" },
           { title: "名稱", dataIndex: "title", width: 160 },
           { title: "類型", dataIndex: "doc_type", width: 90, render: (t: DocType | null) => (t ? DOC_TYPES[t] : "—") },
+          { title: "所屬工作", width: 130, render: (_, d) => (d.task ? <Link href={`/tasks?task=${d.task.id}`}>{d.task.title}</Link> : "—") },
           { title: "負責人", width: 90, render: (_, d) => d.owner?.display_name ?? "—" },
           { title: "開始日", dataIndex: "start_date", width: 100, render: (v: string | null) => v ?? "—" },
           {
@@ -338,6 +340,7 @@ function ProjectDetail() {
   const { message } = App.useApp();
   const [project, setProject] = useState<Project | null>(null);
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [people, setPeople] = useState<{ id: number; display_name: string }[]>([]);
   const [editOpen, setEditOpen] = useState(false);
   const [form] = Form.useForm();
   const tab = search.get("tab") ?? "deliverables";
@@ -350,11 +353,13 @@ function ProjectDetail() {
   useEffect(() => {
     load();
     api<WorkflowTemplate[]>("/api/workflows").then(setTemplates).catch(() => {});
+    api<{ id: number; display_name: string }[]>("/api/tasks/assignees").then(setPeople).catch(() => {});
   }, [load]);
 
   async function saveProject() {
     const v = await form.validateFields();
     if ("workflow_template_id" in v) v.workflow_template_id = v.workflow_template_id ?? null;
+    v.owner_id = v.owner_id ?? null;
     try {
       await api(`/api/projects/${projectId}`, { method: "PUT", json: v });
       message.success("已儲存");
@@ -385,6 +390,7 @@ function ProjectDetail() {
         onChange={(k) => router.replace(`/projects/${projectId}?tab=${k}`)}
         items={[
           { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} /> },
+          { key: "tasks", label: "工作", children: <ProjectTasks project={project} /> },
           { key: "schedule", label: "時程", children: <ScheduleTab projectId={projectId} /> },
           ...(can(user, "documents")
             ? [{ key: "documents", label: "專案文件", children: <Can module="documents"><DocumentList fixedProject={projectId} /></Can> }]
@@ -399,6 +405,7 @@ function ProjectDetail() {
                 <Descriptions bordered size="small" column={1}>
                   <Descriptions.Item label="專案代號">{project.code}</Descriptions.Item>
                   <Descriptions.Item label="名稱">{project.name}</Descriptions.Item>
+                  <Descriptions.Item label="專案負責人">{project.owner_name ?? "未指定"}</Descriptions.Item>
                   <Descriptions.Item label="說明">{project.description || "—"}</Descriptions.Item>
                   <Descriptions.Item label="審核流程">{tplName}</Descriptions.Item>
                 </Descriptions>
@@ -428,6 +435,16 @@ function ProjectDetail() {
           </Form.Item>
           <Form.Item name="description" label="說明">
             <Input.TextArea rows={3} />
+          </Form.Item>
+          <Form.Item name="owner_id" label="專案負責人" extra="可以派這個專案的工作，並看得到它的主管總覽">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="選擇負責人"
+              disabled={!(can(user, "projects", "manage") || project.owner_id === user.id)}
+              options={people.map((p) => ({ value: p.id, label: p.display_name }))}
+            />
           </Form.Item>
           {user.role === "admin" && (
             <Form.Item name="workflow_template_id" label="審核流程" extra="留空使用預設範本">

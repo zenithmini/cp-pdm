@@ -49,6 +49,7 @@ class UserOut(ORM):
 
 class MeOut(UserOut):
     permissions: dict[str, str] = {}  # 模組 → view／edit／manage
+    leads_projects: bool = False  # P105 是專案負責人
 
 
 class UserBrief(ORM):
@@ -111,6 +112,7 @@ class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
     workflow_template_id: int | None = None  # 只有管理員可以設定；沒送就不變更
+    owner_id: int | None = None  # P105 專案負責人；沒送就不變更
 
 
 class ProjectOut(ORM):
@@ -119,6 +121,8 @@ class ProjectOut(ORM):
     name: str
     description: str
     workflow_template_id: int | None
+    owner_id: int | None
+    owner_name: str | None
 
 
 class CategoryIn(BaseModel):

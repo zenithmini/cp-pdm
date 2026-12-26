@@ -47,6 +47,9 @@ def deliverable_reminders_task() -> dict:
 
     with SessionLocal() as db:
         stats = deliverables.send_reminders(db)
+        from app.services import work_tasks
+
+        stats.update(work_tasks.send_reminders(db))  # P105：工作到期與逾期
         stats.update(transmittals.send_reminders(db))
         stats.update(numbering.send_reminders(db))
         stats.update(periodic_review.send_reminders(db))
