@@ -5,10 +5,11 @@ import { Alert, App, Button, Card, Input, Space, Table, Tag, Typography } from "
 import { useCallback, useEffect, useState } from "react";
 import { api, type AiSuggestion, type ExtractCheck, type ExtractResult, type ManualPayload } from "@/lib/api";
 import { aiEnabled, aiModeText, useAiStatus } from "@/lib/ai";
+import { gated } from "@/lib/session";
 import ManualPromptModal from "./ManualPromptModal";
 
 /** 「AI 建議」區塊：擷取按鈕＋逐欄「目前值 → 建議值」，人工套用或忽略。 */
-export default function AiSuggestions({
+function AiSuggestions({
   targetType,
   targetId,
   editable,
@@ -168,3 +169,5 @@ export default function AiSuggestions({
     </Card>
   );
 }
+
+export default gated("ai", AiSuggestions);

@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import RetrofitActions from "@/components/RetrofitActions";
 import { api, MACHINE_CATEGORY_COLOR, MACHINE_STATUS_COLOR, type EcnMachineRow, type EcnMachines as Data } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
 /** ECN 頁「影響的機台」：實際組態用舊版的機台，依生效點判定舊版機台／不符／無法判斷，並追蹤回收改裝。 */
-export default function EcnMachines({ ecnId, refreshKey }: { ecnId: number; refreshKey?: string }) {
+function EcnMachines({ ecnId, refreshKey }: { ecnId: number; refreshKey?: string }) {
   const user = useCurrentUser();
   const [data, setData] = useState<Data | null>(null);
 
@@ -104,3 +104,5 @@ export default function EcnMachines({ ecnId, refreshKey }: { ecnId: number; refr
     </Card>
   );
 }
+
+export default gated("production", EcnMachines);

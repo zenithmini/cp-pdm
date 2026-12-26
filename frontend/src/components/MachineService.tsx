@@ -18,6 +18,7 @@ import {
   type ServiceOrderBrief,
   type User,
 } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 const EVENT_COLOR: Record<string, string> = {
   shipped: "blue",
@@ -31,7 +32,7 @@ const EVENT_COLOR: Record<string, string> = {
 };
 
 /** 機台頁：保固、服務工單、服務履歷（P77）。 */
-export default function MachineService({ serial }: { serial: string }) {
+function MachineService({ serial }: { serial: string }) {
   const { message } = App.useApp();
   const router = useRouter();
   const [d, setD] = useState<ServiceMachineView | null>(null);
@@ -289,3 +290,5 @@ export default function MachineService({ serial }: { serial: string }) {
     </Card>
   );
 }
+
+export default gated("service", MachineService);

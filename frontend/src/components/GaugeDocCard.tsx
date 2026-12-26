@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GaugeValidityTag } from "@/components/Gauges";
 import { api, type GaugeBrief } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 /** 文件頁「檢驗」分頁：依這份圖面製作的治具與檢具（P79）。沒有資料時不顯示。 */
-export default function GaugeDocCard({ documentId }: { documentId: number }) {
+function GaugeDocCard({ documentId }: { documentId: number }) {
   const [rows, setRows] = useState<GaugeBrief[] | null>(null);
   useEffect(() => {
     api<GaugeBrief[]>(`/api/gauges?document_id=${documentId}`)
@@ -42,3 +43,5 @@ export default function GaugeDocCard({ documentId }: { documentId: number }) {
     </Card>
   );
 }
+
+export default gated("quality", GaugeDocCard);

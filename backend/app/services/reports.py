@@ -588,6 +588,7 @@ def monthly_trend(db: Session, start: date, end: date, project_id: int | None = 
 # 畫面上的清單（P73）：資料多時只回前幾筆，完整內容用「匯出 Excel」
 LIST_PATHS = (("reviews", "stuck"), ("changes", "open_ecrs"), ("changes", "open_ecns"), ("deliverables", "overdue"),
               ("field_reports", "open"))
+HIDDEN_PROJECT = -1  # 不存在的專案編號：職務看不到的模組用它取得空的統計
 PROJECT_LIST_CAP = 20  # 畫面上每個專案的未發行清單筆數（總數看 states 的 in_work + in_review）
 
 
@@ -596,22 +597,39 @@ def summary(db: Session, start: date, end: date, project_id: int | None = None, 
     """list_cap：每個清單最多回幾筆（畫面用）；None 為全部（匯出 Excel）。被截斷的清單總數放在 list_totals。"""
     from app.services import field_reports
 
-    fr = field_reports.report_stats(db, start, end, project_id)
+    # P104：看不到的模組用查無資料的專案編號取得空的統計，並在 hidden 列出，畫面才不會把 0 當成真的沒有
+    from app.services import permissions
+
+    shown = {m: permissions.session_can(db, m) for m in ("projects", "documents", "release", "change", "service")}
+
+    def pid(module: str) -> int | None:
+        return project_id if shown[module] else HIDDEN_PROJECT
+
+    fr = field_reports.report_stats(db, start, end, pid("service"))
     rows, old_ids = fr.pop("_rows"), fr.pop("_old_ids")
     if with_rows:
         fr["_rows"], fr["_old_ids"] = rows, old_ids
+    projects = project_progress(db, project_id, **({"list_limit": PROJECT_LIST_CAP} if list_cap else {})) if shown["projects"] else []
+    trend = monthly_trend(db, start, end, project_id)
+    for key, module in (("documents", "documents"), ("releases", "documents"), ("reviews", "release"), ("ecns", "change")):
+        if not shown[module]:
+            trend["series"][key] = [0] * len(trend["months"])
+    if not shown["documents"]:
+        for p in projects:
+            p["unreleased"] = []
     out = {
         "start": start,
         "end": end,
         "project_id": project_id,
         "timezone": get_settings().timezone,
-        "projects": project_progress(db, project_id, **({"list_limit": PROJECT_LIST_CAP} if list_cap else {})),
-        "reviews": review_stats(db, start, end, project_id, stuck_days),
-        "changes": change_stats(db, start, end, project_id),
-        "trend": monthly_trend(db, start, end, project_id),
-        "deliverables": _deliverable_stats(db, start, end, project_id),
+        "projects": projects,
+        "reviews": review_stats(db, start, end, pid("release"), stuck_days),
+        "changes": change_stats(db, start, end, pid("change")),
+        "trend": trend,
+        "deliverables": _deliverable_stats(db, start, end, pid("projects")),
         "field_reports": fr,
         "list_totals": {},
+        "hidden": [permissions.MODULES[m][0] for m, ok in shown.items() if not ok],
     }
     if list_cap:
         for sec, key in LIST_PATHS:

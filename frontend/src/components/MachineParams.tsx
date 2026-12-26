@@ -40,6 +40,7 @@ import {
   type ParamSetBrief,
   type ParamSetDiff,
 } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 const STATUS_COLOR: Record<string, string> = { ok: "green", out_of_range: "red", differ: "orange", missing: "default" };
 const CHANGE: Record<string, { color: string; label: string }> = {
@@ -535,7 +536,7 @@ export function ParamSaveModal({
 // ---------------------------------------------------------------- 機台頁卡片
 
 
-export default function MachineParams({ machineId, tablet = false }: { machineId: number; tablet?: boolean }) {
+function MachineParams({ machineId, tablet = false }: { machineId: number; tablet?: boolean }) {
   const { message, modal } = App.useApp();
   const base = `/api/machines/${machineId}/params`;
   const [sum, setSum] = useState<MachineParamsSummary | null>(null);
@@ -781,3 +782,5 @@ export default function MachineParams({ machineId, tablet = false }: { machineId
     </Card>
   );
 }
+
+export default gated("production", MachineParams);

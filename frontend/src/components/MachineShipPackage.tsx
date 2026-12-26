@@ -25,6 +25,7 @@ import {
   type ShipRecordItem,
   type ShipSection,
 } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 const ICON = {
   ok: <CheckCircleOutlined style={{ color: "#52c41a" }} />,
@@ -120,7 +121,7 @@ function SectionDetail({ s }: { s: ShipSection }) {
 }
 
 /** 機台頁：出貨文件包（P76）。預覽各部分狀態、建立、品保核准、下載、客戶連結。 */
-export default function MachineShipPackage({ serial }: { serial: string }) {
+function MachineShipPackage({ serial }: { serial: string }) {
   const { message, modal } = App.useApp();
   const [data, setData] = useState<ShipMachineView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -335,3 +336,5 @@ export default function MachineShipPackage({ serial }: { serial: string }) {
     </Card>
   );
 }
+
+export default gated("production", MachineShipPackage);

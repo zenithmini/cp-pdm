@@ -8,9 +8,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, COMP_STATUS, type CompJobBrief, PRECISION_RESULT, PRECISION_STATUS, type MachinePrecision as MP, type PrecisionStatus, type PrecisionTest, type PrecisionTestBrief } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
-export default function MachinePrecision({ machineId, modelId }: { machineId: number; modelId: number | null }) {
+function MachinePrecision({ machineId, modelId }: { machineId: number; modelId: number | null }) {
   const { message } = App.useApp();
   const router = useRouter();
   const user = useCurrentUser();
@@ -100,3 +100,5 @@ export default function MachinePrecision({ machineId, modelId }: { machineId: nu
     </Card>
   );
 }
+
+export default gated("quality", MachinePrecision);

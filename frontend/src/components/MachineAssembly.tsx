@@ -6,9 +6,10 @@ import dayjs from "dayjs";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ASSEMBLY_STATE, authUrl, type MachineAssemblyItem, type MachineAssemblyStatus } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 /** 機台頁：應做與已做的組裝紀錄（P75）。 */
-export default function MachineAssembly({ serial }: { serial: string }) {
+function MachineAssembly({ serial }: { serial: string }) {
   const [data, setData] = useState<MachineAssemblyStatus | null>(null);
   useEffect(() => {
     api<MachineAssemblyStatus>(`/api/assembly/machines/${encodeURIComponent(serial)}`)
@@ -81,3 +82,5 @@ export default function MachineAssembly({ serial }: { serial: string }) {
     </Card>
   );
 }
+
+export default gated("production", MachineAssembly);

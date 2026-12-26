@@ -19,7 +19,7 @@ import PreferenceTag from "@/components/PreferenceTag";
 import AiSuggestions from "@/components/ai/AiSuggestions";
 import SimilarItems from "@/components/ai/SimilarItems";
 import { api, formatSpec, PART_STATUS, STD_STATUS, type Part, type PartClass, type Vendor } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { Can, canEdit, useCurrentUser } from "@/lib/session";
 
 export default function PartPage() {
   const { id } = useParams<{ id: string }>();
@@ -110,9 +110,11 @@ export default function PartPage() {
         </Descriptions>
       </Card>
 
-      <PartLifecycleCard partId={part.id} editable={editable} onChanged={() => load()} />
+      <PartLifecycleCard partId={part.id} editable={canEdit(user, "change")} onChanged={() => load()} />
 
-      <TranslationCard kind="part" id={part.id} editable={editable} />
+      <Can module="documents">
+        <TranslationCard kind="part" id={part.id} editable={canEdit(user, "documents")} />
+      </Can>
 
       {part.part_class && part.part_class.spec_fields.length > 0 && (
         <Card title="規格">
@@ -132,13 +134,17 @@ export default function PartPage() {
         <PartDocuments part={part} editable={editable} onChange={setPart} />
       </Card>
 
-      <Card title="被引用（用到這個外購件的組立）">
-        <WhereUsed partId={part.id} />
-      </Card>
+      <Can module="documents">
+        <Card title="被引用（用到這個外購件的組立）">
+          <WhereUsed partId={part.id} />
+        </Card>
+      </Can>
 
-      <Card title="出貨機台（實際組態用到這個外購件）">
-        <DocMachines partId={part.id} />
-      </Card>
+      <Can module="production">
+        <Card title="出貨機台（實際組態用到這個外購件）">
+          <DocMachines partId={part.id} />
+        </Card>
+      </Can>
 
       <Card title="相似外購件">
         <SimilarItems kind="part" id={part.id} />

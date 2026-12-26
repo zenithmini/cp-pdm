@@ -42,6 +42,13 @@ class UserOut(ORM):
     must_change_password: bool = False
     reset_requested_at: datetime | None = None
     created_at: datetime | None = None
+    # P104 職務權限
+    jobs: list[str] = []
+    needs_job: bool = False
+
+
+class MeOut(UserOut):
+    permissions: dict[str, str] = {}  # 模組 → view／edit／manage
 
 
 class UserBrief(ORM):
@@ -512,6 +519,7 @@ class GroupIn(BaseModel):
     description: str = ""
     member_ids: list[int] = []
     ldap_group: str | None = Field(default=None, max_length=500)  # 對應的 AD 群組 DN；有設定時成員由 AD 同步
+    permissions: dict[str, str] | None = None  # P104：模組 → none／view／edit／manage；沒送就不變更
 
 
 class GroupOut(ORM):
@@ -520,6 +528,12 @@ class GroupOut(ORM):
     description: str
     members: list[UserBrief]
     ldap_group: str | None = None
+    permissions: dict[str, str] = {}
+
+
+class AssignJobIn(BaseModel):
+    user_ids: list[int] = Field(min_length=1, max_length=500)
+    group_id: int
 
 
 class StepCondition(BaseModel):

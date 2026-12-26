@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { qiColumns } from "@/components/QualityTags";
 import { api, type QiBrief } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 /** 機台頁、文件頁的「品質異常」小卡（P78）。沒有資料時不顯示。 */
-export default function QualityIssueCard({ machineId, documentId }: { machineId?: number; documentId?: number }) {
+function QualityIssueCard({ machineId, documentId }: { machineId?: number; documentId?: number }) {
   const [rows, setRows] = useState<QiBrief[] | null>(null);
   const q = machineId ? `machine_id=${machineId}` : `document_id=${documentId}`;
   useEffect(() => {
@@ -29,3 +30,5 @@ export default function QualityIssueCard({ machineId, documentId }: { machineId?
     </Card>
   );
 }
+
+export default gated("quality", QualityIssueCard);

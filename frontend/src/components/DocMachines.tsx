@@ -4,9 +4,10 @@ import { Segmented, Space, Table, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, MACHINE_STATUS_COLOR, type MachineUsing } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 /** 文件頁「出貨機台」分頁與外購件頁：實際組態用到這份文件（或外購件）的機台與版次。 */
-export default function DocMachines({ documentId, partId }: { documentId?: number; partId?: number }) {
+function DocMachines({ documentId, partId }: { documentId?: number; partId?: number }) {
   const [rows, setRows] = useState<MachineUsing[]>([]);
   const [revisions, setRevisions] = useState<Record<string, number>>({});
   const [rev, setRev] = useState<string>("");
@@ -63,3 +64,5 @@ export default function DocMachines({ documentId, partId }: { documentId?: numbe
     </Space>
   );
 }
+
+export default gated("production", DocMachines);

@@ -14,7 +14,7 @@ import ReissueCard from "@/components/ReissueCard";
 import EcnBomDiff from "@/components/EcnBomDiff";
 import EcnEolCases from "@/components/EcnEolCases";
 import EcnMachines from "@/components/EcnMachines";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { can, canEdit, useCurrentUser } from "@/lib/session";
 import EcnSummary from "@/components/ai/EcnSummary";
 import { EcrChecklistCard } from "@/components/EcrAi";
 
@@ -108,9 +108,11 @@ export default function ECNPage() {
           </Descriptions.Item>
           <Descriptions.Item label="執行">{n.executed_at ? fmt(n.executed_at) : "尚未執行"}</Descriptions.Item>
           {n.closed_at && <Descriptions.Item label="結案">{fmt(n.closed_at)}</Descriptions.Item>}
-          <Descriptions.Item label="累計設計工時">
-            <HoursSummary url={`/api/changes/ecn/${n.id}/hours`} testId="ecn-hours" />
-          </Descriptions.Item>
+          {can(user, "timesheet") && (
+            <Descriptions.Item label="累計設計工時">
+              <HoursSummary url={`/api/changes/ecn/${n.id}/hours`} testId="ecn-hours" />
+            </Descriptions.Item>
+          )}
           <Descriptions.Item label="變更內容" span={3}>
             <span style={{ whiteSpace: "pre-line" }}>{n.description || "—"}</span>
           </Descriptions.Item>

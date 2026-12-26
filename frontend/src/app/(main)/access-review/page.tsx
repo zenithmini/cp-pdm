@@ -119,6 +119,7 @@ function OverviewTab() {
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
         data-testid="ov-table"
         tableLayout="fixed"
+        scroll={{ x: 1200 }}
         columns={[
           {
             title: "同仁",
@@ -155,7 +156,19 @@ function OverviewTab() {
           { title: "狀態", width: 70, render: (_, r) => <Tag color={STATUS[r.status].color}>{STATUS[r.status].label}</Tag> },
           { title: "群組", width: 140, render: (_, r) => (r.groups.length ? r.groups.map((g) => <Tag key={g}>{g}</Tag>) : "—") },
           {
+            title: "職務權限",
+            width: 190,
+            render: (_, r) => (
+              <div style={{ fontSize: 12 }}>
+                {r.permissions.map((p) => (
+                  <div key={p}>{p}</div>
+                ))}
+              </div>
+            ),
+          },
+          {
             title: "會被派到的審核關卡",
+            width: 240,
             render: (_, r) =>
               r.steps.length ? (
                 <div style={{ fontSize: 12 }}>

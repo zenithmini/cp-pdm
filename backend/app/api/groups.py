@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.deps import DB, Admin, CurrentUser
 from app.models import Group, User, WorkflowStepGroup
 from app.schemas import GroupIn, GroupOut
-from app.services import audit, ldap_auth
+from app.services import audit, ldap_auth, permissions
 
 router = APIRouter(prefix="/api/groups", tags=["workflow"])
 
@@ -40,6 +40,25 @@ def _resync_members(db, g: Group) -> None:
     ) if names else []
 
 
+def _permissions(body: GroupIn, current: dict | None) -> dict:
+    if body.permissions is None:
+        return current or {}
+    try:
+        return permissions.clean(body.permissions)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.get("/modules")
+def modules(_: CurrentUser):
+    """P104：可設定權限的模組、等級與職務範本。"""
+    return {
+        "modules": [{"key": k, "label": label, "description": d} for k, (label, d) in permissions.MODULES.items()],
+        "levels": [{"key": k, "label": v} for k, v in permissions.LEVEL_LABEL.items()],
+        "templates": permissions.TEMPLATES,
+    }
+
+
 @router.get("", response_model=list[GroupOut])
 def list_groups(db: DB, _: CurrentUser):
     return db.scalars(select(Group).order_by(Group.name)).all()
@@ -54,12 +73,13 @@ def create_group(db: DB, admin: Admin, body: GroupIn):
         description=body.description,
         ldap_group=_ldap_group(body),
         members=[] if _ldap_group(body) else _members(db, body.member_ids),
+        permissions=_permissions(body, None),
     )
     if g.ldap_group:
         _resync_members(db, g)
     db.add(g)
     db.flush()
-    audit.log(db, admin, "create", "group", g.id, name=g.name, members=[u.username for u in g.members])
+    audit.log(db, admin, "create", "group", g.id, name=g.name, members=[u.username for u in g.members], permissions=g.permissions)
     db.commit()
     return g
 
@@ -72,6 +92,8 @@ def update_group(db: DB, admin: Admin, group_id: int, body: GroupIn):
     if body.name != g.name and db.scalar(select(Group).where(Group.name == body.name)):
         raise HTTPException(409, "群組名稱已存在")
     g.name, g.description = body.name, body.description
+    before = dict(g.permissions or {})
+    g.permissions = _permissions(body, before)
     mapped = _ldap_group(body)
     if mapped:
         if mapped != g.ldap_group:
@@ -80,7 +102,8 @@ def update_group(db: DB, admin: Admin, group_id: int, body: GroupIn):
     else:
         g.ldap_group = None
         g.members = _members(db, body.member_ids)
-    audit.log(db, admin, "update", "group", g.id, name=g.name, members=[u.username for u in g.members])
+    changed = {"permissions": {"before": before, "after": g.permissions}} if before != g.permissions else {}
+    audit.log(db, admin, "update", "group", g.id, name=g.name, members=[u.username for u in g.members], **changed)
     db.commit()
     return g
 

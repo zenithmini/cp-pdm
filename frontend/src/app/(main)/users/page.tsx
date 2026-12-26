@@ -5,7 +5,7 @@ import { Alert, App, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, 
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, ROLES, type Role, type TsRate, type User } from "@/lib/api";
+import { api, type Group, ROLES, type Role, type TsRate, type User } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
 export default function UsersPage() {
@@ -16,6 +16,10 @@ export default function UsersPage() {
   const [form] = Form.useForm();
   const [ldap, setLdap] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [jobs, setJobs] = useState<Group[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [job, setJob] = useState<number>();
+  const [onlyNoJob, setOnlyNoJob] = useState(false);
   const [approveRole, setApproveRole] = useState<Record<number, Role>>({});
   const [temp, setTemp] = useState<{
     username: string;
@@ -41,6 +45,9 @@ export default function UsersPage() {
 
   const load = useCallback(async () => {
     setUsers(await api("/api/users"));
+    api<Group[]>("/api/groups")
+      .then((gs) => setJobs(gs.filter((g) => Object.keys(g.permissions).length)))
+      .catch(() => {});
     loadRates();
     window.dispatchEvent(new Event("pdm:user-changed"));
   }, [loadRates]);
@@ -75,6 +82,17 @@ export default function UsersPage() {
       await api(`/api/users/${u.id}/use-ldap`, { method: "POST" });
       message.success(`${u.username} 已改用 AD 登入，原本的 PDM 密碼失效`);
       setEditing(null);
+      load();
+    } catch (e) {
+      message.error((e as Error).message);
+    }
+  }
+
+  async function assignJob() {
+    try {
+      await api("/api/users/assign-job", { method: "POST", json: { user_ids: picked, group_id: job } });
+      message.success(`已指定 ${picked.length} 人的職務`);
+      setPicked([]);
       load();
     } catch (e) {
       message.error((e as Error).message);
@@ -153,6 +171,7 @@ export default function UsersPage() {
   }));
   const pending = users.filter((u) => u.pending_approval);
   const active = users.filter((u) => !u.pending_approval);
+  const noJob = active.filter((u) => u.is_active && u.needs_job);
   const canReset = current && current.auth_source !== "ldap" && current.id !== me.id;
 
   return (
@@ -231,10 +250,64 @@ export default function UsersPage() {
           </Space>
         }
       >
+        {noJob.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            data-testid="need-job-alert"
+            message={`${noJob.length} 位待設定職務：${noJob
+              .slice(0, 8)
+              .map((u) => u.display_name)
+              .join("、")}${noJob.length > 8 ? "…" : ""}`}
+            description={
+              jobs.length ? (
+                "沒有職務的人登入後只能使用我的帳號與說明中心。勾選人員後選擇職務，可以一次指定多人。"
+              ) : (
+                <>
+                  還沒有任何職務，請先到 <Link href="/groups">群組／職務</Link> 套用範本建立職務，再回來指定人員。
+                </>
+              )
+            }
+            action={
+              <Button
+                size="small"
+                data-testid="pick-no-job"
+                onClick={() => {
+                  setOnlyNoJob(true);
+                  setPicked(noJob.map((u) => u.id));
+                }}
+              >
+                全部勾選
+              </Button>
+            }
+          />
+        )}
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Select
+            style={{ width: 220 }}
+            placeholder="選擇職務"
+            value={job}
+            onChange={setJob}
+            options={jobs.map((g) => ({ value: g.id, label: g.ldap_group ? `${g.name}（AD 同步）` : g.name, disabled: !!g.ldap_group }))}
+            data-testid="job-select"
+          />
+          <Button type="primary" disabled={!picked.length || !job} onClick={assignJob} data-testid="assign-job">
+            指定職務（已勾選 {picked.length} 人）
+          </Button>
+          <Switch checked={onlyNoJob} onChange={setOnlyNoJob} aria-label="只看待設定職務" />
+          只看待設定職務
+        </Space>
         <Table<User>
           rowKey="id"
-          dataSource={active}
+          dataSource={onlyNoJob ? noJob : active}
           pagination={false}
+          scroll={{ x: 1000 }}
+          rowSelection={{
+            selectedRowKeys: picked,
+            onChange: (ks) => setPicked(ks as number[]),
+            getCheckboxProps: (u) => ({ disabled: u.role === "admin" || !u.is_active }),
+          }}
           onRow={(u) => ({
             onClick: () => {
               form.setFieldsValue({ ...u, password: "" });
@@ -248,6 +321,22 @@ export default function UsersPage() {
             { title: "單位", dataIndex: "department", render: (d) => d || "—" },
             { title: "Email", dataIndex: "email", render: (e) => e || "—" },
             { title: "角色", dataIndex: "role", render: (r: Role) => ROLES[r] },
+            {
+              title: "職務",
+              key: "jobs",
+              render: (_, u) =>
+                u.role === "admin" ? (
+                  <Typography.Text type="secondary">全部模組</Typography.Text>
+                ) : u.jobs.length ? (
+                  u.jobs.map((j) => (
+                    <Tag key={j} color="orange">
+                      {j}
+                    </Tag>
+                  ))
+                ) : (
+                  <Tag color="red">待設定職務</Tag>
+                ),
+            },
             {
               title: "時薪",
               key: "rate",

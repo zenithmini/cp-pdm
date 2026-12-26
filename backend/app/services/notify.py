@@ -18,6 +18,14 @@ log = logging.getLogger("pdm.notify")
 _PENDING = "pdm_pending_emails"
 
 
+def _may_see(user: User, link: str) -> bool:
+    """P104：沒有該模組查看權限的人不寄信；系統內通知照樣保存，補上職務後就看得到。"""
+    from app.services import permissions
+
+    module = permissions.page_module(link)
+    return not permissions.needs_job(user) and (module is None or permissions.can(user, module))
+
+
 def notify(db: Session, users, title: str, body: str = "", link: str = "", exclude: User | None = None) -> None:
     """通知一群使用者（自動去除重複、停用帳號與 exclude 指定的人）。"""
     seen: set[int] = set()
@@ -27,7 +35,7 @@ def notify(db: Session, users, title: str, body: str = "", link: str = "", exclu
             continue
         seen.add(u.id)
         db.add(Notification(user_id=u.id, title=title, body=body, link=link))
-        if settings.smtp_host and u.email:
+        if settings.smtp_host and u.email and _may_see(u, link):
             db.info.setdefault(_PENDING, []).append((u.email, title, body, link))
 
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { api, type AiFeature, type AiStatus } from "./api";
+import { can, SessionContext } from "./session";
 
 let cached: Promise<AiStatus> | null = null;
 const EVENT = "pdm:ai-status-changed";
@@ -22,7 +23,16 @@ export function useAiStatus(enabled = true): AiStatus | null {
       cached = null;
     });
   }, [enabled, version]);
-  return status;
+  // P104：職務看不到 AI 助理的人，各頁面的 AI 按鈕一律當成未開啟；只能看的人可以問答，不能擷取與寫入
+  const user = useContext(SessionContext);
+  return useMemo(() => {
+    if (!status || !user || can(user, "ai", "edit")) return status;
+    const ask = can(user, "ai");
+    const features = Object.fromEntries(
+      Object.entries(status.features).map(([k, f]) => [k, k === "ask" && ask ? f : { ...f, mode: "off" as const }]),
+    ) as AiStatus["features"];
+    return { ...status, features };
+  }, [status, user]);
 }
 
 /** 管理員修改設定後呼叫：所有使用 useAiStatus 的元件重新載入。 */

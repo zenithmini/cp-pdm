@@ -6,11 +6,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BudgetBar, h, ShareBar } from "@/components/TsBars";
 import { api, type TsProjectSummary } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 const money = (v: number | null | undefined) => (v == null ? "—" : `$${Math.round(v).toLocaleString()}`);
 
 /** 專案頁「工時」分頁（P43）：預算與實際、依階段／類別／人員／文件；成本只有管理員看得到。 */
-export default function ProjectHours({ projectId }: { projectId: number }) {
+function ProjectHours({ projectId }: { projectId: number }) {
   const { message } = App.useApp();
   const [s, setS] = useState<TsProjectSummary | null>(null);
   const [saving, setSaving] = useState(false);
@@ -178,3 +179,5 @@ export default function ProjectHours({ projectId }: { projectId: number }) {
     </Space>
   );
 }
+
+export default gated("timesheet", ProjectHours);

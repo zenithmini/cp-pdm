@@ -8,9 +8,10 @@ import ErpStatusTag from "@/components/ErpStatusTag";
 import ItemFormModal from "@/components/ItemFormModal";
 import ItemParamsModal from "@/components/ItemParamsModal";
 import { api, ITEM_STATUS, type DocItem, type Item } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 /** 文件頁的料號卡片（只有版次綁在編號上的圖面或 3D 才顯示）。refresh 改變時重新讀取（例如發行後）。 */
-export default function DocItemCard({ docId, editable, refresh }: { docId: number; editable: boolean; refresh: string }) {
+function DocItemCard({ docId, editable, refresh }: { docId: number; editable: boolean; refresh: string }) {
   const { message } = App.useApp();
   const [data, setData] = useState<DocItem | null>(null);
   const [open, setOpen] = useState(false);
@@ -124,3 +125,5 @@ export default function DocItemCard({ docId, editable, refresh }: { docId: numbe
     </Card>
   );
 }
+
+export default gated("parts", DocItemCard);

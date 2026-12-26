@@ -9,9 +9,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FinalCell } from "@/components/preload/PreloadView";
 import { api, PRELOAD_STATUS, type PreloadBrief, type PreloadRecord } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
-export default function MachinePreload({ machineId, modelId }: { machineId: number; modelId: number | null }) {
+function MachinePreload({ machineId, modelId }: { machineId: number; modelId: number | null }) {
   const { message } = App.useApp();
   const router = useRouter();
   const user = useCurrentUser();
@@ -83,3 +83,5 @@ export default function MachinePreload({ machineId, modelId }: { machineId: numb
     </Card>
   );
 }
+
+export default gated("production", MachinePreload);

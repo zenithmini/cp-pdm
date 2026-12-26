@@ -21,6 +21,20 @@ export interface User extends UserBrief {
   must_change_password: boolean;
   reset_requested_at: string | null;
   created_at: string | null;
+  /** P104：職務（有設定模組權限的群組）名稱 */
+  jobs: string[];
+  needs_job: boolean;
+  /** 只有 /api/auth/me 會帶：模組 → 等級，沒列到的是不可看 */
+  permissions?: Partial<Record<ModuleKey, PermLevel>>;
+}
+export type PermLevel = "view" | "edit" | "manage";
+export type ModuleKey =
+  | "projects" | "documents" | "design" | "release" | "change" | "inquiry" | "cost" | "quality" | "production" | "service" | "parts"
+  | "timesheet" | "reports" | "ai";
+export interface PermissionModules {
+  modules: { key: ModuleKey; label: string; description: string }[];
+  levels: { key: PermLevel | "none"; label: string }[];
+  templates: { key: string; name: string; description: string; permissions: Partial<Record<ModuleKey, PermLevel>> }[];
 }
 export interface Project {
   id: number;
@@ -759,6 +773,8 @@ export interface Group {
   members: UserBrief[];
   /** 對應的 AD 群組 DN；有設定時成員由 AD 同步 */
   ldap_group: string | null;
+  /** 有設定模組權限的群組才是職務；空的只用於審核流程 */
+  permissions: Partial<Record<ModuleKey, PermLevel>>;
 }
 export interface WorkflowTemplate {
   id: number;
@@ -1454,6 +1470,8 @@ export interface DashDoc {
   state: DocState;
 }
 export interface Dashboard {
+  /** P104：管理員看得到還有幾位待設定職務 */
+  users_need_job: number;
   counts: {
     pending: number;
     returned: number;
@@ -1566,6 +1584,8 @@ export interface ReportSummary {
   end: string;
   project_id: number | null;
   timezone: string;
+  /** P104：職務看不到、所以沒有統計的模組名稱 */
+  hidden: string[];
   projects: ProjectProgress[];
   reviews: ReviewReport;
   changes: ChangeReport;
@@ -6826,6 +6846,8 @@ export interface AccessRow {
   email: string;
   status: "active" | "disabled" | "pending";
   groups: string[];
+  /** P104：每個模組的實際等級，例「圖面與文件：可編輯」 */
+  permissions: string[];
   steps: string[];
   delegations: string[];
   last_login: string | null;

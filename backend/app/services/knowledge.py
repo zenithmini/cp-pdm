@@ -1,7 +1,7 @@
 """設計知識搜尋（P85）：一個搜尋框同時找文件（含 PDF 內容）、計算書、機構計算、設計經驗、品質異常 8D、
 ECR／ECN、現場回報、DFMEA、試作問題與設計審查待辦；AI 彙整時把最相關的幾筆交給 AI 回答並標出處。
 
-權限：這些來源在各模組本來就是所有登入者都可以查看；搜尋不增加任何權限，也不帶出品質損失成本。
+權限：只找得到職務有查看權限的模組（P104，SOURCE_MODULE）；搜尋不增加任何權限，也不帶出品質損失成本。
 效能：每個來源固定一個候選查詢（ILIKE 預先篩選，最多 300 筆）加上少數 selectinload，查詢數不隨結果筆數增加；
 所有候選一起用 BM25 排序，各來源的分數才能互相比較。
 """
@@ -41,7 +41,7 @@ from app.models import (
     User,
     VersionPage,
 )
-from app.services import audit
+from app.services import audit, permissions
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.qa import manual_payload
 from app.services.ai.run import run
@@ -400,6 +400,18 @@ ADAPTERS = {
     "field": _field, "fmea": _fmea, "proto": _proto, "review": _reviews,
     "cam": _cams,
 }
+# P104：來源所屬的模組；目前使用者沒有該模組的查看權限時，搜尋、AI 彙整與 AI 引用都不會用到這個來源
+SOURCE_MODULE = {
+    "document": "documents", "calc": "design", "mech": "design", "lesson": "design", "fmea": "design", "cam": "design", "quality": "quality",
+    "proto": "quality", "ecr": "change", "ecn": "change", "field": "service", "review": "release",
+}
+
+
+def _guard(kind: str, fn):
+    return lambda db, f: fn(db, f) if permissions.session_can(db, SOURCE_MODULE[kind]) else []
+
+
+ADAPTERS = {k: _guard(k, fn) for k, fn in ADAPTERS.items()}
 
 
 # ---------------------------------------------------------------- 搜尋
@@ -539,8 +551,8 @@ def search(db: Session, user: User, q: str, types=None, project_id: int | None =
     return out
 
 
-def sources() -> list[dict]:
-    return [{"key": k, "label": v} for k, v in SOURCES.items()]
+def sources(db: Session) -> list[dict]:
+    return [{"key": k, "label": v} for k, v in SOURCES.items() if permissions.session_can(db, SOURCE_MODULE[k])]
 
 
 def _source_text(h: Hit) -> str:

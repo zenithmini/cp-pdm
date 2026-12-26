@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { can, useCurrentUser } from "@/lib/session";
 import { findItem, groupOf, MAX_PINS, searchNav, type NavGroup, type NavItem } from "@/lib/nav";
 
 type MenuItem = Required<MenuProps>["items"][number];
@@ -70,6 +71,8 @@ export default function SideNav({
 }) {
   const { message } = App.useApp();
   const router = useRouter();
+  const user = useCurrentUser();
+  const knowledge = can(user, "design");
   const openKey = `pdm:nav:open:${userId}`;
   const [folded, setCollapsed] = useState(false);
   const collapsed = folded && !narrow;
@@ -152,18 +155,22 @@ export default function SideNav({
 
   const head: MenuItem[] = [
     { key: "home", icon: <HomeOutlined />, label: <Link href="/home">首頁</Link> },
-    {
-      key: "inbox",
-      icon: <InboxOutlined />,
-      label: (
-        <Link href="/reviews?tab=inbox">
-          <Space>
-            我的待辦
-            {inbox > 0 && <Badge count={inbox} size="small" />}
-          </Space>
-        </Link>
-      ),
-    },
+    ...(can(user, "release")
+      ? [
+          {
+            key: "inbox",
+            icon: <InboxOutlined />,
+            label: (
+              <Link href="/reviews?tab=inbox">
+                <Space>
+                  我的待辦
+                  {inbox > 0 && <Badge count={inbox} size="small" />}
+                </Space>
+              </Link>
+            ),
+          },
+        ]
+      : []),
   ];
   const help: MenuItem = { key: "help", icon: <QuestionCircleOutlined />, label: <Link href="/help">說明中心</Link> };
   const training: MenuItem = { key: "training", icon: <ReadOutlined />, label: <Link href="/training" data-testid="nav-training">新人訓練</Link> };
@@ -178,7 +185,7 @@ export default function SideNav({
           label: row(i, <span className="nav-muted">{i.group}</span>),
         }))
       : [{ key: "s:none", disabled: true, label: <span className="nav-muted">找不到符合的功能</span> }];
-    items.push({
+    if (knowledge) items.push({
       key: "s:knowledge-q",
       icon: <FileSearchOutlined />,
       label: (
@@ -253,6 +260,7 @@ export default function SideNav({
                 if (e.key === "Escape") setQ("");
                 if (e.key === "Enter" && q.trim()) {
                   // 找不到功能時直接帶到設計知識搜尋
+                  if (!results[0] && !knowledge) return;
                   router.push(results[0] ? results[0].href : `/knowledge?q=${encodeURIComponent(q.trim())}`);
                   setQ("");
                 }

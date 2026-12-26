@@ -84,6 +84,25 @@ class User(Base):
     reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 申請重設密碼的時間
     hourly_rate: Mapped[float | None] = mapped_column(Float)  # P43：個人時薪（只有管理員看得到），空白用預設時薪
 
+    groups: Mapped[list["Group"]] = relationship(secondary="group_members", back_populates="members", order_by="Group.id")
+
+    @property
+    def jobs(self) -> list[str]:
+        """P104：有設定模組權限的群組才是職務。"""
+        return [g.name for g in self.groups if g.permissions]
+
+    @property
+    def needs_job(self) -> bool:
+        from app.services import permissions
+
+        return permissions.needs_job(self)
+
+    @property
+    def permissions(self) -> dict[str, str]:
+        from app.services import permissions
+
+        return permissions.of(self)
+
 
 class Project(Base):
     __tablename__ = "projects"
@@ -418,7 +437,10 @@ class Group(Base):
     # P9：對應的 AD 群組 DN；有設定時成員由 AD 同步，不能手動修改
     ldap_group: Mapped[str | None] = mapped_column(String(500))
 
-    members: Mapped[list[User]] = relationship(secondary=group_members, order_by=User.id)
+    # P104 職務權限：{模組: view／edit／manage}；空的只用於審核流程，不算職務
+    permissions: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+
+    members: Mapped[list[User]] = relationship(secondary=group_members, order_by=User.id, back_populates="groups")
 
 
 class StepMode(str, enum.Enum):

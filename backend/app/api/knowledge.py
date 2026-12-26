@@ -25,8 +25,8 @@ class AskIn(BaseModel):
 
 
 @router.get("/api/knowledge/sources")
-def sources(_: CurrentUser):
-    return knowledge.sources()
+def sources(db: DB, _: CurrentUser):
+    return knowledge.sources(db)
 
 
 @router.get("/api/knowledge/search")

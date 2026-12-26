@@ -1,11 +1,11 @@
 "use client";
 
 import { CheckCircleOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
-import { Alert, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, List, Row, Space, Spin, Statistic, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS, SUBMITTAL_STATUS } from "@/lib/api";
-import { useCurrentUser } from "@/lib/session";
+import { can, useCurrentUser } from "@/lib/session";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const OLD_CHECKOUT_DAYS = 14;
@@ -185,6 +185,20 @@ export default function HomePage() {
         />
       ))}
 
+      {data.users_need_job > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="home-need-job"
+          message={`還有 ${data.users_need_job} 位使用者待設定職務，設定前只能使用我的帳號`}
+          action={
+            <Link href="/users">
+              <Button size="small">前往設定</Button>
+            </Link>
+          }
+        />
+      )}
+
       {zones.map((z) => (
         <section key={z.key} aria-label={z.title} data-testid={`zone-${z.key}`}>
           <Typography.Title level={5} style={{ margin: "0 0 8px" }}>
@@ -222,144 +236,154 @@ export default function HomePage() {
       {c.unread > 0 && <Typography.Text type="secondary">有 {c.unread} 則未讀通知，請點右上角的鈴鐺查看。</Typography.Text>}
 
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <ListCard title="待我簽核" count={c.pending} more="/reviews?tab=inbox">
-            <List
-              size="small"
-              dataSource={data.pending}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="目前沒有待簽核的單" /> }}
-              renderItem={(r) => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={
-                      <Space wrap>
-                        <Link href={`/reviews/${r.id}`}>{r.number}</Link>
-                        <span>{r.title}</span>
-                        {r.acting_for.map((n) => (
-                          <Tag key={n} color="purple">
-                            代 {n}
-                          </Tag>
-                        ))}
-                      </Space>
+        {can(user, "release") && (
+          <Col xs={24} lg={12}>
+            <ListCard title="待我簽核" count={c.pending} more="/reviews?tab=inbox">
+              <List
+                size="small"
+                dataSource={data.pending}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="目前沒有待簽核的單" /> }}
+                renderItem={(r) => (
+                  <List.Item>
+                    <List.Item.Meta
+                      title={
+                        <Space wrap>
+                          <Link href={`/reviews/${r.id}`}>{r.number}</Link>
+                          <span>{r.title}</span>
+                          {r.acting_for.map((n) => (
+                            <Tag key={n} color="purple">
+                              代 {n}
+                            </Tag>
+                          ))}
+                        </Space>
+                      }
+                      description={`${REVIEW_KINDS[r.kind]}・${r.step ?? ""}・${r.submitted_by} 送審於 ${fmtDate(r.created_at)}`}
+                    />
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {can(user, "release") && (
+          <Col xs={24} lg={12}>
+            <ListCard title="退回給我修改" count={c.returned} more="/reviews?tab=inbox">
+              <List
+                size="small"
+                dataSource={data.returned}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有被退回的單" /> }}
+                renderItem={(r) => (
+                  <List.Item>
+                    <List.Item.Meta
+                      title={
+                        <Space wrap>
+                          <Link href={`/reviews/${r.id}`}>{r.number}</Link>
+                          <span>{r.title}</span>
+                        </Space>
+                      }
+                      description={`退回關卡：${r.step ?? "—"}`}
+                    />
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {can(user, "documents") && (
+          <Col xs={24} lg={12}>
+            <ListCard title="我簽出的文件" count={c.checkouts} more="/documents?mine=1">
+              <List
+                size="small"
+                dataSource={data.checkouts}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有簽出中的文件" /> }}
+                renderItem={(d) => (
+                  <List.Item
+                    extra={
+                      d.days >= OLD_CHECKOUT_DAYS ? (
+                        <Tag color="orange">已簽出 {d.days} 天</Tag>
+                      ) : (
+                        <Typography.Text type="secondary">{d.days} 天</Typography.Text>
+                      )
                     }
-                    description={`${REVIEW_KINDS[r.kind]}・${r.step ?? ""}・${r.submitted_by} 送審於 ${fmtDate(r.created_at)}`}
-                  />
-                </List.Item>
-              )}
-            />
-          </ListCard>
-        </Col>
-        <Col xs={24} lg={12}>
-          <ListCard title="退回給我修改" count={c.returned} more="/reviews?tab=inbox">
-            <List
-              size="small"
-              dataSource={data.returned}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有被退回的單" /> }}
-              renderItem={(r) => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={
-                      <Space wrap>
-                        <Link href={`/reviews/${r.id}`}>{r.number}</Link>
-                        <span>{r.title}</span>
-                      </Space>
+                  >
+                    <Space wrap>
+                      <Link href={`/documents/${d.id}`}>{d.number}</Link>
+                      <span>{d.title}</span>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {can(user, "change") && (
+          <Col xs={24} lg={12}>
+            <ListCard title="我的未結變更" count={c.ecrs + c.ecns} more="/changes">
+              <List
+                size="small"
+                dataSource={[
+                  ...data.ecrs.map((e) => ({ ...e, kind: "ecr" as const })),
+                  ...data.ecns.map((e) => ({ ...e, kind: "ecn" as const })),
+                ]}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有未結的 ECR/ECN" /> }}
+                renderItem={(e) => (
+                  <List.Item
+                    extra={
+                      e.kind === "ecr" ? (
+                        <Space>
+                          <Tag color={PRIORITIES[e.priority]?.color}>{PRIORITIES[e.priority]?.label ?? e.priority}</Tag>
+                          <Tag color={ECR_STATUS[e.status].color}>{ECR_STATUS[e.status].label}</Tag>
+                        </Space>
+                      ) : (
+                        <Tag color="blue">ECN 進行中</Tag>
+                      )
                     }
-                    description={`退回關卡：${r.step ?? "—"}`}
-                  />
-                </List.Item>
-              )}
-            />
-          </ListCard>
-        </Col>
-        <Col xs={24} lg={12}>
-          <ListCard title="我簽出的文件" count={c.checkouts} more="/documents?mine=1">
-            <List
-              size="small"
-              dataSource={data.checkouts}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有簽出中的文件" /> }}
-              renderItem={(d) => (
-                <List.Item
-                  extra={
-                    d.days >= OLD_CHECKOUT_DAYS ? (
-                      <Tag color="orange">已簽出 {d.days} 天</Tag>
-                    ) : (
-                      <Typography.Text type="secondary">{d.days} 天</Typography.Text>
-                    )
-                  }
-                >
-                  <Space wrap>
-                    <Link href={`/documents/${d.id}`}>{d.number}</Link>
-                    <span>{d.title}</span>
-                  </Space>
-                </List.Item>
-              )}
-            />
-          </ListCard>
-        </Col>
-        <Col xs={24} lg={12}>
-          <ListCard title="我的未結變更" count={c.ecrs + c.ecns} more="/changes">
-            <List
-              size="small"
-              dataSource={[
-                ...data.ecrs.map((e) => ({ ...e, kind: "ecr" as const })),
-                ...data.ecns.map((e) => ({ ...e, kind: "ecn" as const })),
-              ]}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有未結的 ECR/ECN" /> }}
-              renderItem={(e) => (
-                <List.Item
-                  extra={
-                    e.kind === "ecr" ? (
-                      <Space>
-                        <Tag color={PRIORITIES[e.priority]?.color}>{PRIORITIES[e.priority]?.label ?? e.priority}</Tag>
-                        <Tag color={ECR_STATUS[e.status].color}>{ECR_STATUS[e.status].label}</Tag>
-                      </Space>
-                    ) : (
-                      <Tag color="blue">ECN 進行中</Tag>
-                    )
-                  }
-                >
-                  <Space wrap>
-                    <Link href={`/changes/${e.kind}/${e.id}`}>{e.number}</Link>
-                    <span>{e.title}</span>
-                  </Space>
-                </List.Item>
-              )}
-            />
-          </ListCard>
-        </Col>
-        <Col xs={24}>
-          <ListCard title="我負責的交付項目" count={c.deliverables}>
-            <List
-              size="small"
-              data-testid="my-deliverables"
-              dataSource={data.deliverables}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有逾期或 14 天內到期的交付項目" /> }}
-              renderItem={(d) => (
-                <List.Item
-                  extra={
-                    d.overdue ? (
-                      <Tag color="red" icon={<ExclamationCircleOutlined />}>
-                        逾期 {d.overdue_days} 天
-                      </Tag>
-                    ) : (
-                      <Typography.Text type="secondary">
-                        {d.due_date}
-                        {d.days_left != null && `（${d.days_left === 0 ? "今天" : `${d.days_left} 天後`}）`}
-                      </Typography.Text>
-                    )
-                  }
-                >
-                  <Space wrap>
-                    <Link href={`/projects/${d.project.id}?tab=deliverables`}>{d.project.code}</Link>
-                    {d.doc_number && <span>{d.doc_number}</span>}
-                    <span>{d.title}</span>
-                    <Tag color={DELIVERABLE_STATUS[d.status].color}>{DELIVERABLE_STATUS[d.status].label}</Tag>
-                  </Space>
-                </List.Item>
-              )}
-            />
-          </ListCard>
-        </Col>
+                  >
+                    <Space wrap>
+                      <Link href={`/changes/${e.kind}/${e.id}`}>{e.number}</Link>
+                      <span>{e.title}</span>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
+        {can(user, "projects") && (
+          <Col xs={24}>
+            <ListCard title="我負責的交付項目" count={c.deliverables}>
+              <List
+                size="small"
+                data-testid="my-deliverables"
+                dataSource={data.deliverables}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="沒有逾期或 14 天內到期的交付項目" /> }}
+                renderItem={(d) => (
+                  <List.Item
+                    extra={
+                      d.overdue ? (
+                        <Tag color="red" icon={<ExclamationCircleOutlined />}>
+                          逾期 {d.overdue_days} 天
+                        </Tag>
+                      ) : (
+                        <Typography.Text type="secondary">
+                          {d.due_date}
+                          {d.days_left != null && `（${d.days_left === 0 ? "今天" : `${d.days_left} 天後`}）`}
+                        </Typography.Text>
+                      )
+                    }
+                  >
+                    <Space wrap>
+                      <Link href={`/projects/${d.project.id}?tab=deliverables`}>{d.project.code}</Link>
+                      {d.doc_number && <span>{d.doc_number}</span>}
+                      <span>{d.title}</span>
+                      <Tag color={DELIVERABLE_STATUS[d.status].color}>{DELIVERABLE_STATUS[d.status].label}</Tag>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </ListCard>
+          </Col>
+        )}
         {!!c.submittals && (
           <Col xs={24}>
             <ListCard title="待我審查的廠商送審" count={c.submittals} more="/submittals?mine=1">

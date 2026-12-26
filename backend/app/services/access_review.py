@@ -45,7 +45,7 @@ from app.models import (
     WorkflowStepGroup,
     WorkflowTemplate,
 )
-from app.services import audit, workflow
+from app.services import audit, permissions, workflow
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -204,6 +204,14 @@ def run_checks(db: Session, users: list[User] | None = None, logins: dict | None
     no_dept = [u for u in users if _working(u) and not (u.department or "").strip()]
     if no_dept:
         add("missing_department", "warning", f"{len(no_dept)} 位沒有填部門", "依部門匯出的權限表會歸到「未填部門」", no_dept, "/users")
+    no_job = [u for u in users if _working(u) and permissions.needs_job(u)]
+    if no_job:
+        add("missing_job", "warning", f"{len(no_job)} 位待設定職務", "登入後只能使用我的帳號，請到使用者頁指定職務", no_job, "/users")
+    for g in used.values():
+        blocked = [m for m in g.members if _working(m) and not permissions.can(m, "release")]
+        if blocked:
+            add("approver_no_release", "error", f"審核人員看不到審核單：{g.name}", "職務沒有「審核與發行」的查看權限，輪到這些人簽核時會打不開",
+                blocked, "/groups")
     pend = [u for u in users if u.pending_approval and (c := _aware(u.created_at)) and now - c > timedelta(days=PENDING_DAYS)]
     if pend:
         add("pending_approval", "warning", f"{len(pend)} 個帳號申請超過 {PENDING_DAYS} 天未核准", "請到使用者頁核准或拒絕", pend, "/users")
@@ -277,12 +285,21 @@ def overview(db: Session, user: User, department: str | None = None, role: str |
         rows.append({
             "id": u.id, "username": u.username, "display_name": u.display_name, "department": dept,
             "role": u.role.value, "auth_source": u.auth_source, "email": u.email or "", "status": st,
-            "groups": member_groups.get(u.id, []), "steps": steps.get(u.id, []),
+            "groups": member_groups.get(u.id, []), "permissions": permission_text(u), "steps": steps.get(u.id, []),
             "delegations": acting.get(u.id, []) + covered.get(u.id, []),
             "last_login": last.isoformat() if last else None, "flags": flags.get(u.id, []),
         })
     depts = sorted({(u.department or "").strip() for u in users})
     return {"rows": rows, "departments": depts, "summary": check_summary(checks)}
+
+
+def permission_text(u: User) -> list[str]:
+    """P104：每個模組的實際等級，例：「圖面與文件：可編輯」。"""
+    if u.role == Role.admin:
+        return ["管理員：全部模組"]
+    if permissions.needs_job(u):
+        return ["待設定職務"]
+    return [f"{permissions.MODULES[k][0]}：{permissions.LEVEL_LABEL[v]}" for k, v in permissions.of(u).items()]
 
 
 _SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
@@ -296,8 +313,8 @@ def overview_xlsx(db: Session, user: User) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    head = ["帳號", "姓名", "角色", "登入方式", "Email", "狀態", "所屬群組", "會被派到的審核關卡", "代理", "最後登入", "異常", "主管確認"]
-    widths = (14, 12, 8, 8, 24, 8, 22, 44, 26, 17, 30, 10)
+    head = ["帳號", "姓名", "角色", "登入方式", "Email", "狀態", "所屬群組", "會被派到的審核關卡", "代理", "最後登入", "異常", "職務權限", "主管確認"]
+    widths = (14, 12, 8, 8, 24, 8, 22, 44, 26, 17, 30, 30, 10)
     st_label = {"active": "啟用", "disabled": "停用", "pending": "待核准"}
     used_names: set[str] = set()
     by_dept: dict[str, list[dict]] = {}
@@ -323,7 +340,7 @@ def overview_xlsx(db: Session, user: User) -> bytes:
             ws.append([
                 r["username"], r["display_name"], ROLE_LABELS.get(r["role"], r["role"]), SOURCE_LABELS.get(r["auth_source"], r["auth_source"]),
                 r["email"], st_label[r["status"]], "\n".join(r["groups"]), "\n".join(r["steps"]), "\n".join(r["delegations"]), last,
-                "\n".join(f["title"] for f in r["flags"]), "",
+                "\n".join(f["title"] for f in r["flags"]), "\n".join(r["permissions"]), "",
             ])
         for row in ws.iter_rows(min_row=5):
             for c in row:
@@ -331,7 +348,7 @@ def overview_xlsx(db: Session, user: User) -> bytes:
         ws.append([])
         ws.append(["部門主管確認：", "", "", "", "日期：", ""])
         ws.append(["資訊（IT）：", "", "", "", "日期：", ""])
-        for col, w in zip("ABCDEFGHIJKL", widths, strict=True):
+        for col, w in zip("ABCDEFGHIJKLM", widths, strict=True):
             ws.column_dimensions[col].width = w
 
     sh = wb.create_sheet("審核關卡")

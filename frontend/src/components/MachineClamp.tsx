@@ -8,9 +8,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, CLAMP_STATUS, type ClampBrief, type ClampTest } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
-export default function MachineClamp({ machineId, modelId }: { machineId: number; modelId: number | null }) {
+function MachineClamp({ machineId, modelId }: { machineId: number; modelId: number | null }) {
   const { message } = App.useApp();
   const router = useRouter();
   const user = useCurrentUser();
@@ -78,3 +78,5 @@ export default function MachineClamp({ machineId, modelId }: { machineId: number
     </Card>
   );
 }
+
+export default gated("production", MachineClamp);

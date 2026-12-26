@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session
 
 from app.models import DocType, User, number_with_revision
-from app.services import audit
+from app.services import audit, permissions
 from app.services.ai import index
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import run
@@ -47,6 +47,8 @@ def ask(db: Session, user: User, question: str, scope: str = "all", project_id: 
     question = question.strip()
     if not question:
         raise AiError(422, "請輸入問題")
+    if not permissions.can(user, "documents"):
+        raise AiError(403, "你的職務沒有「圖面與文件」的查看權限，不能查詢規範與型錄")
     hits = index.search(db, question, SCOPES.get(scope, SCOPES["all"]), project_id, limit=8)
     sources = [_source(c, i + 1) for i, (c, _) in enumerate(hits)]
     audit.log(db, user, "ai_ask", "ai", None, question=question[:200], sources=len(sources))

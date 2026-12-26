@@ -56,7 +56,7 @@ import {
   type User,
   type WorkflowTemplate,
 } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { Can, can, canEdit, useCurrentUser } from "@/lib/session";
 import ProjectGates from "@/components/ProjectGates";
 
 type Filter = DeliverableStatus | "overdue" | "all";
@@ -386,8 +386,10 @@ function ProjectDetail() {
         items={[
           { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} /> },
           { key: "schedule", label: "時程", children: <ScheduleTab projectId={projectId} /> },
-          { key: "documents", label: "專案文件", children: <DocumentList fixedProject={projectId} /> },
-          { key: "hours", label: "工時", children: <ProjectHours projectId={projectId} /> },
+          ...(can(user, "documents")
+            ? [{ key: "documents", label: "專案文件", children: <Can module="documents"><DocumentList fixedProject={projectId} /></Can> }]
+            : []),
+          ...(can(user, "timesheet") ? [{ key: "hours", label: "工時", children: <ProjectHours projectId={projectId} /> }] : []),
           { key: "gates", label: "階段閘門", children: <ProjectGates projectId={projectId} initialStage={search.get("stage")} /> },
           {
             key: "info",

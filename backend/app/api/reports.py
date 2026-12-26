@@ -4,18 +4,27 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.api.common import disposition
 from app.deps import DB, CurrentUser
-from app.models import Project
-from app.services import audit, reports
+from app.api.notifications import _unread
+from app.models import Project, Role, User
+from app.services import audit, permissions, reports
 
 router = APIRouter(tags=["reports"])
 
 
 @router.get("/api/dashboard/me")
 def dashboard_me(db: DB, user: CurrentUser):
-    return reports.my_dashboard(db, user)
+    data = permissions.filter_dashboard(user, reports.my_dashboard(db, user))
+    data["counts"]["unread"] = _unread(db, user)
+    data["users_need_job"] = 0
+    if user.role == Role.admin:
+        rows = db.scalars(select(User).where(User.is_active.is_(True)).options(selectinload(User.groups))).all()
+        data["users_need_job"] = sum(1 for u in rows if permissions.needs_job(u))
+    return data
 
 
 def _params(start: date | None, end: date | None) -> tuple[date, date]:

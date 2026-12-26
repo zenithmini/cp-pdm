@@ -3,10 +3,12 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.db import get_db
 from app.models import Role, User
 from app.security import decode_access_token
+from app.services import permissions
 from app.services.login_guard import COOKIE_NAME
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -33,7 +35,21 @@ def get_current_user(
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_ALLOWED:
         # 管理員建立帳號或重設密碼後，本人要先改成自己的密碼才能使用其他功能
         raise HTTPException(status.HTTP_403_FORBIDDEN, "請先修改密碼", headers={"X-PDM-Must-Change-Password": "1"})
+    check_module(request, user)
+    db.info["pdm_user"] = user  # 跨模組的查詢（知識搜尋、AI 引用來源）依這個人的職務過濾
     return user
+
+
+def check_module(request: Request, user: User) -> None:
+    """P104 職務權限：依 API 所屬模組檢查。"""
+    route = request.scope.get("route")
+    endpoint = request.scope.get("endpoint")
+    where = (getattr(endpoint, "__module__", ""), request.method, getattr(route, "path", ""))
+    reason = permissions.deny_reason(user, *where)
+    if reason:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, reason, headers={"X-PDM-No-Permission": "1"})
+    if permissions.view_only(user, *where):
+        set_committed_value(user, "role", Role.viewer)  # 只影響這次請求的物件，不會寫回資料庫
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -49,8 +65,8 @@ def optional_user(
         token = request.cookies.get(COOKIE_NAME)
     user_id = decode_access_token(token or "")
     user = db.get(User, user_id) if user_id else None
-    if not user or not user.is_active or user.must_change_password:
-        return None
+    if not user or not user.is_active or user.must_change_password or not permissions.can(user, "documents"):
+        return None  # 沒有圖面權限的人掃 QR 碼，和未登入看到的一樣
     return user
 
 

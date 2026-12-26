@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.deps import DB, CurrentUser
 from app.models import Role, User, utcnow
-from app.schemas import ForgotIn, MeUpdate, PasswordChangeIn, SignupIn, Token, UserOut
+from app.schemas import ForgotIn, MeOut, MeUpdate, PasswordChangeIn, SignupIn, Token
 from app.deps import oauth2_scheme
 from app.security import create_access_token, hash_password, verify_password
 from app.config import get_settings
@@ -166,7 +166,7 @@ def change_password(db: DB, user: CurrentUser, body: PasswordChangeIn):
     return {"ok": True}
 
 
-@router.patch("/me", response_model=UserOut)
+@router.patch("/me", response_model=MeOut)
 def update_me(db: DB, user: CurrentUser, body: MeUpdate):
     if user.auth_source == "ldap":
         raise HTTPException(409, "AD 帳號的資料由 AD 管理")
@@ -193,7 +193,7 @@ def logout(response: Response):
     return {"ok": True}
 
 
-@router.get("/me", response_model=UserOut)
+@router.get("/me", response_model=MeOut)
 def me(user: CurrentUser):
     return user
 

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, authUrl, LUBE_DUE, LUBE_STATUS, type LubeBrief, type LubeDue, type LubeMachine, type LubeRecord } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
 export function DueTable({ rows, testid = "lb-due" }: { rows: LubeDue[]; testid?: string }) {
   return (
@@ -54,7 +54,7 @@ export function DueTable({ rows, testid = "lb-due" }: { rows: LubeDue[]; testid?
   );
 }
 
-export default function MachineLube({ machineId, modelId }: { machineId: number; modelId: number | null }) {
+function MachineLube({ machineId, modelId }: { machineId: number; modelId: number | null }) {
   const { message } = App.useApp();
   const router = useRouter();
   const user = useCurrentUser();
@@ -155,3 +155,5 @@ export default function MachineLube({ machineId, modelId }: { machineId: number;
     </Card>
   );
 }
+
+export default gated("production", MachineLube);

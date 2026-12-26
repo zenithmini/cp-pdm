@@ -19,6 +19,7 @@ import MachineService from "@/components/MachineService";
 import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
 import RetrofitActions from "@/components/RetrofitActions";
+import { Can, canEdit, useCurrentUser } from "@/lib/session";
 import {
   api,
   MACHINE_CATEGORY_COLOR,
@@ -33,6 +34,7 @@ import {
 const dt = (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD HH:mm") : "—");
 
 export default function MachinePage() {
+  const user = useCurrentUser();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { message } = App.useApp();
@@ -289,58 +291,62 @@ export default function MachinePage() {
 
       <QualityIssueCard machineId={m.id} />
 
-      <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={m.can_edit} key={m.config_frozen_at ?? ""} />
+      <MachineSpares machineId={m.id} frozen={!!m.config_frozen_at} modelId={m.model.id} canEdit={canEdit(user, "service")} key={m.config_frozen_at ?? ""} />
 
-      <Card title={`ECN 與改裝（${m.ecns.length}）`} data-testid="machine-ecns">
-        <Table<MachineEcnRow>
-          rowKey={(x) => x.item_id}
-          size="small"
-          pagination={false}
-          dataSource={m.ecns}
-          locale={{ emptyText: "沒有影響這台機台的 ECN" }}
-          columns={[
-            {
-              title: "ECN",
-              render: (_, x) => (
-                <>
-                  <Link href={`/changes/ecn/${x.ecn.id}`}>{x.ecn.number}</Link> {x.ecn.title}
-                </>
-              ),
-            },
-            { title: "文件", width: 170, render: (_, x) => <Link href={`/documents/${x.document.id}`}>{x.document.full_number}</Link> },
-            { title: "機台版次 → 新版", width: 120, render: (_, x) => `${x.revision ?? "—"} → ${x.to_revision ?? "—"}` },
-            { title: "生效", dataIndex: "effectivity_text", width: 170 },
-            {
-              title: "判定",
-              width: 100,
-              render: (_, x) => <Tag color={MACHINE_CATEGORY_COLOR[x.category]}>{x.category_label}</Tag>,
-            },
-            {
-              title: "改裝",
-              width: 260,
-              render: (_, x) => (
-                <RetrofitActions retrofit={x.retrofit} editable={m.can_edit} testId={`retrofit-${x.document.full_number}`} onDone={load} />
-              ),
-            },
-          ]}
-        />
-      </Card>
+      <Can module="change">
+        <Card title={`ECN 與改裝（${m.ecns.length}）`} data-testid="machine-ecns">
+          <Table<MachineEcnRow>
+            rowKey={(x) => x.item_id}
+            size="small"
+            pagination={false}
+            dataSource={m.ecns}
+            locale={{ emptyText: "沒有影響這台機台的 ECN" }}
+            columns={[
+              {
+                title: "ECN",
+                render: (_, x) => (
+                  <>
+                    <Link href={`/changes/ecn/${x.ecn.id}`}>{x.ecn.number}</Link> {x.ecn.title}
+                  </>
+                ),
+              },
+              { title: "文件", width: 170, render: (_, x) => <Link href={`/documents/${x.document.id}`}>{x.document.full_number}</Link> },
+              { title: "機台版次 → 新版", width: 120, render: (_, x) => `${x.revision ?? "—"} → ${x.to_revision ?? "—"}` },
+              { title: "生效", dataIndex: "effectivity_text", width: 170 },
+              {
+                title: "判定",
+                width: 100,
+                render: (_, x) => <Tag color={MACHINE_CATEGORY_COLOR[x.category]}>{x.category_label}</Tag>,
+              },
+              {
+                title: "改裝",
+                width: 260,
+                render: (_, x) => (
+                  <RetrofitActions retrofit={x.retrofit} editable={m.can_edit} testId={`retrofit-${x.document.full_number}`} onDone={load} />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      </Can>
 
-      <Card title={`現場回報（${m.field_reports.length}）`} data-testid="machine-reports">
-        <Table
-          rowKey="id"
-          size="small"
-          pagination={false}
-          dataSource={m.field_reports}
-          locale={{ emptyText: "沒有這台機台的現場回報" }}
-          columns={[
-            { title: "單號", dataIndex: "number", width: 110, render: (v: string, r) => <Link href={`/field-reports/${r.id}`}>{v}</Link> },
-            { title: "日期", dataIndex: "created_at", width: 110, render: (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD") : "") },
-            { title: "文件", width: 140, render: (_, r) => r.document.doc_number },
-            { title: "說明", dataIndex: "description", ellipsis: true },
-          ]}
-        />
-      </Card>
+      <Can module="service">
+        <Card title={`現場回報（${m.field_reports.length}）`} data-testid="machine-reports">
+          <Table
+            rowKey="id"
+            size="small"
+            pagination={false}
+            dataSource={m.field_reports}
+            locale={{ emptyText: "沒有這台機台的現場回報" }}
+            columns={[
+              { title: "單號", dataIndex: "number", width: 110, render: (v: string, r) => <Link href={`/field-reports/${r.id}`}>{v}</Link> },
+              { title: "日期", dataIndex: "created_at", width: 110, render: (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD") : "") },
+              { title: "文件", width: 140, render: (_, r) => r.document.doc_number },
+              { title: "說明", dataIndex: "description", ellipsis: true },
+            ]}
+          />
+        </Card>
+      </Can>
 
       <MachineFormModal
         open={editing}

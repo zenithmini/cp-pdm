@@ -1,7 +1,7 @@
 "use client";
 
 import { DownOutlined, LogoutOutlined, MenuOutlined, UserOutlined } from "@ant-design/icons";
-import { Badge, Breadcrumb, Button, ConfigProvider, Dropdown, Grid, Layout, Space, Spin } from "antd";
+import { Badge, Breadcrumb, Button, ConfigProvider, Dropdown, Grid, Layout, Result, Space, Spin } from "antd";
 import Link from "next/link";
 import * as shopCache from "@/lib/shopCache";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -12,8 +12,8 @@ import MaintenanceBanner, { useMaintenanceNotice } from "@/components/Maintenanc
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
-import { SessionContext } from "@/lib/session";
-import { crumbs, visibleGroups, selectedKey } from "@/lib/nav";
+import { can, Can, SessionContext } from "@/lib/session";
+import { crumbs, pageModule, visibleGroups, selectedKey } from "@/lib/nav";
 import SideNav from "@/components/SideNav";
 
 /** 窄螢幕用手指操作，按鈕與輸入框加高到 40 px。 */
@@ -25,9 +25,11 @@ function Shell({ children }: { children: React.ReactNode }) {
   const search = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [inbox, setInbox] = useState(0);
-  const [accountTodo, setAccountTodo] = useState(0); // 管理員：待核准的申請＋申請重設密碼
+  const [accountTodo, setAccountTodo] = useState(0); // 管理員：待核准的申請＋申請重設密碼＋待設定職務
   const mustChange = !!user?.must_change_password;
-  const aiStatus = useAiStatus(!!user && !mustChange);
+  const needsJob = !!user?.needs_job; // P104：還沒設定職務，只能用我的帳號與說明
+  const blocked = mustChange || needsJob;
+  const aiStatus = useAiStatus(!!user && !blocked);
   const notice = useMaintenanceNotice(!!user);
   const screens = Grid.useBreakpoint();
   const narrow = screens.lg === false; // 小於 992 px：選單改成抽屜
@@ -64,13 +66,13 @@ function Shell({ children }: { children: React.ReactNode }) {
       .catch(() => {});
     if (user?.role === "admin")
       api<User[]>("/api/users")
-        .then((us) => setAccountTodo(us.filter((u) => u.pending_approval || u.reset_requested_at).length))
+        .then((us) => setAccountTodo(us.filter((u) => u.pending_approval || u.reset_requested_at || (u.is_active && u.needs_job)).length))
         .catch(() => {});
   }, [user?.role]);
 
   // 換頁或每 60 秒更新待辦數
   useEffect(() => {
-    if (!user || mustChange) return;
+    if (!user || blocked) return;
     refreshInbox();
     const t = setInterval(refreshInbox, 60_000);
     window.addEventListener("pdm:inbox-changed", refreshInbox);
@@ -78,7 +80,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       clearInterval(t);
       window.removeEventListener("pdm:inbox-changed", refreshInbox);
     };
-  }, [user, mustChange, pathname, refreshInbox]);
+  }, [user, blocked, pathname, refreshInbox]);
 
   if (!user) {
     return (
@@ -96,7 +98,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   };
   const isAdmin = user.role === "admin";
   const aiOn = !!aiStatus && aiStatus.features.ask.mode !== "off";
-  const groups = visibleGroups(isAdmin, aiOn);
+  const groups = visibleGroups(isAdmin, aiOn, (m) => can(user, m));
   const selected = selectedKey(pathname, search);
   const badgeFor = (key: string) => (key === "users" && accountTodo > 0 ? <Badge count={accountTodo} size="small" /> : null);
 
@@ -110,7 +112,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           selected={selected}
           inbox={inbox}
           badgeFor={badgeFor}
-          hidden={mustChange}
+          hidden={blocked}
           narrow={narrow}
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
@@ -131,7 +133,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-              {narrow && !mustChange && (
+              {narrow && !blocked && (
                 <Button type="text" icon={<MenuOutlined />} aria-label="開啟選單" onClick={() => setMenuOpen(true)} data-testid="nav-open" />
               )}
               <Breadcrumb
@@ -142,7 +144,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
             <Space size={narrow ? 0 : 8}>
               {!mustChange && <HelpButton />}
-              {!mustChange && <NotificationBell onChange={refreshInbox} />}
+              {!blocked && <NotificationBell onChange={refreshInbox} />}
               <Dropdown
                 trigger={["click"]}
                 menu={{
@@ -166,9 +168,45 @@ function Shell({ children }: { children: React.ReactNode }) {
           </Layout.Header>
           <MaintenanceBanner data={notice} />
           <Layout.Content style={{ padding: narrow ? "12px 12px 80px" : "24px 24px 80px" }}>
-            {mustChange && pathname !== "/account" ? <Spin /> : children}
+            {mustChange && pathname !== "/account" ? (
+              <Spin />
+            ) : needsJob && selected !== "account" && selected !== "help" ? (
+              <Result
+                status="info"
+                title="你的帳號還沒有設定職務"
+                subTitle="請聯絡管理員設定。設定完成後按「重新整理」，就能使用職務範圍內的功能。"
+                data-testid="needs-job"
+                extra={[
+                  <Button key="r" type="primary" onClick={() => window.dispatchEvent(new Event("pdm:user-changed"))}>
+                    重新整理
+                  </Button>,
+                  <Button key="a" href="/account">
+                    我的帳號
+                  </Button>,
+                ]}
+              />
+            ) : (
+              <Can
+                module={pageModule(selected)}
+                fallback={
+                  <Result
+                    status="403"
+                    title="沒有權限"
+                    subTitle="你的職務沒有這個功能的查看權限，需要使用請聯絡管理員。"
+                    data-testid="no-permission"
+                    extra={
+                      <Button type="primary" href="/home">
+                        回首頁
+                      </Button>
+                    }
+                  />
+                }
+              >
+                {children}
+              </Can>
+            )}
           </Layout.Content>
-          {!mustChange && <FeedbackButton />}
+          {!blocked && <FeedbackButton />}
         </Layout>
       </Layout>
       </ConfigProvider>

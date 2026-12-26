@@ -1,9 +1,10 @@
 "use client";
 
 import { PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Group, type User } from "@/lib/api";
+import PermissionEditor from "@/components/PermissionEditor";
+import { api, type Group, type ModuleKey, type PermissionModules, type User } from "@/lib/api";
 
 export default function GroupsPage() {
   const { message } = App.useApp();
@@ -12,6 +13,7 @@ export default function GroupsPage() {
   const [editing, setEditing] = useState<Group | "new" | null>(null);
   const [form] = Form.useForm();
   const [ldap, setLdap] = useState(false);
+  const [meta, setMeta] = useState<PermissionModules | null>(null);
   const mapped = (Form.useWatch("ldap_group", form) ?? "").trim() !== "";
 
   const load = useCallback(async () => {
@@ -21,8 +23,9 @@ export default function GroupsPage() {
   }, []);
   useEffect(() => {
     load();
+    api<PermissionModules>("/api/groups/modules").then(setMeta).catch((e) => message.error(e.message));
     api<{ ldap_enabled: boolean }>("/api/auth/config").then((c) => setLdap(c.ldap_enabled));
-  }, [load]);
+  }, [load, message]);
 
   async function save() {
     const v = await form.validateFields();
@@ -31,6 +34,7 @@ export default function GroupsPage() {
       description: v.description ?? "",
       member_ids: v.member_ids ?? [],
       ldap_group: (v.ldap_group ?? "").trim() || null,
+      ...(meta ? { permissions: v.permissions ?? {} } : {}),
     };
     try {
       if (editing === "new") await api("/api/groups", { method: "POST", json });
@@ -71,6 +75,7 @@ export default function GroupsPage() {
     >
       <Typography.Paragraph type="secondary">
         審核流程的每一關指定群組（例如設計主管、品保）。人員異動時只要調整群組成員，不用改流程；啟用 AD 登入時，群組也可以對應 AD 群組自動同步成員。
+        有設定模組權限的群組就是「職務」：成員只能使用職務範圍內的功能，一人有多個職務時取最高等級，管理員不受限制。沒有設定權限的群組只用於審核流程。
       </Typography.Paragraph>
       <Table<Group>
         rowKey="id"
@@ -92,7 +97,29 @@ export default function GroupsPage() {
               </Space>
             ),
           },
-          { title: "說明", dataIndex: "description" },
+          { title: "說明", dataIndex: "description", width: 180 },
+          {
+            title: "職務權限",
+            render: (_, g) => {
+              const ks = Object.keys(g.permissions) as ModuleKey[];
+              if (!ks.length || !meta) return <Typography.Text type="secondary">只用於審核流程</Typography.Text>;
+              return (
+                <Space direction="vertical" size={2} data-testid={`group-perms-${g.id}`}>
+                  {meta.levels
+                    .filter((l) => l.key !== "none")
+                    .reverse()
+                    .map((l) => ({ l, names: meta.modules.filter((m) => g.permissions[m.key] === l.key).map((m) => m.label) }))
+                    .filter((x) => x.names.length)
+                    .map(({ l, names }) => (
+                      <span key={l.key}>
+                        <Tag color={l.key === "manage" ? "orange" : l.key === "edit" ? "green" : "default"}>{l.label}</Tag>
+                        {names.join("、")}
+                      </span>
+                    ))}
+                </Space>
+              );
+            },
+          },
           {
             title: "成員",
             render: (_, g) =>
@@ -131,7 +158,7 @@ export default function GroupsPage() {
           },
         ]}
       />
-      <Modal title={editing === "new" ? "新增群組" : "編輯群組"} open={!!editing} onOk={save} onCancel={() => setEditing(null)} destroyOnHidden>
+      <Modal title={editing === "new" ? "新增群組" : "編輯群組"} open={!!editing} onOk={save} onCancel={() => setEditing(null)} destroyOnHidden width={720} style={{ top: 24 }}>
         <Form form={form} layout="vertical">
           <Form.Item name="name" label="名稱" rules={[{ required: true, message: "請輸入名稱" }]}>
             <Input placeholder="例：設計主管、品保" />
@@ -158,6 +185,12 @@ export default function GroupsPage() {
                 .map((u) => ({ value: u.id, label: `${u.display_name}（${u.username}）` }))}
             />
           </Form.Item>
+          {meta && (
+            <Form.Item name="permissions" label="職務權限" extra="檢視者角色的帳號就算給「可編輯」也只能看；「可管理」目前和「可編輯」相同，之後的新模組會用到。">
+              <PermissionEditor meta={meta} />
+            </Form.Item>
+          )}
+          <Alert type="info" showIcon message="全部選「不可看」時，這個群組只用於審核流程，成員仍然需要另外指定職務。" />
         </Form>
       </Modal>
     </Card>

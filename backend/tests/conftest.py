@@ -22,6 +22,10 @@ from app.main import app, init_db  # noqa: E402
 from app.storage import LocalStorage, set_storage  # noqa: E402
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "job_permissions: 套用真正的職務權限規則（P104）")
+
+
 @pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
     Base.metadata.drop_all(engine)
@@ -31,6 +35,15 @@ def fresh_db(tmp_path):
     set_storage(LocalStorage(str(tmp_path / "files")))
     yield
     set_storage(None)
+
+
+@pytest.fixture(autouse=True)
+def full_access_without_job(request, monkeypatch):
+    """P104：舊功能的測試帳號沒有設定職務，當成全部模組可用；test_p104 用 job_permissions 標記測真正的規則。"""
+    from app.services import permissions
+
+    if not request.node.get_closest_marker("job_permissions"):
+        monkeypatch.setattr(permissions, "UNASSIGNED", permissions.FULL)
 
 
 @pytest.fixture

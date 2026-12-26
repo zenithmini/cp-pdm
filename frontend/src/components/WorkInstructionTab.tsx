@@ -60,7 +60,7 @@ import WiAi from "@/components/wi/WiAi";
 import { blankStep } from "@/components/wi/shared";
 import { SpcLinkTag } from "@/components/Spc";
 import { SpecialTag } from "@/components/ControlPlan";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { can, canEdit, useCurrentUser, gated } from "@/lib/session";
 
 const STATUS_COLOR: Record<string, string> = { draft: "default", released: "green", obsolete: "red" };
 
@@ -509,7 +509,7 @@ function Editor({ wi, onSaved }: { wi: WorkInstruction; onSaved: () => void }) {
 }
 
 /** 文件頁「作業指導書」分頁。 */
-export default function WorkInstructionTab({ docId, editable }: { docId: number; editable: boolean }) {
+function WorkInstructionTab({ docId, editable }: { docId: number; editable: boolean }) {
   const { message } = App.useApp();
   const params = useSearchParams();
   const [kind, setKind] = useState<WiKind>(params.get("kind") === "final_test" ? "final_test" : "assembly");
@@ -525,9 +525,11 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
   useEffect(load, [load]);
   const user = useCurrentUser();
   const [spcLinks, setSpcLinks] = useState<SpcDocLink[] | null>(null);
+  const seeQuality = can(user, "quality");
   useEffect(() => {
+    if (!seeQuality) return;
     api<SpcDocLink[]>(`/api/spc/by-document/${docId}`).then(setSpcLinks).catch(() => setSpcLinks(null));
-  }, [docId]);
+  }, [docId, seeQuality]);
 
   if (!data) return <Spin spinning={loading} />;
   const { released, draft } = data;
@@ -645,3 +647,5 @@ export default function WorkInstructionTab({ docId, editable }: { docId: number;
     </Spin>
   );
 }
+
+export default gated("production", WorkInstructionTab);

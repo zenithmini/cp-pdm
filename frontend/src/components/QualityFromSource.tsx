@@ -6,13 +6,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, QI_SEVERITY, type QiDetail, type QiSourceType } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { canEdit, useCurrentUser, gated } from "@/lib/session";
 
 type Existing = { id: number; number: string; status: string; status_label: string } | null;
 type Draft = { fields: Record<string, unknown> & { title: string; description: string; severity?: string }; photos: number; existing: Existing };
 
 /** 「開品質異常單」（P78）：組裝紀錄、檢驗單、現場回報、服務工單、試作問題共用。已開過時顯示單號。 */
-export default function QualityFromSource({
+function QualityFromSource({
   sourceType,
   sourceId,
   enabled = true,
@@ -121,3 +121,5 @@ export default function QualityFromSource({
     </>
   );
 }
+
+export default gated("quality", QualityFromSource);

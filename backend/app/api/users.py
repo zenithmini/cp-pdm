@@ -2,10 +2,11 @@ import secrets
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.deps import DB, Admin, CurrentUser
-from app.models import Role, User
-from app.schemas import ApproveIn, UserCreate, UserOut, UserUpdate
+from app.models import Group, Role, User
+from app.schemas import ApproveIn, AssignJobIn, UserCreate, UserOut, UserUpdate
 from app.security import hash_password
 from app.services import audit, ldap_auth
 
@@ -14,7 +15,7 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 @router.get("", response_model=list[UserOut])
 def list_users(db: DB, user: CurrentUser):
-    stmt = select(User).order_by(User.username)
+    stmt = select(User).order_by(User.username).options(selectinload(User.groups))
     if user.role != Role.admin:  # 待核准的申請只有管理員看得到
         stmt = stmt.where(User.pending_approval.is_(False))
     return db.scalars(stmt).all()
@@ -38,6 +39,28 @@ def create_user(db: DB, admin: Admin, body: UserCreate):
     audit.log(db, admin, "create", "user", user.id, username=user.username, role=user.role.value)
     db.commit()
     return user
+
+
+@router.post("/assign-job", response_model=list[UserOut])
+def assign_job(db: DB, admin: Admin, body: AssignJobIn):
+    """P104：一次把多人加入同一個職務（原本的群組與職務保留）。"""
+    g = db.get(Group, body.group_id)
+    if not g:
+        raise HTTPException(404, "找不到職務")
+    if not g.permissions:
+        raise HTTPException(409, f"「{g.name}」沒有設定任何模組權限，只能用在審核流程；請先到「群組／職務」設定權限")
+    if g.ldap_group:
+        raise HTTPException(409, f"「{g.name}」的成員由 AD 群組同步，請在 AD 調整")
+    ids = list(dict.fromkeys(body.user_ids))
+    users = list(db.scalars(select(User).where(User.id.in_(ids)).order_by(User.username)).all())
+    if len(users) != len(ids):
+        raise HTTPException(404, "找不到部分使用者")
+    have = {m.id for m in g.members}
+    added = [u for u in users if u.id not in have]
+    g.members = [*g.members, *added]
+    audit.log(db, admin, "assign_job", "group", g.id, name=g.name, users=[u.username for u in added])
+    db.commit()
+    return users
 
 
 @router.patch("/{user_id}", response_model=UserOut)

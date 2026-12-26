@@ -62,6 +62,9 @@ export default function AccountPage() {
         <Descriptions size="small" column={1}>
           <Descriptions.Item label="帳號">{me.username}</Descriptions.Item>
           <Descriptions.Item label="角色">{ROLES[me.role]}</Descriptions.Item>
+          <Descriptions.Item label="職務">
+            <span data-testid="my-jobs">{me.role === "admin" ? "全部模組" : me.jobs.length ? me.jobs.join("、") : "待設定，請聯絡管理員"}</span>
+          </Descriptions.Item>
           <Descriptions.Item label="登入方式">
             {isLdap ? <Tag color="blue">公司 AD 帳號</Tag> : <Tag>PDM 帳號</Tag>}
           </Descriptions.Item>

@@ -8,11 +8,12 @@ import { useEffect, useState } from "react";
 import LangExportButton from "@/components/LangExport";
 import LifecycleTag from "@/components/LifecycleTag";
 import { api, SPARE_CATEGORY, type MachineSpares as Data, type SpareLine, type SpareQuote } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 export const money = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("zh-TW", { maximumFractionDigits: 2 }));
 
 /** 機台頁「備品清單」卡片（P47）：依凍結組態套用機種的備品定義。 */
-export default function MachineSpares({
+function MachineSpares({
   machineId,
   frozen,
   modelId,
@@ -163,3 +164,5 @@ export default function MachineSpares({
     </Card>
   );
 }
+
+export default gated("service", MachineSpares);

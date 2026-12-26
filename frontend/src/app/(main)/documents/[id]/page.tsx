@@ -76,7 +76,8 @@ import {
   type Project,
   type Version,
 } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import type { ModuleKey } from "@/lib/api";
+import { Can, can, canEdit, useCurrentUser } from "@/lib/session";
 import { useWatermark } from "@/lib/watermark";
 import DownloadButton from "@/components/DownloadButton";
 import MarkupViewer from "@/components/MarkupViewer";
@@ -88,6 +89,29 @@ import PeriodicReviewCard from "@/components/PeriodicReviewCard";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const fmt = (t: string) => dayjs(t).format("YYYY-MM-DD HH:mm");
+
+/** P104：分頁內容屬於別的模組，沒有查看權限就不顯示；沒列到的屬於圖面與文件 */
+const TAB_MODULE: Partial<Record<string, ModuleKey>> = {
+  calc: "design",
+  dr: "release",
+  selfcheck: "release",
+  qc: "quality",
+  ts: "design",
+  fmea: "design",
+  dfm: "design",
+  spares: "service",
+  wi: "production",
+  cp: "quality",
+  "ship-docs": "production",
+  "calc-packs": "design",
+  requirements: "design",
+  impact: "change",
+  transmittals: "release",
+  prototypes: "quality",
+  machines: "production",
+  paper: "release",
+  lessons: "design",
+};
 
 export default function DocumentPage() {
   const { id } = useParams<{ id: string }>();
@@ -101,52 +125,61 @@ export default function DocumentPage() {
   const [previewId, setPreviewId] = useState<number | null>(search.get("version") ? Number(search.get("version")) : null);
   const page = search.get("page") ? Number(search.get("page")) : undefined;
   const [tab, setTab] = useState(search.get("tab") ?? "preview");
+  // 沒有查看權限的模組不查詢分頁上的數字
+  const see = { design: can(user, "design"), release: can(user, "release"), quality: can(user, "quality") };
   const [calcPending, setCalcPending] = useState(0);
   const loadCalcPending = useCallback(() => {
+    if (!see.design) return;
     api<{ pending: number; items: { status: string }[] }>(`/api/documents/${id}/calcs`)
       .then((r) => setCalcPending(r.items.filter((x) => x.status === "pending").length))
       .catch(() => setCalcPending(0));
-  }, [id]);
+  }, [id, see.design]);
   useEffect(loadCalcPending, [loadCalcPending]);
   const [drOpen, setDrOpen] = useState(0);
   const loadDrOpen = useCallback(() => {
+    if (!see.release) return;
     api<{ open: number }>(`/api/documents/${id}/design-reviews`)
       .then((r) => setDrOpen(r.open))
       .catch(() => setDrOpen(0));
-  }, [id]);
+  }, [id, see.release]);
   useEffect(loadDrOpen, [loadDrOpen]);
   const [qcResult, setQcResult] = useState<"" | QcResult>("");
   useEffect(() => {
+    if (!see.quality) return;
     api<{ latest_result: "" | QcResult }>(`/api/documents/${id}/inspections`)
       .then((r) => setQcResult(r.latest_result))
       .catch(() => setQcResult(""));
-  }, [id]);
+  }, [id, see.quality]);
   const [tsStale, setTsStale] = useState(0);
   const loadTsStale = useCallback(() => {
+    if (!see.design) return;
     api<{ stale: number }>(`/api/documents/${id}/tolerance-stacks`)
       .then((r) => setTsStale(r.stale))
       .catch(() => setTsStale(0));
-  }, [id]);
+  }, [id, see.design]);
   useEffect(loadTsStale, [loadTsStale]);
   const [fmeaOpenH, setFmeaOpenH] = useState(0);
   const loadFmea = useCallback(() => {
+    if (!see.design) return;
     api<{ open_h: number }>(`/api/documents/${id}/fmeas`)
       .then((r) => setFmeaOpenH(r.open_h))
       .catch(() => setFmeaOpenH(0));
-  }, [id]);
+  }, [id, see.design]);
   useEffect(loadFmea, [loadFmea]);
   const [reqInfo, setReqInfo] = useState<{ count: number; failed: number }>({ count: 0, failed: 0 });
   useEffect(() => {
+    if (!see.design) return;
     api<{ items: unknown[]; failed: number }>(`/api/documents/${id}/requirements`)
       .then((r) => setReqInfo({ count: r.items.length, failed: r.failed }))
       .catch(() => setReqInfo({ count: 0, failed: 0 }));
-  }, [id]);
+  }, [id, see.design]);
   const [sc, setSc] = useState<{ enabled: boolean; applicable: boolean; state: string } | null>(null);
   const loadSc = useCallback(() => {
+    if (!see.release) return;
     api<{ enabled: boolean; applicable: boolean; state: string }>(`/api/documents/${id}/self-check`)
       .then(setSc)
       .catch(() => setSc(null));
-  }, [id]);
+  }, [id, see.release]);
   useEffect(loadSc, [loadSc]);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -352,9 +385,11 @@ export default function DocumentPage() {
               ? `${released.full_number}（${released.revision} 版）・${released.released_by?.display_name ?? ""} ${fmt(released.released_at!)}`
               : "尚未發行"}
           </Descriptions.Item>
-          <Descriptions.Item label="累計設計工時">
-            <HoursSummary url={`/api/documents/${doc.id}/hours`} testId="doc-hours" />
-          </Descriptions.Item>
+          {can(user, "timesheet") && (
+            <Descriptions.Item label="累計設計工時">
+              <HoursSummary url={`/api/documents/${doc.id}/hours`} testId="doc-hours" />
+            </Descriptions.Item>
+          )}
           {doc.parts.length > 0 && (
             <Descriptions.Item label="使用的外購件" span={2}>
               <Space wrap size={4}>
@@ -458,7 +493,7 @@ export default function DocumentPage() {
                   label: "計算資料",
                   children:
                     tab === "calc" ? (
-                      <CalcSheetPanel doc={doc} editable={editable && !lockedByOther} canLink={canEdit(user)} />
+                      <CalcSheetPanel doc={doc} editable={editable && !lockedByOther} canLink={canEdit(user, "design")} />
                     ) : null,
                 }
               : {
@@ -469,7 +504,7 @@ export default function DocumentPage() {
                     </Badge>
                   ),
                   children:
-                    tab === "calc" ? <DocCalcs docId={doc.id} editable={canEdit(user)} onChanged={loadCalcPending} /> : null,
+                    tab === "calc" ? <DocCalcs docId={doc.id} editable={canEdit(user, "design")} onChanged={loadCalcPending} /> : null,
                 },
             {
               key: "dr",
@@ -478,7 +513,7 @@ export default function DocumentPage() {
                   設計審查
                 </Badge>
               ),
-              children: tab === "dr" ? <DocDesignReviews docId={doc.id} canEditUser={canEdit(user)} onChanged={loadDrOpen} /> : null,
+              children: tab === "dr" ? <DocDesignReviews docId={doc.id} canEditUser={canEdit(user, "release")} onChanged={loadDrOpen} /> : null,
             },
             ...(sc?.enabled && sc.applicable
               ? [
@@ -510,7 +545,7 @@ export default function DocumentPage() {
                     children:
                       tab === "qc" ? (
                         <Space direction="vertical" style={{ width: "100%" }}>
-                          <DocInspections docId={doc.id} canCreate={canEdit(user)} />
+                          <DocInspections docId={doc.id} canCreate={canEdit(user, "quality")} />
                           <QualityIssueCard documentId={doc.id} />
                           <GaugeDocCard documentId={doc.id} />
                         </Space>
@@ -523,7 +558,7 @@ export default function DocumentPage() {
                         公差
                       </Badge>
                     ),
-                    children: tab === "ts" ? <DocToleranceStacks docId={doc.id} canCreate={canEdit(user)} /> : null,
+                    children: tab === "ts" ? <DocToleranceStacks docId={doc.id} canCreate={canEdit(user, "design")} /> : null,
                   },
                   {
                     key: "fmea",
@@ -532,12 +567,12 @@ export default function DocumentPage() {
                         DFMEA
                       </Badge>
                     ),
-                    children: tab === "fmea" ? <DocFmeas docId={doc.id} canCreate={canEdit(user)} onChanged={loadFmea} /> : null,
+                    children: tab === "fmea" ? <DocFmeas docId={doc.id} canCreate={canEdit(user, "design")} onChanged={loadFmea} /> : null,
                   },
                   {
                     key: "dfm",
                     label: "DFM／DFA",
-                    children: tab === "dfm" ? <DocDfm key={latest.id} docId={doc.id} editable={canEdit(user)} /> : null,
+                    children: tab === "dfm" ? <DocDfm key={latest.id} docId={doc.id} editable={canEdit(user, "design")} /> : null,
                   },
                 ]
               : []),
@@ -567,12 +602,12 @@ export default function DocumentPage() {
                   {
                     key: "spares",
                     label: "備品",
-                    children: tab === "spares" ? <DocSpares docId={doc.id} editable={canEdit(user)} /> : null,
+                    children: tab === "spares" ? <DocSpares docId={doc.id} editable={canEdit(user, "service")} /> : null,
                   },
                   {
                     key: "wi",
                     label: "作業指導書",
-                    children: tab === "wi" ? <WorkInstructionTab docId={doc.id} editable={canEdit(user)} /> : null,
+                    children: tab === "wi" ? <WorkInstructionTab docId={doc.id} editable={canEdit(user, "production")} /> : null,
                   },
                   {
                     key: "cp",
@@ -582,7 +617,7 @@ export default function DocumentPage() {
                   {
                     key: "ship-docs",
                     label: "隨機文件",
-                    children: tab === "ship-docs" ? <ShipDocDefsTab docId={doc.id} editable={canEdit(user)} /> : null,
+                    children: tab === "ship-docs" ? <ShipDocDefsTab docId={doc.id} editable={canEdit(user, "production")} /> : null,
                   },
                   {
                     key: "calc-packs",
@@ -614,7 +649,7 @@ export default function DocumentPage() {
             {
               key: "impact",
               label: "變更影響",
-              children: tab === "impact" ? <DocImpact docId={doc.id} canRaise={canEdit(user)} /> : null,
+              children: tab === "impact" ? <DocImpact docId={doc.id} canRaise={canEdit(user, "change")} /> : null,
             },
             {
               key: "versions",
@@ -804,12 +839,12 @@ export default function DocumentPage() {
             {
               key: "paper",
               label: "紙本",
-              children: tab === "paper" ? <DocPaperCopies doc={doc} editable={canEdit(user)} onChanged={load} /> : null,
+              children: tab === "paper" ? <DocPaperCopies doc={doc} editable={canEdit(user, "release")} onChanged={load} /> : null,
             },
             {
               key: "lessons",
               label: "設計經驗",
-              children: tab === "lessons" ? <DocLessons doc={doc} editable={canEdit(user)} /> : null,
+              children: tab === "lessons" ? <DocLessons doc={doc} editable={canEdit(user, "design")} /> : null,
             },
             {
               key: "history",
@@ -838,7 +873,9 @@ export default function DocumentPage() {
                 />
               ),
             },
-          ]}
+          ]
+            .filter((t) => can(user, TAB_MODULE[t.key]))
+            .map((t) => (TAB_MODULE[t.key] ? { ...t, children: <Can module={TAB_MODULE[t.key]}>{t.children}</Can> } : t))}
         />
       </Card>
 

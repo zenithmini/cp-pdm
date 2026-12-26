@@ -35,6 +35,7 @@ import {
   type Lifecycle,
   type PartEolDetail,
 } from "@/lib/api";
+import { gated } from "@/lib/session";
 
 const fmt = (d: Dayjs | null | undefined) => (d ? d.format("YYYY-MM-DD") : null);
 
@@ -49,7 +50,7 @@ export function DaysLeft({ days, testid }: { days: number | null | undefined; te
 }
 
 /** 外購件頁：生命週期、替代料與停產處理案（P46）。 */
-export default function PartLifecycleCard({ partId, editable, onChanged }: { partId: number; editable: boolean; onChanged?: () => void }) {
+function PartLifecycleCard({ partId, editable, onChanged }: { partId: number; editable: boolean; onChanged?: () => void }) {
   const { message } = App.useApp();
   const [d, setD] = useState<PartEolDetail | null>(null);
   const [editing, setEditing] = useState(false);
@@ -419,3 +420,5 @@ export default function PartLifecycleCard({ partId, editable, onChanged }: { par
     </Card>
   );
 }
+
+export default gated("change", PartLifecycleCard);

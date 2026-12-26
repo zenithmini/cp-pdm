@@ -253,6 +253,9 @@ export default function ReportsPage() {
         </Space>
       </Card>
 
+      {!!data?.hidden?.length && (
+        <Alert type="info" showIcon data-testid="report-hidden" message={`你的職務看不到：${data.hidden.join("、")}，相關統計以 0 或空白顯示`} />
+      )}
       {error && <Alert type="error" message={`報表載入失敗：${error}`} />}
       {!data ? (
         <Spin />
