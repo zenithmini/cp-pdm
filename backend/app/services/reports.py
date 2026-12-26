@@ -154,7 +154,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
     from app.services import deliverables, field_reports, numbering, paper_copies, periodic_review, submittals, transmittals
 
     n_deliv, n_overdue, my_deliv = deliverables.for_user(db, user, limit)
-    from app.services import work_tasks
+    from app.services import overtime, weekly_reports, work_tasks
 
     n_tasks, n_tasks_overdue, my_tasks = work_tasks.for_user(db, user, limit)
     n_trans, n_trans_overdue, my_trans = transmittals.for_user(db, user, limit)
@@ -204,6 +204,8 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             "gate_conditions": len(my_gates["gate_conditions"]),
             "gate_conditions_overdue": sum(1 for c in my_gates["gate_conditions"] if c["overdue"]),
             "go_live": go_live.pending_for(db, user),
+            **overtime.counts_for(db, user),
+            **weekly_reports.counts_for(db, user),
             **feedback.counts_for(db, user),
             **maintenance.counts_for(db, user),
             **rollout.counts_for(db, user),

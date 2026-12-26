@@ -68,6 +68,8 @@ export default function HomePage() {
   const c = data.counts;
 
   const stats = [
+    ...(c.overtime_to_approve ? [{ key: "overtime", title: "待我核准的加班", value: c.overtime_to_approve, href: "/overtime?status=pending" }] : []),
+    ...(c.weekly_to_finalize ? [{ key: "weekly", title: "待定稿的部門週報", value: c.weekly_to_finalize, href: "/weekly-reports" }] : []),
     { key: "pending", title: "待我簽核", value: c.pending, href: "/reviews?tab=inbox" },
     { key: "returned", title: "退回給我修改", value: c.returned, href: "/reviews?tab=inbox" },
     { key: "checkouts", title: "我簽出的文件", value: c.checkouts, href: "/documents?mine=1" },

@@ -258,12 +258,15 @@ def _ecrs(db: Session, f: Filters) -> list[Hit]:
     if f.open_only:
         stmt = stmt.where(ChangeRequest.status.not_in([ECRStatus.closed, ECRStatus.rejected]))
     stmt = _date_range(stmt, ChangeRequest.created_at, f)
-    cols = [ChangeRequest.number, ChangeRequest.title, ChangeRequest.reason, ChangeRequest.description]
+    cols = [ChangeRequest.number, ChangeRequest.title, ChangeRequest.reason, ChangeRequest.description, ChangeRequest.before_text,
+            ChangeRequest.after_text]
     rows = db.scalars(stmt.where(_match(f, ChangeRequest.id, _like(cols, f.terms)))
                       .order_by(ChangeRequest.id.desc()).limit(_lim(f))).all()
     return [
         Hit("ecr", x.id, x.number or "", x.title, x.status.value, ECR_STATUS.get(x.status.value, ""), _day(x.created_at),
-            f"/changes/ecr/{x.id}", [f"原因：{x.reason}" if x.reason else "", x.description],
+            f"/changes/ecr/{x.id}", [f"原因：{x.reason}" if x.reason else "",
+                                         f"變更前：{x.before_text}" if x.before_text else "", f"變更後：{x.after_text}" if x.after_text else "",
+                                         x.description],
             is_open=x.status not in (ECRStatus.closed, ECRStatus.rejected))
         for x in rows
     ]

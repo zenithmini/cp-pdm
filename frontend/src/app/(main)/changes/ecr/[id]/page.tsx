@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeftOutlined, EditOutlined, FileAddOutlined, SendOutlined } from "@ant-design/icons";
-import { App, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Spin, Table, Tag } from "antd";
+import { ArrowLeftOutlined, EditOutlined, FileAddOutlined, PrinterOutlined, SendOutlined } from "@ant-design/icons";
+import { App, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Spin, Table, Tag } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import ImpactPanel from "@/components/ImpactPanel";
 import LessonFromSource from "@/components/LessonFromSource";
 import {
   api,
+  authUrl,
   ECN_STATUS,
   ECR_STATUS,
   PRIORITIES,
@@ -110,7 +111,10 @@ export default function ECRPage() {
           </Space>
         }
         extra={
-          <Space>
+          <Space wrap>
+            <Button icon={<PrinterOutlined />} href={authUrl(`/api/changes/ecr/${e.id}/form.pdf`)} target="_blank" data-testid="ecr-form">
+              列印設計變更單
+            </Button>
             {canEdit(user) && <LessonFromSource sourceType="ecr" sourceId={e.id} />}
             {editable && (
               <>
@@ -153,6 +157,16 @@ export default function ECRPage() {
           <Descriptions.Item label="變更原因" span={3}>
             <span style={{ whiteSpace: "pre-line" }}>{e.reason || "—"}</span>
           </Descriptions.Item>
+          {(e.before_text || e.after_text) && (
+            <>
+              <Descriptions.Item label="變更前" span={3}>
+                <span style={{ whiteSpace: "pre-line" }}>{e.before_text || "—"}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="變更後" span={3}>
+                <span style={{ whiteSpace: "pre-line" }}>{e.after_text || "—"}</span>
+              </Descriptions.Item>
+            </>
+          )}
           <Descriptions.Item label="變更內容" span={3}>
             <span style={{ whiteSpace: "pre-line" }}>{e.description || "—"}</span>
           </Descriptions.Item>
@@ -219,6 +233,18 @@ export default function ECRPage() {
           <Form.Item name="reason" label="變更原因">
             <Input.TextArea rows={2} />
           </Form.Item>
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item name="before_text" label="變更前">
+                <Input.TextArea rows={3} placeholder="例如：油孔孔徑 4 mm" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="after_text" label="變更後">
+                <Input.TextArea rows={3} placeholder="例如：油孔孔徑 6 mm" />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item name="priority" label="優先順序">
             <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
           </Form.Item>

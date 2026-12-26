@@ -45,7 +45,7 @@ ROUTER_MODULE = {
     **dict.fromkeys(
         ("access_review", "approval_stamp", "audit", "delegations", "erp", "feedback", "go_live", "groups", "imports", "maintenance",
          "notifications", "rollout", "system", "training", "users", "watermark", "workflows", "main"), COMMON),
-    **dict.fromkeys(("projects", "deliverables", "schedule", "gates", "work_tasks"), "projects"),
+    **dict.fromkeys(("projects", "deliverables", "schedule", "gates", "work_tasks", "work_calendar"), "projects"),
     **dict.fromkeys(("bom", "cad", "documents", "drawing_std", "i18n", "markups", "model_options", "numbering", "periodic_review", "qr",
                      "titleblock", "visual_compare"), "documents"),
     **dict.fromkeys(("calc_packs", "calcs", "cam_cases", "dfm", "fits", "fmea", "knowledge", "lessons", "mech_calc", "requirements",
@@ -94,6 +94,8 @@ WRITE_AT_VIEW: list[str] = [
     r"/api/tolerance-stacks/calc", r"/api/shop/views",
     # P105 工作：只有可看的人也能回報自己的工作、建立自己的非專案工作；services/work_tasks 逐項檢查
     r"/api/tasks.*",
+    # P106 自己的請假、加班與週報說明；核准、定稿與匯入由服務層檢查主管或管理員
+    r"/api/(leave|overtime|weekly-reports|work-calendar).*",
     # 當事人才能做的簽核與回覆：API 自己會檢查是不是指定的人
     r"/api/reviews/\{review_id\}/(decide|cancel)", r"/api/projects/\{pid\}/gates/\{key\}/(decide|reopen|conditions/.*)",
     r"/api/self-checks/\{sid\}/items/\{item_id\}/review",
@@ -103,7 +105,7 @@ WRITE_AT_VIEW: list[str] = [
 
 # 頁面網址 → 模組：通知過濾用；和前端選單（lib/nav.tsx）一致，由測試檢查
 PAGE_MODULE = {
-    **dict.fromkeys(("/tasks", "/work-overview", "/projects", "/gates"), "projects"),
+    **dict.fromkeys(("/tasks", "/work-overview", "/projects", "/gates", "/weekly-reports", "/overtime", "/work-calendar"), "projects"),
     **dict.fromkeys(("/documents", "/numbers", "/drawing-standards", "/forms", "/standards", "/translations", "/periodic-review"), "documents"),
     **dict.fromkeys(("/knowledge", "/requirements", "/lessons", "/mech-calc", "/cam-cases", "/calcs", "/tolerance-stacks", "/fmeas", "/dfm"),
                     "design"),
@@ -263,7 +265,7 @@ DASHBOARD = {
     "dr_actions_overdue": "release",
     "checkouts": "documents", "released": "documents", "numbers_expiring": "documents", "periodic_review": "documents",
     "ecrs": "change", "ecns": "change",
-    "tasks": "projects", "tasks_overdue": "projects",
+    "tasks": "projects", "tasks_overdue": "projects", "overtime_to_approve": "projects", "weekly_to_finalize": "projects",
     "deliverables": "projects", "deliverables_overdue": "projects", "gates_to_sign": "projects", "gate_conditions": "projects",
     "gate_conditions_overdue": "projects",
     "field_reports": "service", "service_assigned": "service", "warranty_expiring": "service",

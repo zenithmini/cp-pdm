@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 from openpyxl import load_workbook
 
+from app.services.workcal import WEEKDAYS
 from app.services.reports import today as local_today
 from tests.test_calcs import ok
 from tests.test_go_live import PNG, record, stage
@@ -113,7 +114,7 @@ def test_severity_due_overdue_reminders_stats_and_report(client, admin, make_use
     from app.models import Feedback
     from app.services import feedback as fb
 
-    assert fb.add_workdays(date(2026, 12, 18), 2) == date(2026, 12, 22)  # 週五 + 2 工作天 = 下週二
+    assert WEEKDAYS.add_workdays(date(2026, 12, 18), 2) == date(2026, 12, 22)  # 週五 + 2 工作天 = 下週二
     eng = make_user("eng")
     a = submit(client, eng, title="A")
     b = submit(client, eng, title="B", severity="minor")

@@ -14,6 +14,8 @@ celery_app.conf.timezone = settings.timezone
 celery_app.conf.beat_schedule = {
     "deliverable-reminders": {"task": "pdm.deliverable_reminders", "schedule": crontab(hour=settings.deliverable_remind_hour, minute=7)},
     "erp-retry": {"task": "pdm.erp_retry", "schedule": crontab(minute="*/10")},
+    # P106：到了設定的星期與時間就產生週報；主機當時沒開，開機後補最近一期
+    "weekly-reports": {"task": "pdm.weekly_reports", "schedule": crontab(minute="*/10")},
     # P86：知識向量增量更新（向量搜尋未開啟時直接跳過）、搜尋紀錄保留 365 天
     "knowledge-embed": {"task": "pdm.knowledge_embed", "schedule": crontab(minute="3-59/15")},
     "knowledge-purge": {"task": "pdm.knowledge_purge", "schedule": crontab(hour=3, minute=17)},
@@ -47,9 +49,10 @@ def deliverable_reminders_task() -> dict:
 
     with SessionLocal() as db:
         stats = deliverables.send_reminders(db)
-        from app.services import work_tasks
+        from app.services import overtime, work_tasks
 
         stats.update(work_tasks.send_reminders(db))  # P105：工作到期與逾期
+        stats.update(overtime.send_reminders(db))  # P106：加班太久沒核准
         stats.update(transmittals.send_reminders(db))
         stats.update(numbering.send_reminders(db))
         stats.update(periodic_review.send_reminders(db))
@@ -183,6 +186,17 @@ def erp_retry_task() -> int:
         n = retry_due(db)
         db.commit()
     return n
+
+
+@celery_app.task(name="pdm.weekly_reports")
+def weekly_reports_task() -> dict:
+    from app.db import SessionLocal
+    from app.services import weekly_reports
+
+    with SessionLocal() as db:
+        stats = weekly_reports.run_due(db)
+        db.commit()
+    return stats
 
 
 @celery_app.task(name="pdm.knowledge_embed")

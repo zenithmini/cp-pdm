@@ -7,6 +7,7 @@ import pytest
 from app.db import SessionLocal
 from app.models import Document, DocumentVersion, Notification, ReviewRequest, User, WorkTask
 from app.services import deliverables, permissions, work_tasks
+from app.services.workcal import WEEKDAYS
 from tests.p3_helpers import upload
 
 pytestmark = pytest.mark.job_permissions
@@ -264,15 +265,15 @@ def test_cascade_needs_assign_right(client, team, pid):
 
 def test_workday_math():
     fri = date(2026, 12, 11)
-    assert work_tasks.next_workday(fri) == date(2026, 12, 14)
-    assert work_tasks.add_workdays(fri, -1) == date(2026, 12, 10)
-    assert work_tasks.workdays_between(fri, date(2026, 12, 14)) == 1
-    assert work_tasks.workdays_between(date(2026, 12, 9), date(2026, 12, 23)) == 10
+    assert WEEKDAYS.next_workday(fri) == date(2026, 12, 14)
+    assert WEEKDAYS.add_workdays(fri, -1) == date(2026, 12, 10)
+    assert WEEKDAYS.workdays_between(fri, date(2026, 12, 14)) == 1
+    assert WEEKDAYS.workdays_between(date(2026, 12, 9), date(2026, 12, 23)) == 10
     mon = date(2026, 12, 7)
     t = {"hours": 40, "start_date": date(2026, 12, 10), "due_date": date(2026, 12, 16)}
-    assert work_tasks.spread_hours(t, mon, 2) == [16.0, 24.0]
-    assert work_tasks.spread_hours({"hours": None, "start_date": None, "due_date": fri}, mon, 2) == [8.0, 0.0]
-    assert work_tasks.spread_hours({"hours": 80, "start_date": None, "due_date": date(2026, 12, 18)}, mon, 2) == [40.0, 40.0]
+    assert work_tasks.spread_hours(t, mon, 2, WEEKDAYS) == [16.0, 24.0]
+    assert work_tasks.spread_hours({"hours": None, "start_date": None, "due_date": fri}, mon, 2, WEEKDAYS) == [8.0, 0.0]
+    assert work_tasks.spread_hours({"hours": 80, "start_date": None, "due_date": date(2026, 12, 18)}, mon, 2, WEEKDAYS) == [40.0, 40.0]
 
 
 def test_templates(client, team, pid):

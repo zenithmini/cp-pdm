@@ -47,3 +47,91 @@ def build(doc, story, on_page=None) -> None:
             on_page(c, d)
 
     doc.build(story, onFirstPage=page, onLaterPages=page)
+
+
+class Simple:
+    """表格型報告（P106 加班月表、週報、設計變更單）：標題、段落、表格與紙本簽名欄。"""
+
+    def __init__(self, title: str, pagesize=None):
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+
+        from app.services import watermark
+
+        self.title, self.pagesize = title, pagesize or A4
+        self.font = watermark._font_name(watermark.font_path())
+        self.body = ParagraphStyle("b", fontName=self.font, fontSize=9, leading=12.5, wordWrap="CJK")
+        self.bad = ParagraphStyle("r", parent=self.body, textColor=colors.HexColor("#B42318"))
+        self.h1 = ParagraphStyle("h1", fontName=self.font, fontSize=15, leading=20, spaceAfter=4)
+        self.h2 = ParagraphStyle("h2", fontName=self.font, fontSize=11, leading=15, spaceBefore=9, spaceAfter=4)
+        self.story = [self._p(title, self.h1)]
+
+    def _p(self, x, style=None):
+        from reportlab.platypus import Paragraph
+
+        s = f"{x:g}" if isinstance(x, float) else str("" if x is None else x)
+        s = s.replace("\u3000", "\u00a0" * 3).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+        return Paragraph(s, style or self.body)
+
+    def text(self, x) -> None:
+        self.story.append(self._p(x))
+
+    def heading(self, x) -> None:
+        self.story.append(self._p(x, self.h2))
+
+    def _table(self, rows, widths, style, repeat=0):
+        from reportlab.lib import colors
+        from reportlab.lib.units import mm
+        from reportlab.platypus import Spacer, Table, TableStyle
+
+        room = self.pagesize[0] / mm - 24 - 4.3  # 左右邊界各 12 mm，另扣版框內距
+        k = min(1, room / sum(widths))
+        t = Table(rows, colWidths=[w * k * mm for w in widths], repeatRows=repeat, hAlign="LEFT")
+        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#999999")), ("VALIGN", (0, 0), (-1, -1), "TOP"), *style]))
+        self.story += [Spacer(0, 2 * mm), t, Spacer(0, 2 * mm)]
+
+    def table(self, head, rows, widths, empty: str = "沒有資料") -> None:
+        from reportlab.lib import colors
+
+        if not rows:
+            return self.text(empty)
+        self._table([[self._p(c) for c in r] for r in [head, *rows]], widths, [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(HEAD_BG))], repeat=1)
+
+    def fields(self, pairs, widths=(28, 158)) -> None:
+        """欄位名稱與內容各一欄。"""
+        from reportlab.lib import colors
+
+        self._table([[self._p(k), self._p(v or "—")] for k, v in pairs], widths, [("BACKGROUND", (0, 0), (0, -1), colors.HexColor(LABEL_BG))])
+
+    def signatures(self, names, height: float = 18) -> None:
+        from reportlab.lib import colors
+        from reportlab.lib.units import mm
+        from reportlab.platypus import KeepTogether, Spacer, Table, TableStyle
+
+        t = Table([[self._p(n) for n in names], [""] * len(names)], colWidths=[42 * mm] * len(names), rowHeights=[None, height * mm], hAlign="LEFT")
+        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#999999")),
+                               ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(LABEL_BG))]))
+        self.story.append(KeepTogether([Spacer(0, 4 * mm), t]))
+
+    def render(self) -> bytes:
+        import io
+
+        from reportlab.lib import colors
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=self.pagesize, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=TOP_MARGIN * mm,
+                                bottomMargin=14 * mm, title=self.title)
+
+        def page(c, d):
+            c.saveState()
+            c.setFont(self.font, 8)
+            c.setFillColor(colors.HexColor("#666666"))
+            c.drawString(12 * mm, 7 * mm, self.title)
+            c.drawRightString(d.pagesize[0] - 12 * mm, 7 * mm, f"第 {d.page} 頁")
+            c.restoreState()
+
+        build(doc, self.story, page)
+        return buf.getvalue()

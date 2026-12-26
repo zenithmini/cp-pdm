@@ -60,7 +60,7 @@ export function useReschedule(): [(t: { id: number; title: string }, start: stri
         </Button>,
       ]}
     >
-      <Typography.Paragraph>「{ask?.title}」改日期後，下列工作會在它完成前就開始。建議日期依工作天往後推，不含國定假日。</Typography.Paragraph>
+      <Typography.Paragraph>「{ask?.title}」改日期後，下列工作會在它完成前就開始。建議日期依工作天往後推，會跳過週末與國定假日。</Typography.Paragraph>
       {ask && !ask.plan.can_cascade && (
         <Alert type="info" showIcon style={{ marginBottom: 12 }} message="後續工作由別人安排，只能先改這一項，再請主管或專案負責人調整。" />
       )}

@@ -782,6 +782,8 @@ class ReviewPage(BaseModel):
 class ECRIn(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     reason: str = ""
+    before_text: str = ""
+    after_text: str = ""
     description: str = ""
     priority: str = "normal"
     project_id: int | None = None
@@ -791,6 +793,8 @@ class ECRIn(BaseModel):
 class ECRUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     reason: str | None = None
+    before_text: str | None = None
+    after_text: str | None = None
     description: str | None = None
     priority: str | None = None
     project_id: int | None = None
@@ -855,6 +859,8 @@ class ECNBrief(BaseModel):
 
 class ECROut(ECRBrief):
     reason: str
+    before_text: str
+    after_text: str
     description: str
     project: ProjectOut | None
     documents: list[DocRef]

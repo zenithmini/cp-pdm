@@ -17,7 +17,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Feedback, FeedbackAttachment, FeedbackComment, GoLiveItem, Role, User, utcnow
-from app.services import audit, reports
+from app.services import audit, reports, workcal
 from app.services.notify import notify
 
 KINDS = {"issue": "問題", "idea": "建議", "question": "疑問"}
@@ -39,18 +39,10 @@ def is_admin(user: User) -> bool:
     return user.role == Role.admin
 
 
-def add_workdays(d: date, n: int) -> date:
-    while n > 0:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            n -= 1
-    return d
-
-
-def default_due(severity: str, start: date | None = None) -> date | None:
+def default_due(db: Session, severity: str, start: date | None = None) -> date | None:
     start = start or today()
     if severity == "critical":
-        return add_workdays(start, 2)
+        return workcal.load(db).add_workdays(start, 2)
     if severity == "normal":
         return start + timedelta(days=7)
     return None
@@ -187,7 +179,7 @@ def create(db: Session, user: User, data: dict, files: list[tuple[str, str, byte
         body=(data.get("body") or "")[:20000], steps=(data.get("steps") or "")[:20000],
         page_url=(data.get("page_url") or "")[:500], page_title=(data.get("page_title") or "")[:200],
         client_info=(data.get("client_info") or "")[:500], status="new",
-        reporter=user, reporter_id=user.id, due_on=default_due(severity), go_live_item_id=item_id or None,
+        reporter=user, reporter_id=user.id, due_on=default_due(db, severity), go_live_item_id=item_id or None,
         created_at=now, updated_at=now, reporter_seen_at=now,
     )
     db.add(f)
@@ -226,7 +218,7 @@ def update(db: Session, user: User, f: Feedback, data: dict) -> Feedback:
         changes.append(f"嚴重度：{SEVERITIES[f.severity]} → {SEVERITIES[data['severity']]}")
         f.severity = data["severity"]
         if "due_on" not in data and f.status in OPEN:
-            f.due_on = default_due(f.severity, _local_date(f.created_at) if f.created_at else None)
+            f.due_on = default_due(db, f.severity, _local_date(f.created_at) if f.created_at else None)
     if "due_on" in data and data["due_on"] != f.due_on:
         changes.append(f"期限：{f.due_on or '－'} → {data['due_on'] or '－'}")
         f.due_on = data["due_on"]
@@ -318,7 +310,7 @@ def reopen(db: Session, user: User, f: Feedback, reason: str) -> Feedback:
         raise HTTPException(422, "請說明重新開啟的原因")
     old = f.status
     f.status, f.resolved_at, f.duplicate_of_id = "accepted" if f.assignee_id else "new", None, None
-    f.due_on = default_due(f.severity)
+    f.due_on = default_due(db, f.severity)
     f.reminded_on = None
     now = utcnow()
     f.updated_at = now

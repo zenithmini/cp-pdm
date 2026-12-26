@@ -31,58 +31,21 @@ from app.models import (
     WorkTaskTemplate,
     utcnow,
 )
-from app.services import audit, deliverables, permissions, reports
+from app.services import audit, deliverables, permissions, reports, workcal
 from app.services.notify import notify
+from app.services.work_error import TaskError
 
 STATUSES = ["not_started", "in_progress", "in_review", "done", "cancelled"]
 STATUS_LABEL = {"not_started": "未開始", "in_progress": "進行中", "in_review": "待審查", "done": "已完成", "cancelled": "已取消"}
 CLOSED = ("done", "cancelled")
 PRIORITIES = {"high": "優先", "normal": "一般", "low": "可延後"}
 DEFAULT_HOURS = 8.0  # 沒填預估工時的工作以幾小時計
-WEEK_HOURS = 40.0  # 每人每週
-FREE_BELOW = 20.0  # 低於這個時數標示「有空」
+FREE_RATIO = 0.5  # 排定時數低於當週可用時數的這個比例標示「有空」
 STUCK_REVIEW_DAYS = 3  # 送審超過幾個工作天沒簽算卡住
-
-
-class TaskError(Exception):
-    def __init__(self, status: int, detail: str):
-        super().__init__(detail)
-        self.status = status
-        self.detail = detail
 
 
 def today() -> date:
     return deliverables.today()
-
-
-# ---------------------------------------------------------------- 工作天（週一到週五；國定假日與請假在 P106）
-
-
-def next_workday(d: date) -> date:
-    d += timedelta(days=1)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return d
-
-
-def add_workdays(d: date, n: int) -> date:
-    step = 1 if n >= 0 else -1
-    for _ in range(abs(n)):
-        d += timedelta(days=step)
-        while d.weekday() >= 5:
-            d += timedelta(days=step)
-    return d
-
-
-def workdays_between(a: date, b: date) -> int:
-    """a 之後到 b（含）有幾個工作天；b 不晚於 a 時為 0。"""
-    if b <= a:
-        return 0
-    days = (b - a).days
-    n = days // 7 * 5
-    for k in range(days % 7):
-        n += (b - timedelta(days=k)).weekday() < 5
-    return n
 
 
 # ---------------------------------------------------------------- 權限
@@ -620,7 +583,7 @@ def on_released(db: Session, doc: Document, user: User) -> None:
 # ---------------------------------------------------------------- 改日期與順延
 
 
-def _shift_plan(t: WorkTask, start: date | None, due: date | None) -> list[dict]:
+def _shift_plan(t: WorkTask, start: date | None, due: date | None, cal: workcal.Calendar) -> list[dict]:
     """改成新日期後，哪些後續工作要順延。依序往後推，每項算出建議日期。"""
     old_end, end_ = t.due_date or t.start_date, due or start
     if end_ is None or (old_end is not None and end_ <= old_end):
@@ -651,13 +614,13 @@ def _shift_plan(t: WorkTask, start: date | None, due: date | None) -> list[dict]
                     and (q.id == t.id or q.id in plan)]
             if not ends:
                 continue
-            need = next_workday(max(ends))
+            need = cal.next_workday(max(ends))
             cur = s.start_date or s.due_date
             if cur >= need:
                 continue
-            n = max(1, workdays_between(cur, need))
-            ns = add_workdays(s.start_date, n) if s.start_date else None
-            nd = add_workdays(s.due_date, n) if s.due_date else None
+            n = max(1, cal.workdays_between(cur, need))
+            ns = cal.add_workdays(s.start_date, n) if s.start_date else None
+            nd = cal.add_workdays(s.due_date, n) if s.due_date else None
             plan[s.id] = {"id": s.id, "title": s.title, "owner": _u(s.owner), "start_date": s.start_date, "due_date": s.due_date,
                           "new_start": ns, "new_due": nd, "days": n}
             new_end[s.id] = nd or ns
@@ -672,7 +635,7 @@ def reschedule(db: Session, t: WorkTask, user: User, start: date | None, due: da
         raise TaskError(422, f"開始日 {start} 不能晚於完成日 {due}")
     if state_of(t)["status"] in CLOSED:
         raise TaskError(409, "已結束的工作不能改日期")
-    plan = _shift_plan(t, start, due)
+    plan = _shift_plan(t, start, due, workcal.load(db))
     if mode == "preview":
         return plan
     if mode == "cascade" and plan and not can_assign(user, t.project):
@@ -828,15 +791,30 @@ def project_progress(items: list[dict], stages: list[str]) -> dict:
     }
 
 
-def spread_hours(t: dict, first: date, weeks: int) -> list[float]:
+def project_rows(db: Session, projects: list[Project], items: list[dict]) -> list[dict]:
+    """有工作或交付項目的專案與進度；落後的排前面，全部完成的排最後。"""
+    stages: dict[int, list[str]] = defaultdict(list)
+    for m in db.scalars(select(ProjectMilestone).order_by(ProjectMilestone.sort, ProjectMilestone.id)).all():
+        stages[m.project_id].append(m.name)
+    by_project: dict[int, list[dict]] = defaultdict(list)
+    for i in items:
+        if i["project"]:
+            by_project[i["project"]["id"]].append(i)
+    rows = [{"id": p.id, "code": p.code, "name": p.name, "owner": _u(p.owner), **project_progress(by_project[p.id], stages[p.id])}
+            for p in projects if by_project[p.id]]
+    rows.sort(key=lambda r: (r["done"] == r["total"], -r["overdue"], r["expected_end"] or date.max, r["code"]))
+    return rows
+
+
+def spread_hours(t: dict, first: date, weeks: int, cal: workcal.Calendar) -> list[float]:
     """預估工時平均分到開始日至完成日的工作天，回傳各週時數。沒填開始日的依每天 8 小時往前推。"""
     out_ = [0.0] * weeks
     due = t["due_date"]
     if due is None:
         return out_
     h = _weight(t)
-    start = t["start_date"] or add_workdays(due, -(math.ceil(h / 8) - 1))
-    days = [d for k in range((due - start).days + 1) if (d := start + timedelta(days=k)).weekday() < 5] or [due]
+    start = t["start_date"] or cal.add_workdays(due, -(math.ceil(h / 8) - 1))
+    days = cal.workdays(start, due) or [due]
     for d in days:
         w = (d - first).days // 7
         if 0 <= w < weeks:
@@ -844,7 +822,7 @@ def spread_hours(t: dict, first: date, weeks: int) -> list[float]:
     return [round(x, 1) for x in out_]
 
 
-def _stuck_reviews(db: Session, doc_ids: set[int], now: date) -> dict[int, dict]:
+def _stuck_reviews(db: Session, doc_ids: set[int], now: date, cal: workcal.Calendar) -> dict[int, dict]:
     """審核中的圖面 → 送審日與等了幾個工作天。"""
     if not doc_ids:
         return {}
@@ -857,7 +835,7 @@ def _stuck_reviews(db: Session, doc_ids: set[int], now: date) -> dict[int, dict]
     for doc_id, rid, number, created in rows:
         if doc_id in doc_ids:
             on = reports.local(created).date()
-            out_[doc_id] = {"id": rid, "number": number, "submitted_on": on, "days": workdays_between(on, now)}
+            out_[doc_id] = {"id": rid, "number": number, "submitted_on": on, "days": cal.workdays_between(on, now)}
     return out_
 
 
@@ -869,6 +847,7 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
                                .where(True if everything else Project.owner_id == user.id)).all())
     if not everything and not projects:
         raise TaskError(403, "主管總覽只有主管與專案負責人可以看")
+    cal = workcal.load(db)
     pids = None if everything else [p.id for p in projects]
     tasks = load(db, True if everything else WorkTask.project_id.in_(pids))
     items = [{"kind": "task", **brief(t, now)} for t in tasks]
@@ -877,7 +856,7 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
     # 送審太久沒簽
     docs_of = {t.id: [x.document for x in t.documents if not x.reference] + [d.document for d in t.deliverables if d.document] for t in tasks}
     reviewing = {d.id for ds in docs_of.values() for d in ds if d.state == DocState.in_review}
-    reviews = {k: v for k, v in _stuck_reviews(db, reviewing, now).items() if v["days"] > STUCK_REVIEW_DAYS}
+    reviews = {k: v for k, v in _stuck_reviews(db, reviewing, now, cal).items() if v["days"] > STUCK_REVIEW_DAYS}
     show_review = permissions.can(user, "release")
     for i in items:
         rs = [reviews[d.id] for d in docs_of.get(i["id"], []) if d.id in reviews] if i["kind"] == "task" else []
@@ -888,17 +867,7 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
     attention = [i for i in open_ if i["overdue"] or i["blocked"] or i["stuck_review"]]
     attention.sort(key=lambda i: (not i["blocked"], -i["overdue_days"], i["priority"] != "high", i["id"]))
 
-    # 各專案
-    stages: dict[int, list[str]] = defaultdict(list)
-    for m in db.scalars(select(ProjectMilestone).order_by(ProjectMilestone.sort, ProjectMilestone.id)).all():
-        stages[m.project_id].append(m.name)
-    by_project: dict[int, list[dict]] = defaultdict(list)
-    for i in items:
-        if i["project"]:
-            by_project[i["project"]["id"]].append(i)
-    rows = [{"id": p.id, "code": p.code, "name": p.name, "owner": _u(p.owner), **project_progress(by_project[p.id], stages[p.id])}
-            for p in projects if by_project[p.id]]
-    rows.sort(key=lambda r: (r["done"] == r["total"], -r["overdue"], r["expected_end"] or date.max, r["code"]))
+    rows = project_rows(db, projects, items)
 
     # 每人工作量（只算負責人）
     first = now - timedelta(days=now.weekday())
@@ -913,11 +882,16 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
         p["overdue"] += i["overdue"]
         p["unscheduled"] += i["due_date"] is None
         p["no_hours"] += i["hours"] is None
-        p["weeks"] = [round(a + b, 1) for a, b in zip(p["weeks"], spread_hours(i, first, weeks))]
+        p["weeks"] = [round(a + b, 1) for a, b in zip(p["weeks"], spread_hours(i, first, weeks, cal))]
     if everything:  # 手上沒有工作的工程師也列出來，才看得出誰有空
         for u in db.scalars(select(User).where(User.is_active.is_(True), User.role == Role.engineer).options(selectinload(User.groups))).all():
             if u.id not in people and permissions.job_groups(u) and permissions.can(u, "projects", "edit"):
                 people[u.id] = {"owner": _u(u), "open": 0, "overdue": 0, "unscheduled": 0, "no_hours": 0, "weeks": [0.0] * weeks}
+
+    capacity = workcal.available_hours(db, cal, people, first, weeks)
+    for uid, p in people.items():
+        # 請假時數與加班只給主管；專案負責人只看得到「有請假」
+        p["capacity"] = [{**c, "on_leave": c["leave"] > 0, **({} if everything else {"leave": None, "overtime": None})} for c in capacity[uid]]
 
     nxt = first + timedelta(days=7)
     return {
@@ -926,8 +900,8 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
         "attention": attention,
         "projects": rows,
         "weeks": [first + timedelta(days=7 * k) for k in range(weeks)],
-        "week_hours": WEEK_HOURS,
-        "free_below": FREE_BELOW,
+        "free_ratio": FREE_RATIO,
+        "calendar_missing": sorted({first.year, (first + timedelta(days=7 * weeks - 1)).year} - set(workcal.imported_years(db))),
         "default_hours": DEFAULT_HOURS,
         "people": sorted(people.values(), key=lambda p: (-p["weeks"][0], -p["open"], p["owner"]["display_name"])),
         "done_this_week": sorted((i for i in items if i["status"] == "done" and i["done_on"] and first <= i["done_on"] < nxt),

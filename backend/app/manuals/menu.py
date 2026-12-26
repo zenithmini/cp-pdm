@@ -10,6 +10,9 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("tasks", "/tasks", "我的工作", False, "自己負責、協作與派出去的工作；連結圖面的工作會依簽出、送審、發行自動更新狀態。"),
         ("work-overview", "/work-overview", "主管總覽", False,
          "逾期與卡住的工作、各專案進度、每人工作量、本週完成與下週到期。主管看全部，專案負責人看自己的專案。"),
+        ("weekly-reports", "/weekly-reports", "週報", False, "每週自動產生部門與個人週報；同仁補充說明，主管定稿後匯出 Word 或 PDF。"),
+        ("overtime", "/overtime", "加班規劃", False, "登記預計加班的時段與內容，由主管核准；可列印月表與匯出 Excel。"),
+        ("work-calendar", "/work-calendar", "工作行事曆", False, "國定假日、補班日與請假日期；排程與每人可用時數依此計算。"),
         ("projects", "/projects", "專案與分類", False, "專案清單、專案負責人、交付清單、工作、時程與文件分類。"),
     ]),
     ("g-design", "設計開發", [

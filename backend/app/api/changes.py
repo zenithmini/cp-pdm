@@ -47,6 +47,8 @@ def _ecr_out(db, e: ChangeRequest) -> ECROut:
     return ECROut(
         **ECRBrief.build(e).model_dump(),
         reason=e.reason,
+        before_text=e.before_text,
+        after_text=e.after_text,
         description=e.description,
         project=ProjectOut.model_validate(e.project) if e.project else None,
         documents=[DocRef.build(d) for d in e.documents],
@@ -262,6 +264,16 @@ def ecr_checklist_mark(db: DB, user: Editor, ecr_id: int, item_id: str, body: Ch
     from app.services.ai import ecr_ai
 
     return ecr_ai.mark(db, user, _ecr(db, ecr_id), item_id, body.done, body.note)
+
+
+@router.get("/ecr/{ecr_id}/form.pdf")
+def ecr_form_pdf(db: DB, _: CurrentUser, ecr_id: int):
+    from app.api.common import disposition
+    from app.services import ecr_form
+
+    e = _ecr(db, ecr_id)
+    return Response(ecr_form.ecr_pdf(db, e), media_type="application/pdf",
+                    headers={"Content-Disposition": disposition(f"{e.number}_設計變更單.pdf", inline=True)})
 
 
 @router.get("/ecr/{ecr_id}/checklist.xlsx")

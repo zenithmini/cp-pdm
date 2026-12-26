@@ -509,6 +509,7 @@ def _transferable(db: Session, uid: int) -> list[dict]:
 
 
 def _manual(db: Session, u: User) -> list[dict]:
+    from app.models import Overtime
     from app.services import paper_copies
 
     out = []
@@ -527,6 +528,11 @@ def _manual(db: Session, u: User) -> list[dict]:
     out.append({"key": "paper", "label": "持有或借閱中的紙本圖", "hint": "請本人歸還實體圖面，再到紙本圖頁登記",
                 "items": [{"id": c.id, "title": f"{c.number} 持有 {c.copies} 份", "link": "/paper-copies"} for c in copies]
                 + [{"id": lo.id, "title": f"借閱 #{lo.copy_id}（到期 {lo.due_on}）", "link": "/paper-copies"} for lo in loans]})
+    from app.services import overtime
+
+    ots = db.scalars(select(Overtime).where(Overtime.user_id == u.id, Overtime.status == "pending").order_by(Overtime.start_at)).all()
+    out.append({"key": "overtime", "label": "還沒核准的加班規劃", "hint": "請主管在加班規劃頁核准、退回或取消",
+                "items": [{"id": o.id, "title": f"{overtime.label(o)} {o.content[:30]}", "link": overtime.link(o)} for o in ots]})
     return out
 
 

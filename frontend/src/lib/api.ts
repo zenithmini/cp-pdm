@@ -927,6 +927,8 @@ export interface ECNBrief {
 }
 export interface ECR extends ECRBrief {
   reason: string;
+  before_text: string;
+  after_text: string;
   description: string;
   project: Project | null;
   documents: DocRef[];
@@ -1486,6 +1488,8 @@ export interface Dashboard {
     unread: number;
     tasks: number;
     tasks_overdue: number;
+    overtime_to_approve?: number;
+    weekly_to_finalize?: number;
     deliverables: number;
     deliverables_overdue: number;
     transmittals: number;
@@ -2075,6 +2079,13 @@ export interface OverviewItem extends TaskBrief {
   kind: "task" | "deliverable";
   stuck_review?: { id: number | null; number: string; submitted_on: string; days: number } | null;
 }
+/** 每週可用時數。請假與加班時數只給主管，其他人是 null */
+export interface WeekCapacity {
+  hours: number;
+  leave: number | null;
+  overtime: number | null;
+  on_leave: boolean;
+}
 export interface WorkOverview {
   today: string;
   all_projects: boolean;
@@ -2096,10 +2107,12 @@ export interface WorkOverview {
     behind_days: number;
   }[];
   weeks: string[];
-  week_hours: number;
-  free_below: number;
+  /** 排定時數低於可用時數的這個比例標示「有空」 */
+  free_ratio: number;
+  /** 還沒匯入國定假日的年度 */
+  calendar_missing: number[];
   default_hours: number;
-  people: { owner: Person; open: number; overdue: number; unscheduled: number; no_hours: number; weeks: number[] }[];
+  people: { owner: Person; open: number; overdue: number; unscheduled: number; no_hours: number; weeks: number[]; capacity: WeekCapacity[] }[];
   done_this_week: OverviewItem[];
   due_next_week: OverviewItem[];
 }
@@ -10092,4 +10105,130 @@ export interface LubeStats {
   change: number;
   deviation: number;
   points: LubeStatPoint[];
+}
+
+// ---------------------------------------------------------------- P106 工作行事曆、加班規劃、週報
+
+export type LeavePart = "full" | "am" | "pm";
+export const LEAVE_PART: Record<LeavePart, string> = { full: "全天", am: "上午", pm: "下午" };
+export interface CalendarException {
+  day: string;
+  kind: "holiday" | "workday";
+  name: string;
+}
+export interface WorkCalendar {
+  days: CalendarException[];
+  leave: { id: number; day: string; part: LeavePart; user: { id: number; display_name: string } }[];
+  years: number[];
+  is_manager: boolean;
+  can_edit_calendar: boolean;
+}
+export interface CalendarImport {
+  years: number[];
+  days: CalendarException[];
+  warnings: string[];
+  saved: boolean;
+}
+
+export type OvertimeStatus = "pending" | "approved" | "rejected" | "cancelled";
+export const OVERTIME_STATUS: Record<OvertimeStatus, { label: string; color: string }> = {
+  pending: { label: "待核准", color: "orange" },
+  approved: { label: "已核准", color: "green" },
+  rejected: { label: "已退回", color: "red" },
+  cancelled: { label: "已取消", color: "default" },
+};
+export interface Overtime {
+  id: number;
+  user: { id: number; display_name: string };
+  date: string;
+  start: string;
+  end: string;
+  next_day: boolean;
+  break_minutes: number;
+  hours: number;
+  project: { id: number; code: string; name: string } | null;
+  task: { id: number; title: string } | null;
+  content: string;
+  status: OvertimeStatus;
+  decided_by: string | null;
+  decided_at: string | null;
+  reject_reason: string;
+  can_edit: boolean;
+  can_decide: boolean;
+}
+export interface OvertimeMonth {
+  items: Overtime[];
+  totals: { user: { id: number; display_name: string }; count: number; approved: number; pending: number }[];
+  is_manager: boolean;
+  can_decide: boolean;
+}
+
+export interface WeeklyBrief {
+  id: number;
+  title: string;
+  user_id: number | null;
+  period_start: string;
+  cutoff: string;
+  generated_at: string;
+  /** 截止後一小時以上才產生 */
+  late: boolean;
+  automatic: boolean;
+  status: "draft" | "final";
+  finalized_by: string | null;
+  finalized_at: string | null;
+  can_note: boolean;
+  can_finalize: boolean;
+  can_regenerate: boolean;
+}
+export interface WeeklyItem {
+  kind: "task" | "deliverable";
+  id: number;
+  title: string;
+  stage: string;
+  status: TaskStatus;
+  progress: number;
+  project: string;
+  project_id: number | null;
+  owner: string;
+  start_date: string | null;
+  due_date: string | null;
+  done_on: string | null;
+  overdue_days: number;
+  blocked: string;
+  late: boolean;
+}
+export interface WeeklyProject {
+  id: number;
+  code: string;
+  name: string;
+  owner: string;
+  progress: number | null;
+  before: number | null;
+  done: number;
+  total: number;
+  stage: string;
+  expected_end: string | null;
+  overdue: number;
+  blocked: number;
+}
+export interface WeeklyReport extends WeeklyBrief {
+  note: string;
+  manager_note: string;
+  data: Record<"completed" | "overdue" | "blocked" | "ongoing" | "next", WeeklyItem[]> & {
+    released: { id: number; number: string; title: string; revision: string; project: string; by: string; on: string }[];
+    released_total: number;
+    projects: WeeklyProject[];
+    overtime: { name: string; hours: number }[];
+  };
+}
+export interface WeeklyConfig {
+  enabled: boolean;
+  weekday: number;
+  time: string;
+}
+export interface WeeklyList {
+  items: WeeklyBrief[];
+  is_manager: boolean;
+  can_manage: boolean;
+  config: WeeklyConfig;
 }

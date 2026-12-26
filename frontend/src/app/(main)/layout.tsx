@@ -19,6 +19,9 @@ import SideNav from "@/components/SideNav";
 /** 窄螢幕用手指操作，按鈕與輸入框加高到 40 px。 */
 const TOUCH = { token: { controlHeight: 40 } };
 
+// 不能用 undefined：有沒有 theme 會讓 antd 換一層元件，視窗寬度跨過 992 px 時整頁重建，填到一半的內容會不見
+const DESKTOP = {};
+
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -104,7 +107,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider value={user}>
-      <ConfigProvider theme={narrow ? TOUCH : undefined}>
+      <ConfigProvider theme={narrow ? TOUCH : DESKTOP}>
       <Layout hasSider style={{ minHeight: "100vh" }}>
         <SideNav
           userId={user.id}

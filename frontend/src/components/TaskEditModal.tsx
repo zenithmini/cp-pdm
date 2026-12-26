@@ -1,11 +1,11 @@
 "use client";
 
-import { App, Button, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select } from "antd";
+import { Alert, App, Button, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import { useReschedule } from "@/components/TaskShift";
-import { api, TASK_PRIORITY, type Deliverable, type Milestone, type Project, type TaskList, type TaskPriority, type WorkTask } from "@/lib/api";
+import { api, LEAVE_PART, TASK_PRIORITY, type Deliverable, type LeavePart, type Milestone, type Project, type TaskList, type TaskPriority, type WorkTask } from "@/lib/api";
 import { can, canEdit, useCurrentUser } from "@/lib/session";
 
 interface FormValues {
@@ -50,6 +50,10 @@ export default function TaskEditModal({
   const [canAssign, setCanAssign] = useState(false);
   const [reschedule, shiftModal] = useReschedule();
   const pid = Form.useWatch("project_id", form);
+  const ownerId = Form.useWatch("owner_id", form);
+  const dueDay = day(Form.useWatch("due_date", form));
+  const startDay = day(Form.useWatch("start_date", form)) ?? dueDay;
+  const [away, setAway] = useState("");
   const isNew = editing === "new";
   const editor = canEdit(user, "projects");
 
@@ -108,6 +112,27 @@ export default function TaskEditModal({
       stale = true;
     };
   }, [editing, pid]);
+
+  // 這段期間負責人有沒有請假：只提醒，不擋
+  useEffect(() => {
+    setAway("");
+    if (!editing || !ownerId || !dueDay || !startDay || !(canAssign || ownerId === user.id)) return;
+    let stale = false;
+    api<{ on_leave: boolean; days: { day: string; part: LeavePart }[]; due_off: boolean }>(
+      `/api/leave/check?user_id=${ownerId}&start=${startDay}&end=${dueDay}`,
+    )
+      .then((r) => {
+        if (stale) return;
+        const days = r.days.map((d) => `${dayjs(d.day).format("M/D")} ${LEAVE_PART[d.part]}`).join("、");
+        setAway(
+          [r.on_leave ? `負責人這段期間有請假${days ? `：${days}` : ""}` : "", r.due_off ? "完成日是放假日" : ""].filter(Boolean).join("；"),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [editing, ownerId, startDay, dueDay, canAssign, user.id]);
 
   // 沒有派工權限時只能指派給自己
   const owners = canAssign ? people : people.filter((p) => p.id === user.id || (editing && editing !== "new" && p.id === editing.owner.id));
@@ -192,6 +217,7 @@ export default function TaskEditModal({
               </Form.Item>
             </Col>
           </Row>
+          {away && <Alert type="warning" showIcon message={away} style={{ marginBottom: 16 }} data-testid="task-away" />}
           {!projectId && editor && (
             <Form.Item name="project_id" label="專案（選填）">
               <Select

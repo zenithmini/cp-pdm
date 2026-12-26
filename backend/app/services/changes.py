@@ -42,6 +42,8 @@ def create_ecr(
     *,
     title: str,
     reason: str = "",
+    before_text: str = "",
+    after_text: str = "",
     description: str = "",
     priority: str = "normal",
     project_id: int | None = None,
@@ -52,6 +54,8 @@ def create_ecr(
     ecr = ChangeRequest(
         title=title,
         reason=reason,
+        before_text=before_text,
+        after_text=after_text,
         description=description,
         priority=priority,
         project_id=project_id,

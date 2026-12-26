@@ -11,7 +11,7 @@ from app.api.common import disposition
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import Deliverable, DocType, Project, WorkTask
 from app.schemas import ProjectOut
-from app.services import audit, deliverables, work_tasks
+from app.services import audit, deliverables, overtime, work_tasks
 from app.services.deliverables import DeliverableError
 
 router = APIRouter(prefix="/api", tags=["deliverables"])
@@ -245,6 +245,7 @@ def run_reminders(db: DB, user: Admin):
 
     stats = deliverables.send_reminders(db)
     stats.update(work_tasks.send_reminders(db))
+    stats.update(overtime.send_reminders(db))
     stats.update(transmittals.send_reminders(db))
     stats.update(numbering.send_reminders(db))
     stats.update(periodic_review.send_reminders(db))

@@ -693,6 +693,9 @@ class ChangeRequest(Base):
     title: Mapped[str] = mapped_column(String(255))
     reason: Mapped[str] = mapped_column(Text, default="")
     description: Mapped[str] = mapped_column(Text, default="")
+    # P106 設計變更單：變更前、變更後
+    before_text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    after_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     priority: Mapped[str] = mapped_column(String(16), default="normal")  # low / normal / high / urgent
     status: Mapped[ECRStatus] = mapped_column(_enum(ECRStatus), default=ECRStatus.draft, index=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True)
@@ -5371,3 +5374,86 @@ class LubeRecordItem(Base):
     record: Mapped[LubeRecord] = relationship(back_populates="items")
     oil: Mapped[LubeOil | None] = relationship()
     by: Mapped[User | None] = relationship()
+
+
+# ---------------------------------------------------------------- P106 工作行事曆、加班規劃、週報
+
+
+class CalendarDay(Base):
+    """例外日：平日放假（holiday）或週末補班（workday）。沒列到的依週一到週五。"""
+
+    __tablename__ = "calendar_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # holiday / workday
+    name: Mapped[str] = mapped_column(String(100), default="")
+
+
+class LeaveDay(Base):
+    """請假日期，只用來算工作量與排程；不記假別與原因。"""
+
+    __tablename__ = "leave_days"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_leave_day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    part: Mapped[str] = mapped_column(String(4), default="full")  # full / am / pm
+
+    user: Mapped[User] = relationship()
+
+
+class Overtime(Base):
+    """加班規劃。時間是公司當地時間（不含時區），跨日整筆歸開始日。"""
+
+    __tablename__ = "overtimes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime)
+    break_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("work_tasks.id", ondelete="SET NULL"), index=True)
+    content: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending / approved / rejected / cancelled
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reject_reason: Mapped[str] = mapped_column(Text, default="")
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
+    project: Mapped[Project | None] = relationship()
+    task: Mapped["WorkTask | None"] = relationship()
+
+    @property
+    def minutes(self) -> int:
+        return int((self.end_at - self.start_at).total_seconds() // 60) - self.break_minutes
+
+
+class WeeklyReport(Base):
+    """週報。data 是產生當時的快照，定稿後不再變動。"""
+
+    __tablename__ = "weekly_reports"
+    __table_args__ = (UniqueConstraint("target", "cutoff", name="uq_weekly_report"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target: Mapped[str] = mapped_column(String(16), index=True)  # dept / u<使用者 id>
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    automatic: Mapped[bool] = mapped_column(Boolean, default=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")  # 本人說明
+    manager_note: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(8), default="draft", index=True)  # draft / final
+    finalized_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User | None] = relationship(foreign_keys=[user_id])
+    finalized_by: Mapped[User | None] = relationship(foreign_keys=[finalized_by_id])

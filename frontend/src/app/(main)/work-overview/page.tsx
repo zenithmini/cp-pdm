@@ -195,7 +195,7 @@ export default function WorkOverviewPage() {
           dataSource={data.people}
           pagination={{ pageSize: 20, hideOnSinglePage: true, size: "small" }}
           locale={{ emptyText: "沒有未完成的工作" }}
-          scroll={{ x: 820 }}
+          scroll={{ x: 880 }}
           columns={[
             { title: "負責人", width: 110, render: (_, p) => p.owner.display_name },
             {
@@ -209,23 +209,28 @@ export default function WorkOverviewPage() {
             },
             ...data.weeks.map((w, k) => ({
               title: w === thisWeek ? "本週" : `${dayjs(w).format("M/D")} 週`,
-              width: 96,
+              width: 104,
               render: (_: unknown, p: WorkOverview["people"][number]) => {
                 const h = p.weeks[k];
-                const over = h > data.week_hours;
+                const cap = p.capacity[k];
+                const over = h > cap.hours;
                 return (
                   <div>
                     <Progress
-                      percent={Math.min(100, (h / data.week_hours) * 100)}
+                      percent={cap.hours ? Math.min(100, (h / cap.hours) * 100) : h ? 100 : 0}
                       showInfo={false}
                       size={[80, 6]}
                       strokeColor={over ? RED : undefined}
                       style={{ marginBottom: 0, lineHeight: 1 }}
                     />
                     <span style={{ fontSize: 12, color: over ? RED : undefined, fontWeight: over ? 600 : undefined }}>
-                      {h}
-                      {over ? " 過滿" : h < data.free_below ? " 有空" : ""}
+                      {h}／{cap.hours}
+                      {over ? " 過滿" : cap.hours > 0 && h < cap.hours * data.free_ratio ? " 有空" : ""}
                     </span>
+                    {cap.on_leave && (
+                      <div style={{ fontSize: 12, color: "#8c8c8c" }}>{cap.leave === null ? "有請假" : `請假 ${cap.leave}`}</div>
+                    )}
+                    {!!cap.overtime && <div style={{ fontSize: 12, color: "#8c8c8c" }}>加班 {cap.overtime}</div>}
                   </div>
                 );
               },
@@ -241,8 +246,9 @@ export default function WorkOverviewPage() {
           ]}
         />
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          預估工時平均分到開始日至完成日的週一到週五，每週以 {data.week_hours} 小時為滿；沒填工時的以 {data.default_hours}{" "}
-          小時計。只算負責人，不含協作者；逾期的時數算在原本那幾週，請看「逾期」件數。還沒扣國定假日與請假。
+          每格是「排定／可用」時數。可用時數＝工作天 × 8 小時，扣掉請假、加上已核准的加班。預估工時平均分到開始日至完成日的工作天，沒填工時的以{" "}
+          {data.default_hours} 小時計。只算負責人，不含協作者；逾期的時數算在原本那幾週，請看「逾期」件數。
+          {data.calendar_missing.length > 0 && `${data.calendar_missing.join("、")} 年還沒匯入國定假日，只扣週末。`}
         </Typography.Text>
       </Card>
 

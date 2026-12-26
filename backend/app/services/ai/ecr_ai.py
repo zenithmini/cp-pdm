@@ -122,6 +122,8 @@ def _context(db: Session, e: ChangeRequest, imp: dict) -> str:
     lines = [f"ECR {e.number or '（未編號）'} {e.title}", f"優先順序：{pri}"]
     if e.reason:
         lines.append(f"變更原因：{e.reason}")
+    if e.before_text or e.after_text:
+        lines.append(f"變更前：{e.before_text or '（未填）'}\n變更後：{e.after_text or '（未填）'}")
     if e.description:
         lines.append(f"變更內容：{e.description}")
     lines.append("受影響文件：")

@@ -1,7 +1,7 @@
 "use client";
 
 import { PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Checkbox, Form, Input, Modal, Segmented, Select, Space, Table, Tag, Typography } from "antd";
+import { App, Button, Card, Checkbox, Col, Form, Input, Modal, Row, Segmented, Select, Space, Table, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -217,6 +217,18 @@ function Changes() {
               <Form.Item name="reason" label="變更原因">
                 <Input.TextArea rows={2} placeholder="例如：組裝干涉、客戶要求、降低成本" />
               </Form.Item>
+              <Row gutter={12}>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="before_text" label="變更前">
+                    <Input.TextArea rows={3} placeholder="例如：油孔孔徑 4 mm" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12}>
+                  <Form.Item name="after_text" label="變更後">
+                    <Input.TextArea rows={3} placeholder="例如：油孔孔徑 6 mm" />
+                  </Form.Item>
+                </Col>
+              </Row>
               <Space style={{ width: "100%" }} styles={{ item: { flex: 1 } }}>
                 <Form.Item name="priority" label="優先順序">
                   <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
