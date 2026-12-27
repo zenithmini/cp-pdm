@@ -115,7 +115,8 @@ def test_slides_from_two_answers(client, admin, lib, bot):  # noqa: F811
     d = ok(client.post(f"{A}/{cid}/slides/outline", headers=admin, json={"turn_ids": ids}))
     assert len(d["slides"]) == 4 and d["checks"] and d["dropped"] == 0 and len(d["pictures"]) == 1
     assert d["sources"][0]["has_page"] is True and "STD-001" in d["sources"][0]["label"]
-    body = {"turn_ids": ids, "title": "螺栓鎖附", "subtitle": d["subtitle"], "slides": d["slides"], "sources": [1], "pictures": [d["pictures"][0]["key"]]}
+    body = {"turn_ids": ids, "title": "螺栓鎖附", "subtitle": d["subtitle"], "slides": d["slides"],
+            "sources": [1], "pictures": [d["pictures"][0]["key"]]}
     r = client.post(f"{A}/{cid}/slides", headers=admin, json=body)
     assert r.status_code == 200, r.text
     prs = Presentation(io.BytesIO(r.content))
@@ -131,6 +132,10 @@ def test_slides_from_two_answers(client, admin, lib, bot):  # noqa: F811
            if r_.font.color and r_.font.color.type and str(r_.font.color.rgb) == "CF1322"]
     assert "40 N·m" in red and "25 N·m" not in red
     assert prs.slides[1].shapes.title.text == "鎖附扭力"
+    # 圖形編號重複時 PowerPoint 會要求修復檔案
+    for part in [*prs.slides, *prs.slide_layouts, prs.slide_master]:
+        used = [sh.shape_id for sh in part.shapes]
+        assert len(used) == len(set(used))
 
     for bad in ({"turn_ids": []}, {"slides": []}, {"title": ""}, {"sources": [9]}, {"slides": [{"title": "x", "points": ["1"] * 5}]},
                 {"slides": [{"title": "x", "points": ["長" * 81]}]}, {"slides": [{"title": "x", "points": ["a"]}] * 13}):

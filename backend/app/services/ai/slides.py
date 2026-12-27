@@ -311,6 +311,8 @@ def _setup():
         s.fill.fore_color.rgb = RGBColor(0xEB, 0x5F, 0x09)
         s.line.fill.background()
         s._element.remove(s._element.find("{http://schemas.openxmlformats.org/presentationml/2006/main}style"))
+        s._element.nvSpPr.cNvPr.set("id", "900")  # 編號在同一個佈局裡不能重複，否則 PowerPoint 會要求修復
+        s.name = "橘色線"
         lay.shapes._spTree.append(s._element)
 
     tmp = prs.slides.add_slide(only)
@@ -413,6 +415,9 @@ def build(title: str, subtitle: str, slides: list[dict], sources: list[dict], pi
             r.text = f"[{x['n']}] {source_label(x)}"
             r.font.size = Pt(16)
         finish(s, n)
+    package = prs.part.package
+    for rid in [k for k, r in package._rels.items() if r.reltype.endswith("/thumbnail")]:  # 預設範本的縮圖，內容不對
+        package._rels.pop(rid)
     prs.core_properties.title, prs.core_properties.author = title, author
     buf = io.BytesIO()
     prs.save(buf)
