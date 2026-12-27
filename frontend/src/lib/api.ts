@@ -1264,6 +1264,99 @@ export interface ManualPayload {
   attachments: string[];
   target: { type: string; id: number; key?: string; kind?: string } | null;
 }
+// P107：AI 助理對話
+export type AiPrefer = "auto" | "local" | "cloud";
+export type AiTargetType = "document" | "project" | "ecr" | "quality";
+export interface ChatSource {
+  n: number;
+  type: KnowledgeType | "project";
+  type_label: string;
+  id: number;
+  number: string;
+  title: string;
+  link: string;
+  page?: number | null;
+  text: string;
+  status_label?: string;
+  document_id?: number;
+  version_id?: number;
+  revision?: string;
+  outdated: boolean;
+}
+export interface ChatImage {
+  version_id: number;
+  document_id?: number;
+  page: number;
+  box: number[] | null;
+  label: string;
+  link?: string;
+  url: string;
+  outdated?: boolean;
+}
+export interface ChatTurn {
+  id: number;
+  conversation_id: number;
+  question: string;
+  prefer: AiPrefer;
+  status: "queued" | "running" | "done" | "error" | "cancelled";
+  stage: "" | "search" | "answer";
+  answer: string;
+  error: string;
+  notice: string;
+  sources: ChatSource[];
+  cited: number[];
+  checks: { text: string; kind: "number" | "model" | "standard" }[];
+  manual: ManualPayload | null;
+  provider: string;
+  model: string;
+  cloud: boolean;
+  data_labels: string;
+  rating: "" | "good" | "bad";
+  reported: boolean;
+  hidden: string | null;
+  images: ChatImage[];
+  created_at: string;
+}
+export interface ChatBrief {
+  id: number;
+  title: string;
+  target_type: AiTargetType | "";
+  target_id: number | null;
+  updated_at: string;
+}
+export interface ChatScope {
+  types: KnowledgeType[];
+  project_id: number | null;
+  open_only: boolean;
+}
+export interface ChatConversation extends ChatBrief {
+  scope: ChatScope;
+  target_title: string;
+  cloud_locked: boolean;
+  locked_by: string;
+  turns: ChatTurn[];
+}
+export interface ChatStats {
+  days: number;
+  questions: number;
+  not_found: number;
+  errors: number;
+  good: number;
+  bad: number;
+  cloud: number;
+  reports: {
+    id: number;
+    user: string;
+    reported_at: string;
+    done: boolean;
+    note: string;
+    question: string;
+    hidden: string | null;
+    answer: string;
+    sources: ChatSource[];
+    checks: ChatTurn["checks"];
+  }[];
+}
 export interface AiSource {
   n: number;
   document_id: number;

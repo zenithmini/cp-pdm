@@ -35,6 +35,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
+import AskAiButton from "@/components/ai/AskAiButton";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -384,6 +385,7 @@ function ProjectDetail() {
           {project.code} {project.name}
         </Space>
       }
+      extra={<AskAiButton target={{ type: "project", id: project.id, title: `${project.code} ${project.name}` }} />}
     >
       <Tabs
         activeKey={tab}

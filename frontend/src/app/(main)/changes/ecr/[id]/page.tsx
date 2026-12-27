@@ -2,6 +2,7 @@
 
 import { ArrowLeftOutlined, EditOutlined, FileAddOutlined, PrinterOutlined, SendOutlined } from "@ant-design/icons";
 import { App, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Spin, Table, Tag } from "antd";
+import AskAiButton from "@/components/ai/AskAiButton";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -115,6 +116,7 @@ export default function ECRPage() {
             <Button icon={<PrinterOutlined />} href={authUrl(`/api/changes/ecr/${e.id}/form.pdf`)} target="_blank" data-testid="ecr-form">
               列印設計變更單
             </Button>
+            <AskAiButton target={{ type: "ecr", id: e.id, title: `${e.number ?? ""} ${e.title}`.trim() }} />
             {canEdit(user) && <LessonFromSource sourceType="ecr" sourceId={e.id} />}
             {editable && (
               <>

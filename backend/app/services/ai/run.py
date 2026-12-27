@@ -75,6 +75,7 @@ def run(
         )
     )
     db.flush()
+    result.cloud = policy.outbound(name)
     return result
 
 

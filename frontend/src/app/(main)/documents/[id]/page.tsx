@@ -18,6 +18,7 @@ import {
   ScanOutlined,
 } from "@ant-design/icons";
 import { Alert, App, Badge, Button, Card, Descriptions, Popconfirm, Space, Spin, Table, Tabs, Tag, Tooltip, Typography } from "antd";
+import AskAiButton from "@/components/ai/AskAiButton";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -264,6 +265,7 @@ export default function DocumentPage() {
         }
         extra={
           <Space wrap>
+            <AskAiButton target={{ type: "document", id: doc.id, title: `${doc.doc_number ?? ""} ${doc.title}`.trim() }} />
             {editable && !doc.checkout && (
               <Button icon={<LockOutlined />} loading={busy} onClick={() => act("checkout", "已簽出，現在只有你能簽入新版")}>
                 簽出

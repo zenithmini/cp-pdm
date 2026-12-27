@@ -74,7 +74,7 @@ def reindex_document(db: Session, doc_id: int) -> str:
     v.indexed_at = utcnow()
     db.flush()
     cfg = ai_settings.get(db)
-    data = [policy.doc_class(doc)]
+    data = [policy.passage_class(doc)]
     if chunks and cfg["embedding"]["enabled"] and policy.may_embed(cfg, data):
         try:
             from app.services.ai.run import embed

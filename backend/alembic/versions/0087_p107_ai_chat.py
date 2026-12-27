@@ -60,6 +60,7 @@ def upgrade() -> None:
         sa.Column('rating', sa.String(8), nullable=False),
         sa.Column('report_note', sa.Text(), nullable=False),
         sa.Column('reported_at', TS),
+        sa.Column('report_done_at', TS),
         sa.Column('created_at', TS, nullable=False),
         sa.Column('beat_at', TS, nullable=False),
         sa.Column('completed_at', TS),

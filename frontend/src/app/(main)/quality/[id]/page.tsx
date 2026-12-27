@@ -38,6 +38,7 @@ import {
   Typography,
   Upload,
 } from "antd";
+import AskAiButton from "@/components/ai/AskAiButton";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -546,6 +547,7 @@ export default function QualityIssuePage() {
         <Button icon={<FilePdfOutlined />} href={authUrl(`/api/quality/issues/${x.id}/report.pdf?inline=true`)} target="_blank" data-testid="qi-pdf">
           8D 報告 PDF
         </Button>
+        <AskAiButton target={{ type: "quality", id: x.id, title: `${x.number} ${x.title}` }} />
       </Space>
 
       <Card

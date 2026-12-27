@@ -77,3 +77,136 @@ button:focus-visible,
     min-width: 88px;
   }
 }
+
+/* AI 助理對話（P107） */
+.chat-page {
+  display: flex;
+  gap: 16px;
+  height: calc(100dvh - 112px);
+  min-height: 420px;
+}
+.chat-side {
+  flex: 0 0 280px;
+  overflow-y: auto;
+}
+.chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-main > .ant-card-body {
+  flex: 1;
+  min-height: 0;
+}
+.chat-panel {
+  height: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+.chat-turns {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--cp-head);
+}
+.chat-turn:last-of-type {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.chat-question {
+  background: var(--cp-mist);
+  border-left: 3px solid var(--cp-orange);
+  padding: 8px 12px;
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-answer {
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.chat-answer > :first-child {
+  margin-top: 0;
+}
+.chat-answer h1,
+.chat-answer h2,
+.chat-answer h3 {
+  font-size: 16px;
+  margin: 16px 0 8px;
+}
+.chat-answer p,
+.chat-answer ul,
+.chat-answer ol {
+  margin: 0 0 8px;
+}
+.chat-answer table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+.chat-answer th,
+.chat-answer td {
+  border: 1px solid #d9d9d9;
+  padding: 4px 10px;
+  text-align: left;
+}
+.chat-answer th {
+  background: var(--cp-mist);
+}
+.chat-answer mark {
+  background: #fff1f0;
+  color: #cf1322;
+  padding: 0 2px;
+  border-bottom: 1px dashed #cf1322;
+}
+.chat-actions {
+  margin-left: -4px;
+}
+.chat-thumb {
+  height: 88px;
+  max-width: 160px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid #d9d9d9;
+}
+.chat-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.chat-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-item {
+  padding: 4px 0 !important;
+}
+.chat-item-main {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-item-on {
+  background: var(--cp-tint);
+}

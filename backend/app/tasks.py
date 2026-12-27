@@ -224,7 +224,26 @@ def knowledge_purge_task() -> int:
     from app.services import knowledge_log
 
     with SessionLocal() as db:
+        from app.services.ai import chat
+
+        chat.expire_stale(db)
+        chat.purge(db)
         return knowledge_log.purge(db)
+
+
+@celery_app.task(name="pdm.ai_turn")
+def ai_turn_task(turn_id: int) -> str:
+    from app.services.ai.chat import run_turn
+
+    return run_turn(turn_id)
+
+
+def schedule_ai_turn(turn_id: int) -> None:
+    """背景回答一則提問（P107）；重複送達時第二次會直接跳過。"""
+    if settings.task_mode == "inline":
+        ai_turn_task(turn_id)
+    else:
+        ai_turn_task.delay(turn_id)
 
 
 @celery_app.task(name="pdm.ai_search_text")

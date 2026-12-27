@@ -61,6 +61,7 @@ ROUTER_MODULE = {
     "timesheets": "timesheet",
     "reports": "reports",
     "ai": "ai",
+    "ai_chat": "ai",
 }
 
 # 路徑例外（method 用 * 代表全部）；由上往下第一個符合的為準
@@ -86,7 +87,7 @@ PATH_MODULE: list[tuple[str, str, str]] = [
 # 「可看」就能用的非 GET
 WRITE_AT_VIEW: list[str] = [
     # 查詢、試算、預覽：不寫入模組資料
-    r"/api/ai/ask", r"/api/knowledge/(ask|saved.*|click)", r"/api/bom/resolve", r"/api/impact",
+    r"/api/ai/ask", r"/api/ai/chat.*", r"/api/knowledge/(ask|saved.*|click)", r"/api/bom/resolve", r"/api/impact",
     r"/api/(clamp|preload|lube)/\{\w+\}/preview", r"/api/index-comp/preview", r"/api/cam-cases/similar", r"/api/dfm/rules/test",
     r"/api/fmeas/ap", r"/api/machines/\{mid\}/params/parse", r"/api/mech-calc/\{tool\}/(compute|cam-export)",
     r"/api/documents/\{doc_id\}/options/validate", r"/api/documents/\{doc_id\}/versions/\{vid\}/geometry",

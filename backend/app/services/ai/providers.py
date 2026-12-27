@@ -55,6 +55,7 @@ class AiResult:
     output_tokens: int = 0
     provider: str = ""
     model: str = ""
+    cloud: bool = False  # 由 run() 填：有沒有送到公司外面
 
 
 def override(name: str, provider: "Provider | None") -> None:

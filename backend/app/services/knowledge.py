@@ -41,13 +41,10 @@ from app.models import (
     User,
     VersionPage,
 )
-from app.services import audit, permissions
+from app.services import permissions
 from app.services.ai import policy
 from app.services.ai import settings as ai_settings
 from app.services.ai.index import hit_count
-from app.services.ai.providers import AiError, ManualPrompt
-from app.services.ai.qa import manual_payload
-from app.services.ai.run import run
 from app.services.ai.text import bm25_rank, query_terms
 from app.services.content import is_latest_version
 from app.services.versioning import VersioningError
@@ -55,7 +52,6 @@ from app.services.versioning import VersioningError
 log = logging.getLogger("pdm.knowledge")
 
 CAND_LIMIT = 300
-ASK_SOURCES = 10
 
 SOURCES = {
     "document": "文件",
@@ -75,13 +71,6 @@ SOURCES = {
 DOC_STATE = {"in_work": "工作中", "in_review": "審核中", "released": "已發行", "obsolete": "作廢"}
 ECR_STATUS = {"draft": "草稿", "in_review": "審核中", "approved": "已核准", "rejected": "退回", "closed": "結案", "returned": "退回修改"}
 ECN_STATUS = {"open": "進行中", "closed": "結案"}
-
-SYSTEM = (
-    "你是機械設計單位（滾齒凸輪轉台、搖擺頭等精密機構）的設計知識助理，用繁體中文（台灣用語）回答。"
-    "只根據提供的參考資料回答：設計經驗、品質異常 8D、ECR／ECN、現場回報、DFMEA、試作問題、設計審查待辦、計算書與文件內容。"
-    "先直接回答問題，再整理類似案例：當時的現象、原因與對策，以及相關的圖號、計算或規範。"
-    "每個重點都要用 [n] 標示出處；資料沒有提到的就說「參考資料中沒有找到」，不要自行推測規格數值。"
-)
 
 
 def fail(status: int, msg: str):
@@ -463,7 +452,7 @@ def _keyword(q: str, f: Filters, hits: list[Hit]) -> list[tuple[Hit, float]]:
     return sorted([(h, sc) for h, sc in zip(hits, scores) if sc > 0], key=lambda x: (-x[1], x[0].type, -x[0].id))
 
 
-def _rank(db: Session, q: str, f: Filters, types: list[str], semantic: bool = False, outside: bool = True) -> tuple[list[tuple[Hit, float]], dict[str, int], dict]:
+def _rank(db: Session, q: str, f: Filters, types: list[str], semantic: bool = False, outside: bool = True) -> tuple[list[tuple[Hit, float]], dict, dict]:
     """關鍵字（含同義詞）排序；semantic 時再與向量最相近的記錄以 RRF 融合。回傳（結果, 各來源筆數, 語意資訊）。"""
     hits: list[Hit] = []
     for t in types:
@@ -582,27 +571,7 @@ def _source_text(h: Hit) -> str:
 
 
 def ask(db: Session, user: User, q: str, types=None, project_id: int | None = None, open_only: bool = False) -> dict:
-    q = (q or "").strip()
-    if not q:
-        fail(422, "請輸入問題")
-    f = _filters(db, q, project_id, open_only)
-    ranked = _rank(db, q, f, _types(types), semantic=True)[0] if f.terms else []
-    top = ranked[:ASK_SOURCES]
-    sources_ = [_out(h, s, f.terms, n=i + 1) for i, (h, s) in enumerate(top)]
-    audit.log(db, user, "knowledge_ask", "knowledge", None, question=q[:200], sources=len(sources_))
-    if not top:
-        db.commit()
-        return {"answer": "設計知識中沒有找到相關資料。請換個說法，或放寬來源與篩選條件。", "sources": [], "cited": []}
-    parts = [{"kind": "source", "title": f"[{i + 1}] {SOURCES[h.type]} {h.number} {h.title}".strip(), "text": _source_text(h)}
-             for i, (h, _) in enumerate(top)]
-    parts.append({"kind": "text", "text": f"問題：{q}"})
-    try:
-        result = run(db, user, "ask", SYSTEM, parts, cite=True, max_tokens=4000, data={policy.hit_class(h.type, h.extra) for h, _ in top})
-    except ManualPrompt as m:
-        db.commit()
-        return {"answer": "", "sources": sources_, "cited": [], "manual": manual_payload(m, "ask")}
-    except AiError:
-        db.commit()
-        raise
-    db.commit()
-    return {"answer": result.text, "sources": sources_, "cited": result.cited, "provider": result.provider, "model": result.model}
+    """問一次、不留對話；和 AI 助理用同一套找資料、管控與數字核對（P107）。"""
+    from app.services.ai import chat
+
+    return chat.answer_once(db, user, q or "", "knowledge_ask", types=_types(types), project_id=project_id, open_only=open_only)

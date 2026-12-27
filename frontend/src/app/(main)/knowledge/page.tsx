@@ -6,17 +6,14 @@ import type { Dayjs } from "dayjs";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import ManualPromptModal from "@/components/ai/ManualPromptModal";
 import KnowledgeStats from "@/components/KnowledgeStats";
 import KnowledgeSynonyms from "@/components/KnowledgeSynonyms";
 import {
   api,
-  type KnowledgeAnswer,
   type KnowledgeHit,
   type KnowledgeSaved,
   type KnowledgeSearch,
   type KnowledgeType,
-  type ManualPayload,
   type Project,
 } from "@/lib/api";
 import { aiModeText, useAiStatus } from "@/lib/ai";
@@ -59,32 +56,6 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
 }
 
 /** 答案中的 [1]、[2, 3] 變成可點的出處 */
-function AnswerText({ text, sources }: { text: string; sources: KnowledgeHit[] }) {
-  const parts = text.split(/(\[\d+(?:\s*[,，、]\s*\d+)*\])/g);
-  return (
-    <Typography.Paragraph style={{ whiteSpace: "pre-wrap", fontSize: 15 }} data-testid="kb-answer">
-      {parts.map((p, i) => {
-        const m = p.match(/^\[(.+)\]$/);
-        if (!m) return <span key={i}>{p}</span>;
-        return (
-          <sup key={i}>
-            {m[1].split(/[,，、]/).map((x) => {
-              const s = sources.find((src) => src.n === Number(x.trim()));
-              return s ? (
-                <Link key={x} href={s.link} title={`${s.type_label} ${s.number} ${s.title}`} style={{ marginInline: 2 }}>
-                  [{s.n}]
-                </Link>
-              ) : (
-                <span key={x}>[{x}]</span>
-              );
-            })}
-          </sup>
-        );
-      })}
-    </Typography.Paragraph>
-  );
-}
-
 function HitItem({ h, terms, cited, onOpen }: { h: KnowledgeHit; terms: string[]; cited?: boolean; onOpen?: () => void }) {
   return (
     <List.Item data-testid="kb-hit" data-type={h.type} data-match={h.match}>
@@ -173,9 +144,6 @@ function SearchTab() {
   const [data, setData] = useState<KnowledgeSearch | null>(null);
   const [all, setAll] = useState<KnowledgeSearch | null>(null); // 不分來源的筆數（標籤列用）
   const [loading, setLoading] = useState(false);
-  const [answer, setAnswer] = useState<KnowledgeAnswer | null>(null);
-  const [asking, setAsking] = useState(false);
-  const [manual, setManual] = useState<ManualPayload | null>(null);
 
   useEffect(() => {
     api<{ key: KnowledgeType; label: string }[]>("/api/knowledge/sources").then(setSources).catch(() => {});
@@ -224,7 +192,6 @@ function SearchTab() {
   useEffect(() => {
     load();
   }, [load]);
-  useEffect(() => setAnswer(null), [q0]);
 
   function go(v: string, ts: KnowledgeType[] = types) {
     const q = v.trim();
@@ -290,20 +257,13 @@ function SearchTab() {
       </Card>
     );
 
-  async function ask() {
-    setAsking(true);
-    try {
-      const r = await api<KnowledgeAnswer>("/api/knowledge/ask", {
-        method: "POST",
-        json: { q: q0, types, project_id: projectId ?? null, open_only: openOnly },
-      });
-      setAnswer(r);
-      if (r.manual) setManual(r.manual);
-    } catch (e) {
-      message.error((e as Error).message);
-    } finally {
-      setAsking(false);
-    }
+  /** 帶著目前的搜尋條件到 AI 助理提問，可以接著追問（P107） */
+  function ask() {
+    const p = new URLSearchParams({ q: q0, ask: "1" });
+    if (types.length) p.set("types", types.join(","));
+    if (projectId) p.set("project", String(projectId));
+    if (openOnly) p.set("open", "1");
+    router.push(`/ai?${p}`);
   }
 
   const aiOff = status?.features.ask.mode === "off";
@@ -437,43 +397,19 @@ function SearchTab() {
               extra={status && <Tag color={aiOff ? "default" : "purple"}>{aiModeText(status, "ask")}</Tag>}
             >
               {aiOff ? (
-                <Alert type="info" showIcon message="AI 尚未開啟，請洽管理員在「AI 設定」的「規範問答」選擇供應者。" />
+                <Alert type="info" showIcon message="AI 尚未開啟，請洽管理員在「AI 設定」的「問答」選擇供應者。" />
               ) : (
                 <Space direction="vertical" style={{ width: "100%" }}>
-                  <Typography.Text type="secondary">把最相關的 10 筆交給 AI，整理答案與類似案例，並標示出處。</Typography.Text>
-                  <Button type="primary" icon={<RobotOutlined />} loading={asking} onClick={ask} disabled={!data?.total} data-testid="kb-ask">
+                  <Typography.Text type="secondary">用目前的搜尋條件請 AI 整理答案與類似案例，標示出處，還可以接著追問。</Typography.Text>
+                  <Button type="primary" icon={<RobotOutlined />} onClick={ask} disabled={!data?.total} data-testid="kb-ask">
                     AI 彙整
                   </Button>
                 </Space>
-              )}
-              {answer && (
-                <div style={{ marginTop: 16 }}>
-                  {answer.manual ? (
-                    <Space direction="vertical">
-                      <Typography.Text>手動模式：已整理好提示與 {answer.sources.length} 筆參考資料。</Typography.Text>
-                      <Button onClick={() => setManual(answer.manual!)}>開啟提示</Button>
-                    </Space>
-                  ) : (
-                    <AnswerText text={answer.answer} sources={answer.sources} />
-                  )}
-                  {answer.sources.length > 0 && (
-                    <List
-                      size="small"
-                      header={<Typography.Text type="secondary">出處</Typography.Text>}
-                      dataSource={answer.sources}
-                      renderItem={(h) => <HitItem h={h} terms={terms} cited={answer.cited.includes(h.n ?? -1)} />}
-                    />
-                  )}
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    AI 只根據上列資料整理；數值與對策請回原始資料確認。
-                  </Typography.Text>
-                </div>
               )}
             </Card>
           </Col>
         </Row>
       )}
-      <ManualPromptModal payload={manual} onClose={() => setManual(null)} />
       <Modal open={saving} title="收藏這個搜尋" okText="收藏" onOk={saveSearch} onCancel={() => setSaving(false)} destroyOnClose>
         <Form form={saveForm} layout="vertical">
           <Form.Item name="title" label="名稱" extra="例如：轉塔滾子預壓怎麼調">

@@ -1011,6 +1011,7 @@ class AiTurn(Base):
     rating: Mapped[str] = mapped_column(String(8), default="")  # good / bad
     report_note: Mapped[str] = mapped_column(Text, default="")
     reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    report_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 主管處理完
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)  # 處理中會持續更新，停太久視為中斷
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

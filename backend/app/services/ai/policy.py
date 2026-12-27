@@ -59,6 +59,12 @@ def doc_class(doc: Document | DocType | str) -> str:
     return _DOC.get(t, "drawing")
 
 
+def passage_class(doc: Document) -> str:
+    """段落索引裡的文件：不是規範、型錄卻有索引的，是掛在外購件上的規格書；圖面與模型仍算圖面。"""
+    c = doc_class(doc)
+    return "catalog" if c == "drawing" and doc.doc_type in (DocType.other, DocType.form) else c
+
+
 def hit_class(kind: str, extra: dict | None = None) -> str:
     """設計知識搜尋結果的類別。"""
     if kind == "document":
