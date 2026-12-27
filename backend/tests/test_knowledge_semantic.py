@@ -105,14 +105,14 @@ def test_synonyms_expand_roller_cam_terms(client, admin, make_user):
     with SessionLocal() as db:
         db.add(GlossaryTerm(zh="偏心軸", en="eccentric shaft", en_status="confirmed"))
         db.add(GlossaryTerm(zh="中心距", en="shaft center distance", en_status="confirmed"))
-        db.add(GlossaryTerm(zh="油封", en="oil seal", en_status="suggested"))
+        db.add(GlossaryTerm(zh="止推環", en="thrust ring", en_status="suggested"))
         db.commit()
     out = ok(client.post(f"{K}/synonyms/from-glossary", headers=eng))
     assert out == {"created": 1, "merged": 1}
     groups = ok(client.get(f"{K}/synonyms", headers=viewer))
     assert any(g["terms"] == ["偏心軸", "eccentric shaft"] for g in groups)
     assert any("中心距" in g["terms"] and "shaft center distance" in g["terms"] for g in groups)
-    assert not any("oil seal" in g["terms"] for g in groups)
+    assert not any("thrust ring" in g["terms"] for g in groups)
 
 
 CONCEPTS = [

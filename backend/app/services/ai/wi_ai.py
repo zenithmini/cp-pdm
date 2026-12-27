@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import User, WorkInstruction, WorkInstructionAiDraft, utcnow
 from app.services import assembly as asm
 from app.services import audit
+from app.services.ai import policy
 from app.services.ai.ecr_ai import _items, _refs, _s
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
@@ -159,7 +160,7 @@ def generate(db: Session, user: User, wi: WorkInstruction) -> dict:
     _check(user, wi)
     parts, sources, steps = build_parts(db, wi)
     try:
-        result = run(db, user, "wi", SYSTEM, parts, schema=SCHEMA, max_tokens=8000)
+        result = run(db, user, "wi", SYSTEM, parts, schema=SCHEMA, max_tokens=8000, data=policy.FEATURE_DATA["wi"])
     except ManualPrompt as mp:
         from app.services.ai.qa import manual_payload
 

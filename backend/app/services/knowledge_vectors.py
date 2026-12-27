@@ -31,6 +31,7 @@ from app.models import (
     PrototypeIssue,
     QualityIssue,
 )
+from app.services.ai import policy
 from app.services.ai import settings as ai_settings
 
 log = logging.getLogger("pdm.knowledge")
@@ -99,7 +100,12 @@ def sync(db: Session, limit: int = 500) -> dict:
     model = _model(db)
     todo: list[tuple[str, int, str, str]] = []
     removed = pending = 0
+    cfg = ai_settings.get(db)
     for t in VECTOR_TYPES:
+        if not model.startswith("fake:") and not policy.may_embed(cfg, [policy.KNOWLEDGE[t]]):
+            # P107：這類資料不能送雲端，只用關鍵字搜尋；以前存的向量一併刪除
+            removed += db.execute(delete(KnowledgeVector).where(KnowledgeVector.type == t, KnowledgeVector.model == model)).rowcount or 0
+            continue
         current, stored = _scan(db, t, model)
         gone = [rid for rid in stored if rid not in current]
         if gone:
@@ -114,7 +120,7 @@ def sync(db: Session, limit: int = 500) -> dict:
                     pending += 1
     embedded = 0
     if todo:
-        vectors, model = embed(db, [x[3] for x in todo])
+        vectors, model = embed(db, [x[3] for x in todo], data={policy.KNOWLEDGE[x[0]] for x in todo})
         rows = {(v.type, v.ref_id): v for v in db.scalars(select(KnowledgeVector).where(KnowledgeVector.model == model)).all()}
         for (t, rid, hsh, _), vec in zip(todo, vectors):
             blob = np.asarray(vec, dtype=np.float32).tobytes()
@@ -131,10 +137,14 @@ def sync(db: Session, limit: int = 500) -> dict:
 def status(db: Session) -> dict:
     on = enabled(db)
     model = _model(db)
+    cfg = ai_settings.get(db)
     out = {"enabled": on, "model": model, "types": []}
     from app.services.knowledge import SOURCES
 
     for t in VECTOR_TYPES:
+        if not model.startswith("fake:") and not policy.may_embed(cfg, [policy.KNOWLEDGE[t]]):
+            out["types"].append({"type": t, "label": SOURCES[t], "records": 0, "vectors": 0, "pending": 0, "blocked": True})
+            continue
         current, stored = _scan(db, t, model)
         stale = sum(1 for rid, (_, hsh) in current.items() if stored.get(rid) != hsh)
         out["types"].append({"type": t, "label": SOURCES[t], "records": len(current), "vectors": len(stored), "pending": stale})
@@ -169,7 +179,7 @@ def nearest(db: Session, q: str, types: list[str], top: int = TOP) -> list[tuple
         return []
     from app.services.ai.run import embed
 
-    qvec, model = embed(db, [q])
+    qvec, model = embed(db, [q], data=[])
     m, refs = _matrix(db, model)
     if m is None:
         return []

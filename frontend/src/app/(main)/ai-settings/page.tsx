@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, CONTENT_STATUS } from "@/lib/api";
 import { resetAiStatus } from "@/lib/ai";
+import AiDataPolicy, { type AiImpact, type DataClass } from "@/components/ai/AiDataPolicy";
 import KnowledgeVectorCard from "@/components/KnowledgeVectorCard";
 import { useCurrentUser } from "@/lib/session";
 
@@ -26,6 +27,10 @@ interface AiConfig {
   embedding: { enabled: boolean; provider: string; model: string };
   auto_extract: boolean;
   monthly_token_limit: number;
+  cloud_data: string[];
+  cloud_reviewed: boolean;
+  local_fallback: boolean;
+  chat_days: number;
   ocr: { engine: "local" | "ai" | "off"; languages: string; max_pages: number };
 }
 interface ContentIndex {
@@ -38,6 +43,9 @@ interface SettingsOut {
   features: Record<string, string>;
   embed_providers: Record<string, string>;
   ocr_engines: Record<string, string>;
+  classes: DataClass[];
+  presets: Record<string, string[]>;
+  impact: AiImpact[];
   default_ollama_url: string;
   reindexing?: number;
 }
@@ -53,6 +61,7 @@ interface UsageRow {
   provider: string;
   model: string;
   requests: number;
+  cloud: number;
   failed: number;
   input_tokens: number;
   output_tokens: number;
@@ -166,6 +175,13 @@ export default function AiSettingsPage() {
           description="Claude、ChatGPT 等聊天訂閱不能讓伺服器呼叫；沒有 API 金鑰時可選「手動模式」：系統整理好提示，讓使用者貼到自己的 AI 對話。"
         />
         <Form form={form} layout="vertical">
+          <Divider orientation="left" plain style={{ marginTop: 0 }}>
+            資料範圍
+          </Divider>
+          <AiDataPolicy classes={data.classes} presets={data.presets} impact={data.impact} reviewed={data.config.cloud_reviewed} />
+          <Divider orientation="left" plain>
+            供應者與模型
+          </Divider>
           <Row gutter={24}>
             <Col xs={24} md={12}>
               <Form.Item name="provider" label="預設供應者" rules={[{ required: true }]}>
@@ -249,7 +265,7 @@ export default function AiSettingsPage() {
               type="warning"
               showIcon
               style={{ marginBottom: 16 }}
-              message="AI 引擎每一頁掃描圖都會送到外部供應者並計費（記在 AI 用量，受每月上限限制）；舊圖大量補做前請先估算頁數。"
+              message="AI 引擎每一頁掃描圖都會送到外部供應者並計費；不能送外部的文件會改用本機 Tesseract（記在 AI 用量，受每月上限限制）；舊圖大量補做前請先估算頁數。"
             />
           )}
         </Form>
@@ -369,6 +385,7 @@ export default function AiSettingsPage() {
                 { title: "供應者", dataIndex: "provider" },
                 { title: "模型", dataIndex: "model" },
                 { title: "次數", dataIndex: "requests", width: 80 },
+                { title: "送外部", dataIndex: "cloud", width: 80 },
                 { title: "失敗", dataIndex: "failed", width: 70 },
                 { title: "輸入 tokens", dataIndex: "input_tokens", render: (n: number) => n.toLocaleString() },
                 { title: "輸出 tokens", dataIndex: "output_tokens", render: (n: number) => n.toLocaleString() },

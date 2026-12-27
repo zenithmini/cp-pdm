@@ -60,7 +60,7 @@ export default function KnowledgeVectorCard({ reloadKey }: { reloadKey?: unknown
               { title: "來源", dataIndex: "label" },
               { title: "記錄", dataIndex: "records", align: "right" },
               { title: "已建向量", dataIndex: "vectors", align: "right" },
-              { title: "待更新", dataIndex: "pending", align: "right" },
+              { title: "待更新", align: "right", render: (_, x) => (x.blocked ? "不能送外部，只用關鍵字" : x.pending) },
             ]}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>

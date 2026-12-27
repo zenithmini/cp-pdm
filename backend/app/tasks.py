@@ -18,6 +18,8 @@ celery_app.conf.beat_schedule = {
     "weekly-reports": {"task": "pdm.weekly_reports", "schedule": crontab(minute="*/10")},
     # P86：知識向量增量更新（向量搜尋未開啟時直接跳過）、搜尋紀錄保留 365 天
     "knowledge-embed": {"task": "pdm.knowledge_embed", "schedule": crontab(minute="3-59/15")},
+    # P107：更新後補算搜尋文字（已是最新時直接跳過）
+    "ai-search-text": {"task": "pdm.ai_search_text", "schedule": crontab(minute="*/10")},
     "knowledge-purge": {"task": "pdm.knowledge_purge", "schedule": crontab(hour=3, minute=17)},
 }
 if settings.ldap_enabled:
@@ -223,6 +225,16 @@ def knowledge_purge_task() -> int:
 
     with SessionLocal() as db:
         return knowledge_log.purge(db)
+
+
+@celery_app.task(name="pdm.ai_search_text")
+def search_text_task() -> int:
+    """更新後補算段落的搜尋文字（P107）；已是最新時直接跳過。"""
+    from app.db import SessionLocal
+    from app.services.ai import index
+
+    with SessionLocal() as db:
+        return index.refresh(db) if index.needs_refresh(db) else 0
 
 
 @celery_app.task(name="pdm.ai_index")

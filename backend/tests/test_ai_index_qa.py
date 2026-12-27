@@ -10,6 +10,7 @@ import pytest
 
 from app.config import get_settings
 from app.services.ai import providers
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.services.ai.text import bm25_rank, chunk_pages, extract_pages, tokenize
 from tests.pdf_helpers import make_pdf
 
@@ -20,6 +21,7 @@ SPEC_PAGES = [
 
 
 def set_ai(client, admin, **cfg):
+    cfg.setdefault("cloud_data", list(ALL_DATA))  # 資料類別管控另在 test_p107_policy.py 測
     r = client.put("/api/ai/settings", headers=admin, json=cfg)
     assert r.status_code == 200, r.text
     return r.json()

@@ -1,6 +1,7 @@
 """AI 供應者抽象層。
 
 統一介面：provider.complete(system, parts, schema=None, cite=False) -> AiResult
+history 是前幾輪對話 [{"role": "user"|"assistant", "text": ...}]；有 on_text 時改用逐字輸出，每收到一段就傳目前為止的全文
 
 parts 是內容片段清單：
 - {"kind": "text", "text": ...}
@@ -95,6 +96,26 @@ def parse_json(text: str) -> dict:
     return data
 
 
+def _stream_lines(url: str, body: dict, headers: dict, label: str):
+    """逐行讀取串流回應；連線或狀態錯誤轉成 AiError。"""
+    try:
+        with _client() as c, c.stream("POST", url, json=body, headers=headers) as r:
+            if r.status_code >= 400:
+                r.read()
+                raise _http_error(label, r)
+            yield from r.iter_lines()
+    except httpx.HTTPError:
+        raise AiError(502, f"與 {label} 的連線中斷")
+
+
+def _sse(lines):
+    for line in lines:
+        if line.startswith("data:"):
+            data = line[5:].strip()
+            if data and data != "[DONE]":
+                yield json.loads(data)
+
+
 def cited_numbers(text: str, n_sources: int) -> list[int]:
     nums = []
     for m in re.finditer(r"\[(\d+(?:\s*[,，、]\s*\d+)*)\]", text):
@@ -152,7 +173,8 @@ class Provider:
         self.model = model
         self.cfg = cfg or {}
 
-    def complete(self, system: str, parts: list[dict], schema: dict | None = None, cite: bool = False, max_tokens: int = 8000) -> AiResult:
+    def complete(self, system: str, parts: list[dict], schema: dict | None = None, cite: bool = False, max_tokens: int = 8000,
+                 history: list[dict] | None = None, on_text=None) -> AiResult:
         raise NotImplementedError
 
     def embed(self, texts: list[str], model: str) -> list[list[float]]:
@@ -168,7 +190,7 @@ CLAUDE_FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-fable-5-1"
 class ClaudeProvider(Provider):
     name = "claude"
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         import anthropic
 
         content = []
@@ -190,7 +212,8 @@ class ClaudeProvider(Provider):
                 content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(p["data"]).decode()}})
         content += [{"type": "text", "text": p["text"]} for p in parts if p["kind"] == "text"]
 
-        kwargs: dict = {"model": self.model, "max_tokens": max_tokens, "system": system, "messages": [{"role": "user", "content": content}]}
+        kwargs: dict = {"model": self.model, "max_tokens": max_tokens, "system": system}
+        kwargs["messages"] = [*[{"role": h["role"], "content": h["text"]} for h in history or []], {"role": "user", "content": content}]
         if schema:
             kwargs["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
         if self.model in CLAUDE_FALLBACK_MODELS:
@@ -201,7 +224,16 @@ class ClaudeProvider(Provider):
             api_key=get_settings().anthropic_api_key, timeout=get_settings().ai_timeout_seconds, max_retries=2
         )
         try:
-            resp = client.beta.messages.create(**kwargs) if "betas" in kwargs else client.messages.create(**kwargs)
+            api = client.beta.messages if "betas" in kwargs else client.messages
+            if on_text:
+                with api.stream(**kwargs) as stream:
+                    so_far = ""
+                    for piece in stream.text_stream:
+                        so_far += piece
+                        on_text(so_far)
+                    resp = stream.get_final_message()
+            else:
+                resp = api.create(**kwargs)
         except anthropic.AuthenticationError:
             raise AiError(502, "Claude API 金鑰無效")
         except anthropic.PermissionDeniedError:
@@ -291,27 +323,45 @@ class OpenAICompatProvider(Provider):
         content += [{"type": "text", "text": p["text"]} for p in parts if p["kind"] == "text"]
         return content
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         if not self.key:
             raise AiError(409, f"{self.name} 尚未設定 API 金鑰")
         sys_text = system + ("\n" + CITE_INSTRUCTION if cite else "")
         body: dict = {
             "model": self.model,
-            "messages": [{"role": "system", "content": sys_text}, {"role": "user", "content": self._user_content(parts, schema, cite)}],
+            "messages": [
+                {"role": "system", "content": sys_text},
+                *[{"role": h["role"], "content": h["text"]} for h in history or []],
+                {"role": "user", "content": self._user_content(parts, schema, cite)},
+            ],
             "max_completion_tokens": max_tokens,
         }
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "result", "schema": schema, "strict": True}}
         label = "Grok" if self.name == "grok" else "OpenAI"
-        try:
-            with _client() as c:
-                r = c.post(f"{self.base.rstrip('/')}/chat/completions", json=body, headers={"Authorization": f"Bearer {self.key}"})
-        except httpx.HTTPError:
-            raise AiError(502, f"無法連線到 {label} API")
-        if r.status_code >= 400:
-            raise _http_error(label, r)
-        j = r.json()
-        text = (j["choices"][0]["message"].get("content") or "").strip()
+        url, headers = f"{self.base.rstrip('/')}/chat/completions", {"Authorization": f"Bearer {self.key}"}
+        if on_text:
+            text, j = "", {}
+            for ev in _sse(_stream_lines(url, {**body, "stream": True, "stream_options": {"include_usage": True}}, headers, label)):
+                if ev.get("error"):
+                    raise AiError(502, f"{label} API 錯誤：{(ev['error'] or {}).get('message', '')}")
+                j.update({k: ev[k] for k in ("model", "usage") if ev.get(k)})
+                for ch in ev.get("choices") or []:
+                    piece = (ch.get("delta") or {}).get("content") or ""
+                    if piece:
+                        text += piece
+                        on_text(text)
+            text = text.strip()
+        else:
+            try:
+                with _client() as c:
+                    r = c.post(url, json=body, headers=headers)
+            except httpx.HTTPError:
+                raise AiError(502, f"無法連線到 {label} API")
+            if r.status_code >= 400:
+                raise _http_error(label, r)
+            j = r.json()
+            text = (j["choices"][0]["message"].get("content") or "").strip()
         usage = j.get("usage") or {}
         result = AiResult(
             text=text,
@@ -357,7 +407,7 @@ class GeminiProvider(Provider):
     def _headers(self):
         return {"x-goog-api-key": get_settings().gemini_api_key}
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         if not get_settings().gemini_api_key:
             raise AiError(409, "Gemini 尚未設定 API 金鑰")
         gparts = []
@@ -376,21 +426,37 @@ class GeminiProvider(Provider):
             gen["responseSchema"] = _gemini_schema(schema)
         body = {
             "systemInstruction": {"parts": [{"text": system + ("\n" + CITE_INSTRUCTION if cite else "")}]},
-            "contents": [{"role": "user", "parts": gparts}],
+            "contents": [
+                *[{"role": "model" if h["role"] == "assistant" else "user", "parts": [{"text": h["text"]}]} for h in history or []],
+                {"role": "user", "parts": gparts},
+            ],
             "generationConfig": gen,
         }
-        try:
-            with _client() as c:
-                r = c.post(self._url("generateContent"), json=body, headers=self._headers())
-        except httpx.HTTPError:
-            raise AiError(502, "無法連線到 Gemini API")
-        if r.status_code >= 400:
-            raise _http_error("Gemini", r)
-        j = r.json()
-        cands = j.get("candidates") or []
-        if not cands:
-            raise AiError(422, "Gemini 沒有回傳內容（可能被安全設定擋下）")
-        text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
+        blocked = AiError(422, "Gemini 沒有回傳內容（可能被安全設定擋下）")
+        if on_text:
+            text, j = "", {}
+            for ev in _sse(_stream_lines(self._url("streamGenerateContent") + "?alt=sse", body, self._headers(), "Gemini")):
+                j.update({k: ev[k] for k in ("usageMetadata", "modelVersion") if ev.get(k)})
+                piece = "".join(p.get("text", "") for cand in (ev.get("candidates") or [])[:1] for p in cand.get("content", {}).get("parts", []))
+                if piece:
+                    text += piece
+                    on_text(text)
+            if not text:
+                raise blocked
+            text = text.strip()
+        else:
+            try:
+                with _client() as c:
+                    r = c.post(self._url("generateContent"), json=body, headers=self._headers())
+            except httpx.HTTPError:
+                raise AiError(502, "無法連線到 Gemini API")
+            if r.status_code >= 400:
+                raise _http_error("Gemini", r)
+            j = r.json()
+            cands = j.get("candidates") or []
+            if not cands:
+                raise blocked
+            text = "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
         usage = j.get("usageMetadata") or {}
         result = AiResult(
             text=text,
@@ -420,7 +486,7 @@ class GeminiProvider(Provider):
 class OllamaProvider(Provider):
     name = "ollama"
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         texts = []
         sources = _sources_text(parts)
         if sources:
@@ -430,33 +496,54 @@ class OllamaProvider(Provider):
                 text, _ = pdf_text_and_images(p["data"])
                 texts.append(f"檔案 {p.get('name', '')} 的文字層：\n{text or '（沒有文字層）'}")
         texts += [p["text"] for p in parts if p["kind"] == "text"]
+        images = [base64.b64encode(p["data"]).decode() for p in parts if p["kind"] == "image"]
+        model = self.model
+        if images:
+            model = (self.cfg.get("models") or {}).get("ollama_vision") or ""
+            if not model:
+                raise AiError(409, "公司還沒有設定本機看圖模型，請洽管理員在「AI 設定」填寫")
         body: dict = {
-            "model": self.model,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system + ("\n" + CITE_INSTRUCTION if cite else "")},
-                {"role": "user", "content": "\n\n".join(texts)},
+                *[{"role": h["role"], "content": h["text"]} for h in history or []],
+                {"role": "user", "content": "\n\n".join(texts), **({"images": images} if images else {})},
             ],
-            "stream": False,
+            "stream": bool(on_text),
             "options": {"num_predict": max_tokens},
         }
         if schema:
             body["format"] = schema
         url = ai_settings.ollama_url(self.cfg) if self.cfg else get_settings().ollama_url
-        try:
-            with _client() as c:
-                r = c.post(f"{url}/api/chat", json=body)
-        except httpx.HTTPError:
-            raise AiError(502, f"無法連線到 Ollama（{url}）")
-        if r.status_code >= 400:
-            raise _http_error("Ollama", r)
-        j = r.json()
-        text = (j.get("message") or {}).get("content", "").strip()
+        if on_text:
+            text, j = "", {}
+            for line in _stream_lines(f"{url}/api/chat", body, {}, "Ollama"):
+                if not line.strip():
+                    continue
+                j = json.loads(line)
+                if j.get("error"):
+                    raise AiError(502, f"Ollama 錯誤：{j['error']}")
+                piece = (j.get("message") or {}).get("content", "")
+                if piece:
+                    text += piece
+                    on_text(text)
+            text = text.strip()
+        else:
+            try:
+                with _client() as c:
+                    r = c.post(f"{url}/api/chat", json=body)
+            except httpx.HTTPError:
+                raise AiError(502, f"無法連線到 Ollama（{url}）")
+            if r.status_code >= 400:
+                raise _http_error("Ollama", r)
+            j = r.json()
+            text = (j.get("message") or {}).get("content", "").strip()
         result = AiResult(
             text=text,
             input_tokens=j.get("prompt_eval_count", 0),
             output_tokens=j.get("eval_count", 0),
             provider=self.name,
-            model=j.get("model", self.model),
+            model=j.get("model", model),
         )
         if schema:
             result.data = parse_json(text)
@@ -482,10 +569,12 @@ class OllamaProvider(Provider):
 class ManualProvider(Provider):
     name = "manual"
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         lines = [system]
         if cite:
             lines.append(CITE_INSTRUCTION)
+        for h in history or []:
+            lines.append(("先前的問題：" if h["role"] == "user" else "先前的回答：") + h["text"])
         sources = _sources_text(parts)
         if sources:
             lines.append("參考資料：\n\n" + sources)
@@ -494,6 +583,9 @@ class ManualProvider(Provider):
             if p["kind"] == "pdf":
                 attachments.append(p.get("name", "file.pdf"))
                 lines.append(f"（請把檔案「{p.get('name', 'file.pdf')}」附加到這則訊息）")
+            elif p["kind"] == "image" and p.get("name"):
+                attachments.append(p["name"])
+                lines.append(f"（請把圖片「{p['name']}」附加到這則訊息）")
         lines += [p["text"] for p in parts if p["kind"] == "text"]
         if schema:
             lines.append(_schema_instruction(schema))
@@ -508,7 +600,7 @@ class FakeProvider(Provider):
 
     name = "fake"
 
-    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000):
+    def complete(self, system, parts, schema=None, cite=False, max_tokens=8000, history=None, on_text=None):
         corpus = []
         for p in parts:
             if p["kind"] in ("text", "source"):
@@ -519,10 +611,13 @@ class FakeProvider(Provider):
         if schema:
             return AiResult(data=_fake_fill(schema, text), provider="fake", model="fake", input_tokens=len(text) // 4, output_tokens=50)
         srcs = [p for p in parts if p["kind"] == "source"]
+        images = sum(1 for p in parts if p["kind"] == "image")
         if not srcs:
-            answer = "（測試回答）" + text[:120]
+            answer = "（測試回答）" + (f"看了 {images} 張圖。" if images else "") + text[:120]
+            _fake_stream(answer, on_text)
             return AiResult(text=answer, provider="fake", model="fake", input_tokens=len(text) // 4, output_tokens=40)
         answer = f"根據 {srcs[0]['title']}：{srcs[0]['text'][:80]} [1]"
+        _fake_stream(answer, on_text)
         return AiResult(text=answer, cited=[1], provider="fake", model="fake", input_tokens=len(text) // 4, output_tokens=40)
 
     def embed(self, texts, model):
@@ -535,6 +630,12 @@ class FakeProvider(Provider):
                 v[hash(tok) % 64] += 1.0
             out.append(v)
         return out
+
+
+def _fake_stream(answer: str, on_text) -> None:
+    if on_text:
+        for i in range(20, len(answer) + 20, 20):
+            on_text(answer[:i])
 
 
 def _fake_fill(schema: dict, text: str):

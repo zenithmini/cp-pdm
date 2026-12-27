@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal
 from app.models import CalcLink, CalcRun, CalcSheet, DrAiReview, Fmea, FmeaRow, QualityIssue, Requirement, User
 from app.services.ai import dr_ai, providers
@@ -148,7 +149,7 @@ def test_prep_and_minutes(client, admin, make_user):
     assert client.post(f"/api/dr-ai/{d2['id']}/apply", headers=eng, json={}).status_code == 409
 
     # 手動模式
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     m = ok(client.post(f"{url}/prep", headers=eng))
     assert m["review"] is None and m["manual"]["task"] == "dr_prep" and m["manual"]["target"]["type"] == "dr"
     body = {"task": "dr_prep", "target_type": "dr", "target_id": rid,
@@ -185,7 +186,7 @@ def test_gate_check(client, admin, make_user):
     assert g["ai_check"]["level"] == "not_ready" and g["ai_check"]["conditions"] == ["改過的條件"] and g["ai_check"]["gaps"][0]["refs"]
     assert ok(client.get(url, headers=viewer))["history"][0]["status"] == "applied"
 
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     m = ok(client.post(url, headers=eng))
     assert m["manual"]["task"] == "gate_check" and m["manual"]["target"] == {"type": "gate", "id": pid, "key": "dr2", "kind": "gate"}
     x = ok(client.post("/api/ai/manual-result", headers=eng, json={"task": "gate_check", "target_type": "gate", "target_id": pid,

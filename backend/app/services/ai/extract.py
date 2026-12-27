@@ -23,6 +23,7 @@ from app.models import (
     utcnow,
 )
 from app.services import audit
+from app.services.ai import policy
 from app.services.ai import settings as ai_settings
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
@@ -193,7 +194,8 @@ def extract(db: Session, user: User | None, target_type: str, target_id: int) ->
     hint = f"文件：{target.full_number} {target.title}" if target_type == "document" else f"外購件：{target.part_number} {target.name}（型號 {target.model_no or '未填'}）"
     parts.append({"kind": "text", "text": f"{hint}\n請擷取欄位並以 JSON 回覆。"})
     try:
-        result = run(db, user, "extract", system, parts, schema=schema_for(fields), max_tokens=4000)
+        result = run(db, user, "extract", system, parts, schema=schema_for(fields), max_tokens=4000,
+                     data=[policy.doc_class(version.document)])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

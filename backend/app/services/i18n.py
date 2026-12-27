@@ -1035,7 +1035,7 @@ def _ai(db: Session, user: User, lang: str, texts: list[str]) -> dict:
     row = obj({"zh": {"type": "string", "description": "原文"}, "text": {"type": "string", "description": "譯文"}})
     schema = obj({"items": {"type": "array", "items": row}})
     try:
-        res = run(db, user, "translate", system, [{"kind": "text", "text": body}], schema=schema, max_tokens=4000)
+        res = run(db, user, "translate", system, [{"kind": "text", "text": body}], schema=schema, max_tokens=4000, data=["drawing"])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

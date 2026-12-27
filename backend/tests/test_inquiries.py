@@ -7,6 +7,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal
 from app.models import Inquiry, Lesson, Requirement, User
 from app.services import inquiries
@@ -276,7 +277,7 @@ def test_ai_eval(client, admin, make_user):
     assert "summary" not in ev and "questions" not in ev
     assert client.post(f"/api/inquiries/ai/{dr['id']}/dismiss", headers=eng).status_code == 409
     # 手動模式
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     m = ok(client.post(url, headers=eng))
     assert m["manual"]["task"] == "inquiry_eval" and m["manual"]["target"] == {"type": "inquiry", "id": d["id"]}
     x = ok(client.post("/api/ai/manual-result", headers=eng, json={"task": "inquiry_eval", "target_type": "inquiry", "target_id": d["id"],

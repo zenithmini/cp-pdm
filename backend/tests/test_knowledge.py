@@ -2,6 +2,7 @@
 
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal, engine
 from app.models import (
     CalcRun,
@@ -186,7 +187,7 @@ def test_ai_summary_with_sources_manual_and_empty(client, admin, make_user):
     finally:
         providers.override("fake", None)
     # 手動模式：回傳提示讓使用者貼到自己的 AI
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     r = ok(client.post(f"{K}/ask", headers=eng, json={"q": "蝸輪磨耗"}))
     assert r["answer"] == "" and r["manual"]["task"] == "ask" and "蝸輪" in r["manual"]["prompt"] and r["sources"]
     assert client.post(f"{K}/ask", headers=eng, json={"q": " "}).status_code == 422

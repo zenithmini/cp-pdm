@@ -5,6 +5,7 @@ import io
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal
 from app.models import ControlPlan, ControlPlanRow, Document, EcrAiReview, FieldReport, Machine, QualityIssue, User
 from app.services.ai import ecr_ai, providers
@@ -186,7 +187,7 @@ def test_manual_mode_and_no_history(client, admin, make_user):
     assert "沒有相關的過去記錄" in text and "候選文件：無" in text
     assert d["sources"] == [] and d["data"] == {"level": "medium", "summary": "", "areas": [], "checks": [], "history": [], "add_docs": []}
 
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     r = ok(client.post(f"{E}/{e['id']}/ai-review", headers=eng))
     assert r["review"] is None and r["manual"]["task"] == "ecr_review" and r["manual"]["target"] == {"type": "ecr", "id": e["id"]}
     body = {"task": "ecr_review", "target_type": "ecr", "target_id": e["id"],

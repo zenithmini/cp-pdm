@@ -29,6 +29,7 @@ from app.models import (
     utcnow,
 )
 from app.services import audit, impact, pdf_brand
+from app.services.ai import policy
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
 from app.services.versioning import VersioningError
@@ -326,7 +327,7 @@ def review(db: Session, user: User, e: ChangeRequest) -> dict:
     _engineer(user)
     parts, sources, cands = build_parts(db, e)
     try:
-        result = run(db, user, "ecr", SYSTEM, parts, schema=SCHEMA, max_tokens=5000)
+        result = run(db, user, "ecr", SYSTEM, parts, schema=SCHEMA, max_tokens=5000, data=policy.FEATURE_DATA["ecr"])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

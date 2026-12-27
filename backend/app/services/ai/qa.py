@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DocType, User, number_with_revision
 from app.services import audit, permissions
-from app.services.ai import index
+from app.services.ai import index, policy
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import run
 
@@ -58,7 +58,8 @@ def ask(db: Session, user: User, question: str, scope: str = "all", project_id: 
     parts = [{"kind": "source", "title": source_title(s), "text": s["text"]} for s in sources]
     parts.append({"kind": "text", "text": f"問題：{question}"})
     try:
-        result = run(db, user, "ask", SYSTEM, parts, cite=True, max_tokens=4000)
+        result = run(db, user, "ask", SYSTEM, parts, cite=True, max_tokens=4000,
+                     data={policy.doc_class(s["doc_type"]) for s in sources})
     except ManualPrompt as m:
         db.commit()
         return {"answer": "", "sources": sources, "cited": [], "manual": manual_payload(m, "ask")}

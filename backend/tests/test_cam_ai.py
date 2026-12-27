@@ -5,6 +5,7 @@ import io
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal, engine
 from app.models import CamCaseReview, Document, FieldReport, Machine, QualityIssue, User
 from app.services.ai import providers
@@ -56,7 +57,7 @@ def seed(client, eng, n_quality=2):
 
 
 def set_ai(client, admin, provider):
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": provider}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": provider, "cloud_data": list(ALL_DATA)}))
 
 
 def test_review_parts_clean_apply_and_dismiss(client, admin, make_user):
@@ -215,7 +216,7 @@ def test_checklist_merge_ai_and_excel(client, admin, make_user):
 def test_ai_feature_setting_and_migration(client, admin):
     s = ok(client.get("/api/ai/settings", headers=admin))
     assert s["features"]["cam"] == "凸輪案例經驗彙整" and s["config"]["features"]["cam"] == ""
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "fake", "features": {"cam": "manual"}}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "fake", "features": {"cam": "manual"}, "cloud_data": list(ALL_DATA)}))
     assert ok(client.get("/api/ai/settings", headers=admin))["config"]["features"]["cam"] == "manual"
 
     from alembic.config import Config

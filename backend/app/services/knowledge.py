@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import false, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
@@ -42,6 +42,9 @@ from app.models import (
     VersionPage,
 )
 from app.services import audit, permissions
+from app.services.ai import policy
+from app.services.ai import settings as ai_settings
+from app.services.ai.index import hit_count
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.qa import manual_payload
 from app.services.ai.run import run
@@ -129,6 +132,16 @@ def _like(cols, terms):
     return or_(*[c.ilike(f"%{t}%") for c in cols for t in terms]) if terms else false()
 
 
+def _best(f: Filters, idcol, cols):
+    """候選超過上限時先留命中多的，再依新到舊；不然常見詞會讓最新的 300 筆擠掉真正相關的。"""
+    if f.ids is not None or not f.terms:
+        return [idcol.desc()]
+    text = cols[0]
+    for c in cols[1:]:
+        text = func.coalesce(text, "") + " " + func.coalesce(c, "")
+    return [hit_count(text, f.terms[:10]).desc(), idcol.desc()]
+
+
 def _day(v) -> date | None:
     if v is None:
         return None
@@ -151,12 +164,12 @@ def _documents(db: Session, f: Filters) -> list[Hit]:
     if f.project_id:
         base = base.where(Document.project_id == f.project_id)
     base = _date_range(base, Document.updated_at, f)
-    # 內容（最新版本頁面文字）：每份文件取第一個命中的頁
+    # 內容（最新版本頁面文字）：每份文件取命中最多的頁
     pages = [] if f.ids is not None else db.execute(
         select(DocumentVersion.document_id, VersionPage.page, VersionPage.text)
         .join(VersionPage, VersionPage.version_id == DocumentVersion.id)
         .where(_like([VersionPage.text], f.terms), is_latest_version())
-        .order_by(DocumentVersion.document_id, VersionPage.page)
+        .order_by(*([hit_count(VersionPage.text, f.terms[:10]).desc()] if f.terms else []), DocumentVersion.document_id.desc(), VersionPage.page)
         .limit(CAND_LIMIT)
     ).all()
     page_of: dict[int, tuple[int, str]] = {}
@@ -165,7 +178,7 @@ def _documents(db: Session, f: Filters) -> list[Hit]:
     cond = _like([Document.doc_number, Document.title, Document.description], f.terms)
     if page_of:
         cond = or_(cond, Document.id.in_(list(page_of)))
-    docs = db.scalars(base.where(_match(f, Document.id, cond)).order_by(Document.id.desc()).limit(_lim(f))
+    docs = db.scalars(base.where(_match(f, Document.id, cond)).order_by(*_best(f, Document.id, [Document.doc_number, Document.title, Document.description])).limit(_lim(f))
                       .options(selectinload(Document.versions))).all()
     out = []
     for d in docs:
@@ -183,7 +196,7 @@ def _calcs(db: Session, f: Filters) -> list[Hit]:
         stmt = stmt.where(Document.project_id == f.project_id)
     stmt = _date_range(stmt, CalcSheet.updated_at, f)
     rows = db.scalars(stmt.where(_match(f, CalcSheet.id, _like([Document.doc_number, Document.title, CalcSheet.summary], f.terms)))
-                      .order_by(CalcSheet.id.desc()).limit(_lim(f)).options(selectinload(CalcSheet.document))).all()
+                      .order_by(*_best(f, CalcSheet.id, [Document.doc_number, Document.title, CalcSheet.summary])).limit(_lim(f)).options(selectinload(CalcSheet.document))).all()
     out = []
     for c in rows:
         d = c.document
@@ -201,7 +214,7 @@ def _mech(db: Session, f: Filters) -> list[Hit]:
         stmt = stmt.join(Document, CalcRun.document_id == Document.id).where(Document.project_id == f.project_id)
     stmt = _date_range(stmt, CalcRun.updated_at, f)
     rows = db.scalars(stmt.where(_match(f, CalcRun.id, _like([CalcRun.number, CalcRun.title, CalcRun.note], f.terms)))
-                      .order_by(CalcRun.id.desc()).limit(_lim(f))).all()
+                      .order_by(*_best(f, CalcRun.id, [CalcRun.number, CalcRun.title, CalcRun.note])).limit(_lim(f))).all()
     out = []
     for r in rows:
         tool = TOOLS.get(r.tool, {}).get("label", r.tool)
@@ -219,7 +232,7 @@ def _lessons(db: Session, f: Filters) -> list[Hit]:
     stmt = _date_range(stmt, Lesson.created_at, f)
     cols = [Lesson.number, Lesson.title, Lesson.problem, Lesson.cause, Lesson.recommendation]
     rows = db.scalars(stmt.where(_match(f, Lesson.id, _like(cols, f.terms)))
-                      .order_by(Lesson.id.desc()).limit(_lim(f))).all()
+                      .order_by(*_best(f, Lesson.id, cols)).limit(_lim(f))).all()
     return [
         Hit("lesson", x.id, x.number, x.title, x.severity, SEVERITY.get(x.severity, ""), _day(x.created_at),
             f"/lessons?q={x.number}", [x.problem, x.cause, x.recommendation, " ".join(x.tags or [])], {"tags": x.tags or []})
@@ -239,7 +252,7 @@ def _quality(db: Session, f: Filters) -> list[Hit]:
     cols = [QualityIssue.number, QualityIssue.title, QualityIssue.description, QualityIssue.containment, QualityIssue.root_cause,
             QualityIssue.corrective, QualityIssue.preventive, QualityIssue.closing_note]
     cond = or_(_like(cols, f.terms), QualityIssue.id.in_(select(QualityIssueAction.issue_id).where(_like([QualityIssueAction.text], f.terms))))
-    rows = db.scalars(stmt.where(_match(f, QualityIssue.id, cond)).order_by(QualityIssue.id.desc()).limit(_lim(f))
+    rows = db.scalars(stmt.where(_match(f, QualityIssue.id, cond)).order_by(*_best(f, QualityIssue.id, cols)).limit(_lim(f))
                       .options(selectinload(QualityIssue.actions))).all()
     out = []
     for x in rows:
@@ -261,7 +274,7 @@ def _ecrs(db: Session, f: Filters) -> list[Hit]:
     cols = [ChangeRequest.number, ChangeRequest.title, ChangeRequest.reason, ChangeRequest.description, ChangeRequest.before_text,
             ChangeRequest.after_text]
     rows = db.scalars(stmt.where(_match(f, ChangeRequest.id, _like(cols, f.terms)))
-                      .order_by(ChangeRequest.id.desc()).limit(_lim(f))).all()
+                      .order_by(*_best(f, ChangeRequest.id, cols)).limit(_lim(f))).all()
     return [
         Hit("ecr", x.id, x.number or "", x.title, x.status.value, ECR_STATUS.get(x.status.value, ""), _day(x.created_at),
             f"/changes/ecr/{x.id}", [f"原因：{x.reason}" if x.reason else "",
@@ -280,7 +293,7 @@ def _ecns(db: Session, f: Filters) -> list[Hit]:
         stmt = stmt.where(ChangeNotice.status == ECNStatus.open)
     stmt = _date_range(stmt, ChangeNotice.created_at, f)
     rows = db.scalars(stmt.where(_match(f, ChangeNotice.id, _like([ChangeNotice.number, ChangeNotice.title, ChangeNotice.description], f.terms)))
-                      .order_by(ChangeNotice.id.desc()).limit(_lim(f))).all()
+                      .order_by(*_best(f, ChangeNotice.id, [ChangeNotice.number, ChangeNotice.title, ChangeNotice.description])).limit(_lim(f))).all()
     return [
         Hit("ecn", x.id, x.number or "", x.title, x.status.value, ECN_STATUS.get(x.status.value, ""), _day(x.created_at),
             f"/changes/ecn/{x.id}", [x.description], is_open=x.status == ECNStatus.open)
@@ -299,7 +312,7 @@ def _field(db: Session, f: Filters) -> list[Hit]:
     stmt = _date_range(stmt, FieldReport.created_at, f)
     cond = or_(_like([FieldReport.number, FieldReport.description, FieldReport.resolution], f.terms),
                FieldReport.id.in_(select(FieldReportReply.report_id).where(_like([FieldReportReply.body], f.terms))))
-    rows = db.scalars(stmt.where(_match(f, FieldReport.id, cond)).order_by(FieldReport.id.desc()).limit(_lim(f))
+    rows = db.scalars(stmt.where(_match(f, FieldReport.id, cond)).order_by(*_best(f, FieldReport.id, [FieldReport.number, FieldReport.description, FieldReport.resolution])).limit(_lim(f))
                       .options(selectinload(FieldReport.document), selectinload(FieldReport.replies))).all()
     out = []
     for x in rows:
@@ -321,7 +334,7 @@ def _fmea(db: Session, f: Filters) -> list[Hit]:
         stmt = stmt.where(FmeaRow.action_status == "open")
     stmt = _date_range(stmt, Fmea.updated_at, f)
     cols = [FmeaRow.item, FmeaRow.failure_mode, FmeaRow.effect, FmeaRow.cause, FmeaRow.prevention, FmeaRow.action, FmeaRow.action_taken]
-    rows = db.scalars(stmt.where(_match(f, FmeaRow.id, _like(cols, f.terms))).order_by(FmeaRow.id.desc()).limit(_lim(f))
+    rows = db.scalars(stmt.where(_match(f, FmeaRow.id, _like(cols, f.terms))).order_by(*_best(f, FmeaRow.id, cols)).limit(_lim(f))
                       .options(selectinload(FmeaRow.fmea))).all()
     out = []
     for r in rows:
@@ -346,7 +359,7 @@ def _proto(db: Session, f: Filters) -> list[Hit]:
     stmt = _date_range(stmt, PrototypeIssue.created_at, f)
     cols = [PrototypeIssue.number, PrototypeIssue.title, PrototypeIssue.description, PrototypeIssue.root_cause, PrototypeIssue.countermeasure,
             PrototypeIssue.verify_note]
-    rows = db.scalars(stmt.where(_match(f, PrototypeIssue.id, _like(cols, f.terms))).order_by(PrototypeIssue.id.desc()).limit(_lim(f))
+    rows = db.scalars(stmt.where(_match(f, PrototypeIssue.id, _like(cols, f.terms))).order_by(*_best(f, PrototypeIssue.id, cols)).limit(_lim(f))
                       .options(selectinload(PrototypeIssue.build))).all()
     return [
         Hit("proto", x.id, x.number or "", x.title, x.status, STATUS.get(x.status, ""), _day(x.created_at),
@@ -368,7 +381,7 @@ def _reviews(db: Session, f: Filters) -> list[Hit]:
     stmt = _date_range(stmt, DesignReviewAction.created_at, f)
     cols = [DesignReviewAction.title, DesignReviewAction.detail, DesignReviewAction.resolution]
     rows = db.scalars(stmt.where(_match(f, DesignReviewAction.id, _like(cols, f.terms)))
-                      .order_by(DesignReviewAction.id.desc()).limit(_lim(f)).options(selectinload(DesignReviewAction.review))).all()
+                      .order_by(*_best(f, DesignReviewAction.id, cols)).limit(_lim(f)).options(selectinload(DesignReviewAction.review))).all()
     return [
         Hit("review", x.id, f"{x.review.number}-{x.seq}" if x.review.number else str(x.seq), x.title, x.status, ACTION_STATUS.get(x.status, ""),
             _day(x.created_at), f"/design-reviews/{x.review_id}", [x.detail, f"處理：{x.resolution}" if x.resolution else ""],
@@ -387,7 +400,7 @@ def _cams(db: Session, f: Filters) -> list[Hit]:
         stmt = stmt.where(CamCase.status != "obsolete")
     stmt = _date_range(stmt, CamCase.updated_at, f)
     cols = [CamCase.number, CamCase.title, CamCase.summary, CamCase.cam_material, CamCase.preload_note]
-    rows = db.scalars(stmt.where(_match(f, CamCase.id, _like(cols, f.terms))).order_by(CamCase.id.desc()).limit(_lim(f))).all()
+    rows = db.scalars(stmt.where(_match(f, CamCase.id, _like(cols, f.terms))).order_by(*_best(f, CamCase.id, cols)).limit(_lim(f))).all()
     out = []
     for c in rows:
         spec = "、".join(x for x in [f"Z={c.z}" if c.z else "", f"N={c.stops}" if c.stops else "",
@@ -450,7 +463,7 @@ def _keyword(q: str, f: Filters, hits: list[Hit]) -> list[tuple[Hit, float]]:
     return sorted([(h, sc) for h, sc in zip(hits, scores) if sc > 0], key=lambda x: (-x[1], x[0].type, -x[0].id))
 
 
-def _rank(db: Session, q: str, f: Filters, types: list[str], semantic: bool = False) -> tuple[list[tuple[Hit, float]], dict[str, int], dict]:
+def _rank(db: Session, q: str, f: Filters, types: list[str], semantic: bool = False, outside: bool = True) -> tuple[list[tuple[Hit, float]], dict[str, int], dict]:
     """關鍵字（含同義詞）排序；semantic 時再與向量最相近的記錄以 RRF 融合。回傳（結果, 各來源筆數, 語意資訊）。"""
     hits: list[Hit] = []
     for t in types:
@@ -462,7 +475,7 @@ def _rank(db: Session, q: str, f: Filters, types: list[str], semantic: bool = Fa
     if semantic:
         from app.services import knowledge_vectors as kv
 
-        if kv.enabled(db):
+        if kv.enabled(db) and policy.may_query(ai_settings.get(db), outside):
             try:
                 near = kv.nearest(db, q, types)
                 info["used"] = True
@@ -584,7 +597,7 @@ def ask(db: Session, user: User, q: str, types=None, project_id: int | None = No
              for i, (h, _) in enumerate(top)]
     parts.append({"kind": "text", "text": f"問題：{q}"})
     try:
-        result = run(db, user, "ask", SYSTEM, parts, cite=True, max_tokens=4000)
+        result = run(db, user, "ask", SYSTEM, parts, cite=True, max_tokens=4000, data={policy.hit_class(h.type, h.extra) for h, _ in top})
     except ManualPrompt as m:
         db.commit()
         return {"answer": "", "sources": sources_, "cited": [], "manual": manual_payload(m, "ask")}

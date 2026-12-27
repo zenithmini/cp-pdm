@@ -45,6 +45,24 @@ DEFAULTS: list[list[str]] = [
 ]
 
 
+# P107 補充：每列第一個詞已在某組時把其他詞加進那組，否則新增一組。改內容時換 SEED_MORE_KEY
+MORE: list[list[str]] = [
+    ["凸輪從動件", "滾子從動件", "從動件"],
+    ["扭矩", "扭力", "力矩", "torque"],
+    ["剎車", "煞車", "制動", "brake"],
+    ["潤滑脂", "黃油", "牛油", "grease"],
+    ["真圓度", "圓度", "roundness"],
+    ["同軸度", "同心度", "concentricity"],
+    ["搖擺頭", "擺頭", "擺動頭"],
+    ["轉台", "旋轉工作台", "迴轉工作台", "rotary table"],
+    ["編碼器", "encoder"],
+    ["油封", "oil seal"],
+    ["粗糙度", "光潔度", "roughness"],
+    ["斜角滾珠軸承", "角接觸軸承", "angular contact"],
+]
+SEED_MORE_KEY = "knowledge_synonyms_p107"
+
+
 def fail(status: int, msg: str):
     raise VersioningError(status, msg)
 
@@ -137,6 +155,28 @@ def seed_defaults(db: Session) -> int:
             owner[_key(w)] = g
         n += 1
     db.add(SystemSetting(key=SEED_KEY, value={"count": n}))
+    db.commit()
+    return n
+
+
+def seed_more(db: Session) -> int:
+    """P107 補充的常用說法（只做一次）。已被使用者放在別組的詞不動。"""
+    if db.get(SystemSetting, SEED_MORE_KEY):
+        return 0
+    n = 0
+    for terms in MORE:
+        owner = _owner(db)
+        free = [w for w in terms if _key(w) not in owner]
+        home = owner.get(_key(terms[0]))
+        if home and free:
+            home.terms = [*home.terms, *free][:MAX_TERMS]
+        elif not home and len(free) >= 2:
+            db.add(KnowledgeSynonym(terms=free, note="預設（機械設計常用說法）"))
+        else:
+            continue
+        db.flush()
+        n += 1
+    db.add(SystemSetting(key=SEED_MORE_KEY, value={"count": n}))
     db.commit()
     return n
 

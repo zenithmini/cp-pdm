@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.models import Document, DocumentVersion, Rendition, VersionPage, utcnow
 from app.services.ai import settings as ai_settings
-from app.services.ai.text import extract_pages
+from app.services.ai.text import extract_pages, join_spaced
 
 log = logging.getLogger("pdm.content")
 
@@ -79,11 +79,12 @@ def ocr_local(png: bytes, languages: str) -> str:
 OCR_SYSTEM = "你是文字辨識工具。逐字轉錄圖片中的所有文字，保留原本的換行與表格順序；看不清楚的字略過。不要翻譯、不要加任何說明。"
 
 
-def ocr_ai(db: Session, png: bytes) -> str:
+def ocr_ai(db: Session, png: bytes, data: list[str]) -> str:
     from app.services.ai.run import run
 
     try:
-        result = run(db, None, "ocr", OCR_SYSTEM, [{"kind": "image", "data": png}, {"kind": "text", "text": "請轉錄這張圖片的文字。"}], max_tokens=4000)
+        parts = [{"kind": "image", "data": png}, {"kind": "text", "text": "請轉錄這張圖片的文字。"}]
+        result = run(db, None, "ocr", OCR_SYSTEM, parts, max_tokens=4000, data=data)
     except Exception as e:  # noqa: BLE001
         raise OcrError(f"AI 文字辨識失敗：{getattr(e, 'message', e)}")
     return result.text or ""
@@ -93,7 +94,7 @@ def ocr_image(db: Session, png: bytes, cfg: dict) -> str:
     """依設定選引擎。測試用 monkeypatch 替換這個函式。"""
     ocr = cfg["ocr"]
     if ocr["engine"] == "ai":
-        return ocr_ai(db, png)
+        return ocr_ai(db, png, cfg.get("ocr_data") or ["drawing"])
     return ocr_local(png, ocr["languages"])
 
 
@@ -125,6 +126,16 @@ def _render_png(pdf, index: int) -> bytes:
     return buf.getvalue()
 
 
+def _ocr_cfg(cfg: dict, v: DocumentVersion) -> dict:
+    """AI 文字辨識遇到不能送雲端的文件時，改用本機 Tesseract（P107）。"""
+    from app.services.ai import policy
+
+    data = [policy.doc_class(v.document)]
+    if cfg["ocr"]["engine"] == "ai" and policy.blocked(cfg, ai_settings.provider_for(cfg, "ocr"), data):
+        cfg = {**cfg, "ocr": {**cfg["ocr"], "engine": "local"}}
+    return {**cfg, "ocr_data": data}
+
+
 def ensure_pages(db: Session, v: DocumentVersion, force: bool = False) -> str:
     """抽取一個版本的內容並存成 VersionPage。已處理過（且不是 force）直接回傳狀態。呼叫端負責 commit。"""
     if v.content_status and not force:
@@ -143,7 +154,7 @@ def ensure_pages(db: Session, v: DocumentVersion, force: bool = False) -> str:
     fo, name = src
     try:
         data = get_storage().read_bytes(fo.storage_key)
-        cfg = ai_settings.get(db)
+        cfg = _ocr_cfg(ai_settings.get(db), v)
         if PurePath(name).suffix.lower() == ".pdf":
             pages, ocr_count, skipped = _pdf_pages(db, data, cfg)
         else:
@@ -190,6 +201,7 @@ def _pdf_pages(db: Session, data: bytes, cfg: dict) -> tuple[list[tuple[int, str
                 continue
             ocr_text = ocr_image(db, _render_png(pdf, i), cfg)
             ocr_count += 1
+            ocr_text = join_spaced(ocr_text)
             best = ocr_text if _meaningful(ocr_text) > _meaningful(text) else text
             if best.strip():
                 out.append((i + 1, best, best is ocr_text))

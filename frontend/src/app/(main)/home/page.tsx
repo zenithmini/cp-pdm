@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api, type Dashboard, DELIVERABLE_STATUS, DOC_STATES, DOC_TYPES, REPLY_CODES, TRANSMITTAL_PURPOSE, ECR_STATUS, FIELD_REPORT_STATUS, PRIORITIES, REVIEW_KINDS, SUBMITTAL_STATUS } from "@/lib/api";
 import { can, useCurrentUser } from "@/lib/session";
 import { TaskDue, TaskTags } from "@/components/TaskTags";
+import { useAiStatus } from "@/lib/ai";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 
 const OLD_CHECKOUT_DAYS = 14;
@@ -54,6 +55,7 @@ function ListCard({
 
 export default function HomePage() {
   const user = useCurrentUser();
+  const ai = useAiStatus();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -177,6 +179,14 @@ export default function HomePage() {
         {user.display_name}，你好
       </Typography.Title>
 
+      {user.role === "admin" && ai?.needs_review && (
+        <Alert
+          type="warning"
+          showIcon
+          message="請確認哪些資料可以送到公司外面的 AI；確認之前只開放規範與型錄，圖面擷取、變更分析等功能會停用"
+          action={<Link href="/ai-settings">前往 AI 設定</Link>}
+        />
+      )}
       {data.delegations.map((d, i) => (
         <Alert
           key={i}

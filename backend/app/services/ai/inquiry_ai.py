@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CalcPack, Inquiry, InquiryAiDraft, User, utcnow
 from app.services import audit
+from app.services.ai import policy
 from app.services.ai.ecr_ai import _items, _refs, _s
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
@@ -133,7 +134,7 @@ def generate(db: Session, user: User, inq: Inquiry) -> dict:
     _check(user, inq)
     parts, sources, m = build_parts(db, user, inq)
     try:
-        result = run(db, user, "inquiry", SYSTEM, parts, schema=SCHEMA, max_tokens=4000)
+        result = run(db, user, "inquiry", SYSTEM, parts, schema=SCHEMA, max_tokens=4000, data=policy.FEATURE_DATA["inquiry"])
     except ManualPrompt as mp:
         from app.services.ai.qa import manual_payload
 

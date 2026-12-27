@@ -200,6 +200,7 @@ def text_findings(db: Session, doc: Document, v: DocumentVersion, pages: list[tu
 
 def _ai_findings(db: Session, doc: Document, v: DocumentVersion, findings: list[dict]) -> tuple[list[dict], dict | None]:
     """請 AI 讀標題欄，補文字比對判斷不了的部分。回傳（新的 findings, AI 讀到的欄位）。"""
+    from app.services.ai import policy
     from app.services.ai.extract import DRAWING_FIELDS, SUPPORTED, SYSTEM_DRAWING, _file_part, _same, schema_for
     from app.services.ai.providers import AiError, ManualPrompt
     from app.services.ai.run import run
@@ -210,7 +211,8 @@ def _ai_findings(db: Session, doc: Document, v: DocumentVersion, findings: list[
     # 不提供系統圖號，避免 AI 直接照抄
     parts = [_file_part(v), {"kind": "text", "text": "請讀出這張圖面標題欄的欄位，並以 JSON 回覆。"}]
     try:
-        result = run(db, None, "summary", SYSTEM_DRAWING, parts, schema=schema_for(DRAWING_FIELDS), max_tokens=2000)
+        result = run(db, None, "summary", SYSTEM_DRAWING, parts, schema=schema_for(DRAWING_FIELDS), max_tokens=2000,
+                     data=[policy.doc_class(doc)])
     except (AiError, ManualPrompt) as e:
         msg = e.message if isinstance(e, AiError) else "手動模式不能自動補讀"
         return findings + [_f("ai_failed", "info", "", f"AI 補讀標題欄失敗：{msg}", basis="AI")], None

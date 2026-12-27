@@ -891,6 +891,7 @@ class DocChunk(Base):
     page: Mapped[int] = mapped_column(Integer, default=0)  # 1 起算；沒有頁的格式為 0
     seq: Mapped[int] = mapped_column(Integer, default=0)
     text: Mapped[str] = mapped_column(Text)
+    search_text: Mapped[str] = mapped_column(Text, default="")  # P107：統一寫法後的標題與內文、型號詞；空的表示還沒更新，先用原文找
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary)
     embed_model: Mapped[str] = mapped_column(String(100), default="")
 
@@ -956,9 +957,65 @@ class AiRequest(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     ok: Mapped[bool] = mapped_column(default=True)
     error: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[list | None] = mapped_column(JSON)  # P107：送出的資料類別（services/ai/policy.py）
+    cloud: Mapped[bool | None] = mapped_column()  # 有沒有送到公司外面；舊紀錄為空
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     user: Mapped[User | None] = relationship()
+
+
+class AiConversation(Base):
+    """AI 助理的對話（P107）。只有本人看得到。"""
+
+    __tablename__ = "ai_conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(100), default="")
+    # 從哪一筆資料開始問：document / project / ecr / quality；空的是一般提問
+    target_type: Mapped[str] = mapped_column(String(16), default="")
+    target_id: Mapped[int | None] = mapped_column(Integer)
+    scope: Mapped[dict] = mapped_column(JSON, default=dict)  # types、project_id、open_only、prefer
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    user: Mapped[User] = relationship()
+    turns: Mapped[list["AiTurn"]] = relationship(back_populates="conversation", cascade="all, delete-orphan", order_by="AiTurn.id")
+
+
+class AiTurn(Base):
+    """對話中的一問一答。"""
+
+    __tablename__ = "ai_turns"
+    __table_args__ = (UniqueConstraint("conversation_id", "request_id", name="uq_ai_turn_request"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str] = mapped_column(String(64))  # 前端產生，重複送出時回傳同一則
+    question: Mapped[str] = mapped_column(Text)
+    prefer: Mapped[str] = mapped_column(String(8), default="auto")  # auto / local / cloud
+    images: Mapped[list] = mapped_column(JSON, default=list)  # 看圖：version_id、page、box（比例座標）
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)  # queued / running / done / error / cancelled
+    stage: Mapped[str] = mapped_column(String(12), default="")  # search / answer
+    answer: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    notice: Mapped[str] = mapped_column(Text, default="")  # 例如：幾筆資料依設定沒有送雲端
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    cited: Mapped[list] = mapped_column(JSON, default=list)
+    data: Mapped[list] = mapped_column(JSON, default=list)  # 這一則用到的資料類別
+    checks: Mapped[list] = mapped_column(JSON, default=list)  # 來源找不到的數字與型號
+    manual: Mapped[dict | None] = mapped_column(JSON)
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(100), default="")
+    cloud: Mapped[bool] = mapped_column(default=False)
+    rating: Mapped[str] = mapped_column(String(8), default="")  # good / bad
+    report_note: Mapped[str] = mapped_column(Text, default="")
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)  # 處理中會持續更新，停太久視為中斷
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    conversation: Mapped[AiConversation] = relationship(back_populates="turns")
 
 
 class GeometrySignature(Base):

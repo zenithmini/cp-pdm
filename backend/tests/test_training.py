@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from openpyxl import load_workbook
 from sqlalchemy import select
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.db import SessionLocal
 from app.models import HelpArticle, Lesson, TrainingEnrollment, User
 from app.services import training
@@ -234,7 +235,7 @@ def test_ai_quiz(client, admin, make_user):
     assert pp["stages"][0]["quiz"]["questions"][-1]["q"] == "改過的題目" and len(pp["stages"][0]["quiz"]["questions"]) == 3
     assert client.post(f"/api/training/ai-quiz/{d['id']}/dismiss", headers=admin).status_code == 409
 
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     m = ok(client.post(url, headers=admin))
     assert m["manual"]["task"] == "training_quiz" and m["manual"]["target"] == {"type": "training_path", "id": p["id"], "key": "s1"}
     x = ok(client.post("/api/ai/manual-result", headers=admin, json={"task": "training_quiz", "target_type": "training_path", "target_id": p["id"],

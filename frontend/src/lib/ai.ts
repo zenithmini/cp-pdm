@@ -29,7 +29,7 @@ export function useAiStatus(enabled = true): AiStatus | null {
     if (!status || !user || can(user, "ai", "edit")) return status;
     const ask = can(user, "ai");
     const features = Object.fromEntries(
-      Object.entries(status.features).map(([k, f]) => [k, k === "ask" && ask ? f : { ...f, mode: "off" as const }]),
+      Object.entries(status.features).map(([k, f]) => [k, (k === "ask" || k === "vision") && ask ? f : { ...f, mode: "off" as const }]),
     ) as AiStatus["features"];
     return { ...status, features };
   }, [status, user]);
@@ -48,5 +48,7 @@ export function aiEnabled(status: AiStatus | null, feature: AiFeature) {
 export function aiModeText(status: AiStatus | null, feature: AiFeature) {
   if (!status) return "";
   const f = status.features[feature];
+  if (f.state === "local") return "本機模型";
+  if (f.state === "blocked") return "資料未開放外部 AI";
   return f.mode === "manual" ? "手動模式" : f.mode === "api" ? f.label : "未開啟";
 }

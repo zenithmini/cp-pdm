@@ -160,7 +160,7 @@ def ecn_summary(db: Session, user: User, ecn: ChangeNotice) -> dict:
         context += f"\n來源 ECR：{ecn.ecr.number} {ecn.ecr.title}；理由：{ecn.ecr.reason or '（未填）'}"
     parts = [{"kind": "text", "text": f"{context}\n\n系統計算的差異：\n{facts or '（沒有差異資料）'}\n\n請寫變更說明草稿。"}]
     try:
-        result = run(db, user, "summary", SYSTEM_SUMMARY, parts, max_tokens=3000)
+        result = run(db, user, "summary", SYSTEM_SUMMARY, parts, max_tokens=3000, data=["drawing", "change"])
         out.update(draft=result.text.strip() or facts, ai=True)
         db.commit()
     except ManualPrompt as m:

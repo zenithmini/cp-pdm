@@ -15,7 +15,7 @@ from app.config import get_settings
 from app.deps import DB, Admin, CurrentUser, Editor
 from app.models import AiRequest, AiSuggestion, DocChunk, Document, DocumentVersion, User
 from app.services import audit
-from app.services.ai import changes_ai, extract, index, precheck, qa, similar
+from app.services.ai import changes_ai, extract, index, policy, precheck, qa, similar
 from app.services.ai import settings as ai_settings
 
 router = APIRouter(tags=["ai"])
@@ -45,6 +45,9 @@ def _settings_out(db) -> dict:
         "config": cfg,
         "providers": providers,
         "features": ai_settings.FEATURES,
+        "classes": [{"key": k, "label": v, "hint": policy.HINTS[k]} for k, v in policy.CLASSES.items()],
+        "presets": policy.PRESETS,
+        "impact": policy.impact(cfg),
         "embed_providers": ai_settings.EMBED_PROVIDERS,
         "ocr_engines": ai_settings.OCR_ENGINES,
         "default_ollama_url": get_settings().ollama_url,
@@ -60,11 +63,17 @@ def get_ai_settings(db: DB, _: Admin):
 def put_ai_settings(db: DB, user: Admin, body: dict):
     before = ai_settings.get(db)
     cfg = ai_settings.save(db, body, user)
-    audit.log(db, user, "ai_settings", "ai", None, provider=cfg["provider"], embedding=cfg["embedding"]["enabled"])
+    audit.log(db, user, "ai_settings", "ai", None, provider=cfg["provider"], embedding=cfg["embedding"]["enabled"],
+              cloud_data=policy.labels(cfg["cloud_data"]) or "無", local_fallback=cfg["local_fallback"])
     db.commit()
-    emb_changed = before["embedding"] != cfg["embedding"]
+    # 可送雲端的類別改變時也要重建：不能再送的刪掉向量，新開放的補上
+    emb_changed = before["embedding"] != cfg["embedding"] or before["cloud_data"] != cfg["cloud_data"]
     rebuilt = index.rebuild_all(db) if emb_changed and cfg["embedding"]["enabled"] else 0
     out = _settings_out(db)
+    if rebuilt:
+        from app.tasks import schedule_knowledge_embed
+
+        schedule_knowledge_embed()
     out["reindexing"] = rebuilt
     return out
 
@@ -109,12 +118,13 @@ def usage(db: DB, _: Admin, months: int = Query(6, ge=1, le=24)):
     since = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0) - timedelta(days=31 * (months - 1))
     since = since.replace(day=1)
     users = {u.id: u.display_name for u in db.scalars(select(User)).all()}
-    agg: dict = defaultdict(lambda: {"requests": 0, "failed": 0, "input_tokens": 0, "output_tokens": 0})
+    agg: dict = defaultdict(lambda: {"requests": 0, "failed": 0, "cloud": 0, "input_tokens": 0, "output_tokens": 0})
     for r in db.scalars(select(AiRequest).where(AiRequest.created_at >= since)).all():
         key = (r.created_at.strftime("%Y-%m"), users.get(r.user_id, "系統（自動擷取）"), r.provider, r.model)
         a = agg[key]
         a["requests"] += 1
         a["failed"] += 0 if r.ok else 1
+        a["cloud"] += 1 if r.cloud else 0
         a["input_tokens"] += r.input_tokens
         a["output_tokens"] += r.output_tokens
     rows = [{"month": m, "user": u, "provider": p, "model": md, **v} for (m, u, p, md), v in agg.items()]

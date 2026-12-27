@@ -1245,10 +1245,14 @@ export async function apiForm<T>(path: string, form: FormData): Promise<T> {
 
 // ---------------------------------------------------------------- AI 輔助（P5）
 
-export type AiFeature = "ask" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training" | "inquiry" | "wi";
+export type AiFeature = "ask" | "vision" | "extract" | "summary" | "translate" | "cam" | "ecr" | "dr" | "training" | "inquiry" | "wi";
 export type AiMode = "off" | "manual" | "api";
 export interface AiStatus {
-  features: Record<AiFeature, { provider: string; mode: AiMode; label: string }>;
+  features: Record<AiFeature, { provider: string; mode: AiMode; label: string; state: "off" | "ok" | "local" | "blocked"; blocked: string[] }>;
+  local: boolean;
+  local_vision: boolean;
+  cloud_data: string[];
+  needs_review: boolean;
   embedding: boolean;
   auto_extract: boolean;
 }
@@ -1346,7 +1350,7 @@ export interface KnowledgeVectorStatus {
   records: number;
   vectors: number;
   pending: number;
-  types: { type: KnowledgeType; label: string; records: number; vectors: number; pending: number }[];
+  types: { type: KnowledgeType; label: string; records: number; vectors: number; pending: number; blocked?: boolean }[];
 }
 export interface KnowledgeAnswer {
   answer: string;

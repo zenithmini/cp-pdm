@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CamCase, Document, HelpArticle, Lesson, TrainingPath, TrainingQuizDraft, User, utcnow
 from app.services import audit
+from app.services.ai import policy
 from app.services.ai.ecr_ai import _items, _refs, _s
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
@@ -108,7 +109,8 @@ def generate(db: Session, user: User, p: TrainingPath, key: str) -> dict:
     stage = _stage(p, key)
     parts, sources = build_parts(db, p, stage)
     try:
-        result = run(db, user, "training", SYSTEM, parts, schema=SCHEMA, max_tokens=4000)
+        result = run(db, user, "training", SYSTEM, parts, schema=SCHEMA, max_tokens=4000,
+                     data={policy.TRAINING.get(s["type"], "project") for s in sources})
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

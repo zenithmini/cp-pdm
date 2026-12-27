@@ -4,6 +4,7 @@ import io
 
 import pytest
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from tests.bom_helpers import part, put_bom, release
 from tests.test_assembly import A, jpg, machine, ok
 from tests.test_ocr import fake_ocr, upload  # noqa: F401  fake_ocr 是 fixture
@@ -146,7 +147,7 @@ def test_ai_draft_manual(client, admin, make_user):
     eng = make_user("eng")
     viewer = make_user("op", role="viewer")
     top, wi = setup(client, admin)
-    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+    ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
     assert client.post(f"{A}/instructions/{wi['id']}/ai", headers=eng).status_code == 422  # 沒有步驟
     ok(client.put(f"{A}/instructions/{wi['id']}", headers=eng, json={"steps": [{"title": "安裝底座", "body": "原本說明"}, {"title": "安裝轉盤"}]}))
     assert client.post(f"{A}/instructions/{wi['id']}/ai", headers=viewer).status_code == 403

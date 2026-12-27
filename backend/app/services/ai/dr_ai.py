@@ -28,6 +28,7 @@ from app.models import (
     utcnow,
 )
 from app.services import audit
+from app.services.ai import policy
 from app.services.ai.ecr_ai import _doc_line, _items, _ref_meta, _refs, _s
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
@@ -365,7 +366,7 @@ def review(db: Session, user: User, kind: str, target) -> dict:
     _check_target(kind, target)
     parts, sources, cands = build_parts(db, kind, target)
     try:
-        result = run(db, user, "dr", SYSTEM[kind], parts, schema=SCHEMA[kind], max_tokens=5000)
+        result = run(db, user, "dr", SYSTEM[kind], parts, schema=SCHEMA[kind], max_tokens=5000, data=policy.FEATURE_DATA["dr"])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

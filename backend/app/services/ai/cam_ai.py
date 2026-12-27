@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CalcRun, CamCase, CamCaseReview, User, utcnow
 from app.services import audit, cam_cases
+from app.services.ai import policy
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import obj, run
 
@@ -197,7 +198,7 @@ def review(db: Session, user: User, c: CamCase) -> dict:
     cam_cases._editor(user)
     parts, sources = build_parts(db, c)
     try:
-        result = run(db, user, "cam", SYSTEM, parts, schema=SCHEMA, max_tokens=4000)
+        result = run(db, user, "cam", SYSTEM, parts, schema=SCHEMA, max_tokens=4000, data=policy.FEATURE_DATA["cam"])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 
@@ -362,7 +363,7 @@ def checklist(db: Session, user: User, ids: list[int], ai: bool = False) -> dict
     parts = [{"kind": "source", "title": f"[{r['n']}] " + "、".join(k["number"] for k in r["cases"]), "text": r["text"]} for r in rows]
     parts.append({"kind": "text", "text": "請整併上述檢查重點，以 JSON 回覆。"})
     try:
-        result = run(db, user, "cam", SYSTEM_MERGE, parts, schema=SCHEMA_MERGE, max_tokens=3000)
+        result = run(db, user, "cam", SYSTEM_MERGE, parts, schema=SCHEMA_MERGE, max_tokens=3000, data=["design"])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 

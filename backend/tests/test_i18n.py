@@ -8,6 +8,7 @@ import zipfile
 from openpyxl import Workbook, load_workbook
 from pypdf import PdfReader
 
+from app.services.ai.policy import CLASSES as ALL_DATA
 from app.services.ai import providers
 from app.services.ai.providers import AiResult
 from tests.bom_helpers import purchased
@@ -165,7 +166,7 @@ def test_workbench_scopes_ai_confirm(client, admin, make_user):
         t = next(x for x in ok(client.get(G, headers=viewer))["items"] if x["zh"] == "蝸輪")
         assert t["en"] == "Worm Wheel" and t["en_status"] == "suggested"
         # 手動模式回傳提示
-        ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual"}))
+        ok(client.put("/api/ai/settings", headers=admin, json={"provider": "manual", "cloud_data": list(ALL_DATA)}))
         out = ok(client.post(f"{G}/suggest", headers=eng, json={"lang": "zh-CN", "ids": [t["id"]]}))
         assert out["saved"] == 0 and out["manual"]["task"] == "translate" and "蝸輪" in out["manual"]["prompt"]
     finally:

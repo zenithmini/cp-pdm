@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocState, DocType, PartStatus, User
+from app.services.ai import policy
 from app.services.ai.extract import DRAWING_FIELDS, SUPPORTED, SYSTEM_DRAWING, _file_part, _same, schema_for
 from app.services.ai.providers import AiError, ManualPrompt
 from app.services.ai.run import run
@@ -106,7 +107,8 @@ def _check_ai(db: Session, user: User, doc: Document) -> tuple[list[dict], dict 
         return [], None
     parts = [_file_part(v), {"kind": "text", "text": f"系統圖號：{doc.full_number}\n請讀出標題欄欄位並以 JSON 回覆。"}]
     try:
-        result = run(db, user, "summary", SYSTEM_DRAWING, parts, schema=schema_for(DRAWING_FIELDS), max_tokens=2000)
+        result = run(db, user, "summary", SYSTEM_DRAWING, parts, schema=schema_for(DRAWING_FIELDS), max_tokens=2000,
+                     data=[policy.doc_class(doc)])
     except ManualPrompt as m:
         from app.services.ai.qa import manual_payload
 
