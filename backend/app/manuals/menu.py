@@ -31,7 +31,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("fmeas", "/fmeas", "DFMEA", False, "設計失效模式與效應分析，評嚴重度、發生度、偵測度，追蹤改善措施。"),
         ("dfm", "/dfm", "DFM／DFA", False, "可製造性與組裝性檢查清單，送審前自評，找出加工與組裝上的問題。"),
         ("estimates", "/estimates", "成本估算", False, "依 BOM、材料與工作中心費率估算零件與機台成本，供報價參考。"),
-        ("ai", "/ai", "AI 助理", False, "用公司內部資料回答設計問題，並附上引用的來源；只在管理員開啟 AI 功能時顯示。"),
+        ("ai", "/ai", "AI 助理", False, "用規範、型錄與設計知識回答問題並附出處；可追問、框選圖面、做成簡報（管理員開啟 AI 後顯示）。"),
     ]),
     ("g-docs", "圖面與文件", [
         ("numbers", "/numbers", "圖號申請", False, "依編碼規則申請圖號，避免重號；申請後可直接建立文件。"),
@@ -112,7 +112,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("maintenance", "/maintenance", "例行維護", True, "每週、每月、每季、每年要做的維護項目與紀錄（管理員）。"),
         ("system-update", "/system-update", "系統更新", True, "上傳更新包或從 GitHub 取得新版本，一鍵完成備份、更新與失敗自動還原（管理員）。"),
         ("imports", "/imports", "舊圖匯入", True, "把 NAS 舊圖批次匯入 PDM 的精靈（管理員）。"),
-        ("ai-settings", "/ai-settings", "AI 設定", True, "AI 功能開關、模型與使用量上限（管理員）。"),
+        ("ai-settings", "/ai-settings", "AI 設定", True, "決定哪些資料可以送到外部 AI，並設定供應者、模型、本機模型與使用量上限（管理員）。"),
         ("watermark", "/watermark", "浮水印與核准章", True, "下載與列印時的浮水印、核准章樣式（管理員）。"),
     ]),
 ]

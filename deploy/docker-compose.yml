@@ -207,6 +207,8 @@ services:
 
   # 公司內部本機模型（選用）：docker compose --profile ai-local up -d
   # 第一次使用先下載模型：docker compose exec ollama ollama pull qwen3 ; docker compose exec ollama ollama pull bge-m3
+  # 要用本機看圖提問時再下載支援圖片的模型，並把名稱填在「AI 設定 → 本機看圖模型」：docker compose exec ollama ollama pull qwen3-vl
+  # 沒有顯示卡也能執行，但回答會很慢，只適合試用
   # 有 NVIDIA GPU 時，安裝 nvidia-container-toolkit 後取消下面 deploy 區段的註解
   ollama:
     image: ollama/ollama:latest
