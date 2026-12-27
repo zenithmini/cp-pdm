@@ -237,6 +237,10 @@ def _clean(db: Session, data: dict, current: Machine | None = None) -> dict:
     for k, n in (("customer", 100), ("order_no", 64), ("site", 200)):
         if k in data and data[k] is not None:
             out[k] = str(data[k]).strip()[:n]
+    if "order_no" in out and (current is None or out["order_no"] != current.order_no or current.order_id is None):
+        from app.services import sales_orders  # P109：訂單編號等於已登錄的藍單號時自動連結
+
+        out["order"] = sales_orders.by_number(db, out["order_no"])
     if "note" in data and data["note"] is not None:
         out["note"] = str(data["note"]).strip()
     if "doc_lang" in data and data["doc_lang"] is not None:  # P84：出貨文件語言
@@ -708,7 +712,7 @@ def machine_out(m: Machine, ecn_items: dict | None = None, retrofits: list | Non
         "id": m.id, "serial": m.serial,
         "model": {"id": d.id, "full_number": d.full_number, "doc_number": d.doc_number, "title": d.title},
         "project": {"id": m.project.id, "code": m.project.code, "name": m.project.name} if m.project else None,
-        "customer": m.customer, "order_no": m.order_no, "site": m.site,
+        "customer": m.customer, "order_no": m.order_no, "order_id": m.order_id, "site": m.site,
         "status": m.status, "status_label": STATUS.get(m.status, m.status),
         "built_on": _iso(m.built_on), "shipped_on": _iso(m.shipped_on),
         "config_frozen_at": _iso(m.config_frozen_at), "config_as_of": _iso(m.config_as_of),

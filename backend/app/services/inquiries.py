@@ -25,6 +25,7 @@ from app.models import (
     Inquiry,
     Lesson,
     Project,
+    SalesOrder,
     Role,
     SystemSetting,
     User,
@@ -344,9 +345,14 @@ def reply(db: Session, user: User, inq: Inquiry) -> Inquiry:
     return inq
 
 
+def can_reopen(inq: Inquiry) -> bool:
+    """接單後還沒有專案的也可以：藍單連錯詢價時才改得回來。"""
+    return inq.status in ("replied", "lost", "cancelled") or (inq.status == "won" and inq.project_id is None)
+
+
 def reopen(db: Session, user: User, inq: Inquiry) -> Inquiry:
     _engineer(user)
-    if inq.status not in ("replied", "lost", "cancelled"):
+    if not can_reopen(inq):
         fail(409, "只有已回覆、未成交或已取消的詢價可以重新評估")
     inq.status = "evaluating" if inq.assignee_id and inq.items and inq.reply_due else "draft"
     audit.log(db, user, "inquiry_reopen", "inquiry", inq.id, number=inq.number)
@@ -381,12 +387,17 @@ REQ_CATEGORY = {"max_work_mass": "負載", "work_e": "負載", "t_peak": "負載
                 "bearing_life": "壽命", "sp_life": "壽命"}
 
 
+def can_convert(inq: Inquiry) -> bool:
+    """已回覆，或登錄藍單時標成接單、但還沒有專案的（P109）。"""
+    return inq.status == "replied" or (inq.status == "won" and inq.project_id is None)
+
+
 def convert(db: Session, user: User, inq: Inquiry, data: dict) -> Inquiry:
     from app.services import costing, requirements
 
     _engineer(user)
-    if inq.status != "replied":
-        fail(409, "詢價回覆後才能接單轉專案")
+    if not can_convert(inq):
+        fail(409, "這張詢價已經有專案" if inq.project_id else "詢價回覆後才能接單轉專案")
     code, name = _s(data.get("code"), 32), _s(data.get("name"), 200)
     if not code or not name:
         fail(422, "請填專案代號與名稱")
@@ -415,6 +426,8 @@ def convert(db: Session, user: User, inq: Inquiry, data: dict) -> Inquiry:
         est = costing.create(db, user, {"top_document_id": pack.model_document_id, "project_id": p.id, "customer": inq.customer,
                                         "title": f"{inq.number} {inq.customer} {inq.title}"[:200]})
     inq.status, inq.project_id, inq.estimate_id = "won", p.id, est.id if est else None
+    for o in db.scalars(select(SalesOrder).where(SalesOrder.inquiry_id == inq.id, SalesOrder.project_id.is_(None))):
+        o.project_id = p.id  # 已經登錄的藍單接到同一個專案
     audit.log(db, user, "create", "project", p.id, code=p.code)
     audit.log(db, user, "inquiry_convert", "inquiry", inq.id, number=inq.number, project=p.code, estimate=est.number if est else None)
     notify(db, [u for u in (inq.created_by, inq.assignee) if u and u.id != user.id], f"詢價接單：{inq.number}",
@@ -628,8 +641,8 @@ def out(db: Session, inq: Inquiry, user: User, detail: bool = False) -> dict:
         "history": (inq.history or []) if eng else [],
         "estimate": {"id": est.id, "number": est.number} if est else None,
         "can": {"edit": can_edit(inq, user), "submit": inq.status == "draft" and (inq.created_by_id == user.id or eng),
-                "evaluate": eng and inq.status in ("evaluating", "replied"), "convert": eng and inq.status == "replied",
-                "reopen": eng and inq.status in ("replied", "lost", "cancelled"),
+                "evaluate": eng and inq.status in ("evaluating", "replied"), "convert": eng and can_convert(inq),
+                "reopen": eng and can_reopen(inq),
                 "cancel": inq.status in ("draft", "evaluating") and (inq.created_by_id == user.id or eng),
                 "delete": user.role == Role.admin or (inq.status == "draft" and inq.created_by_id == user.id),
                 "pdf": bool(ev.get("verdict")) and (eng or inq.status in ("replied", "won", "lost"))},

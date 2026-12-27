@@ -270,6 +270,10 @@ def run_reminders(db: DB, user: Admin):
     from app.services import inquiries
 
     stats.update(inquiries.send_reminders(db))
+    from app.services import sales_orders, sales_requests
+
+    stats.update(sales_requests.daily(db))
+    stats["sales_orders_changed"] = sales_orders.sync(db)
     audit.log(db, user, "deliverable_reminders", "system", None, **stats)
     db.commit()
     return stats

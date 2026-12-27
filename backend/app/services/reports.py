@@ -219,6 +219,7 @@ def my_dashboard(db: Session, user: User, limit: int = 10) -> dict:
             **machine_params.counts_for(db, user),
             **_training_counts(db, user),
             **_inquiry_counts(db, user),
+            **_sales_counts(db, user),
         },
         "machine_params_deviation": machine_params.deviations_for(db, user, limit),
         "paper_recall": my_pc,
@@ -818,3 +819,10 @@ def _inquiry_counts(db, user) -> dict:
     from app.services import inquiries
 
     return inquiries.todo_count(db, user)
+
+
+def _sales_counts(db, user) -> dict:
+    """P109 首頁待辦：需求單待派工與待確認、藍單待核對、可能延誤的訂單。"""
+    from app.services import sales_orders, sales_requests
+
+    return {**sales_requests.counts_for(db, user), **sales_orders.counts_for(db, user)}

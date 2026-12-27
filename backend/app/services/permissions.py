@@ -27,6 +27,7 @@ MODULES = {
     "release": ("審核與發行", "自檢、審核單、設計審查、發圖單、紙本圖、廠商送審"),
     "change": ("變更管理", "ECR／ECN、影響分析、停產管理"),
     "inquiry": ("客戶詢價", "客戶需求登記、評估與回覆"),
+    "sales": ("需求單與訂單", "業務需求單、藍單登錄與交期；業務只看自己的，可管理的人看全部"),
     "cost": ("成本與報價", "成本估算、工作中心費率、匯率"),
     "quality": ("品質管理", "試作問題、檢驗、管制計畫、量具、SPC、精度檢驗、分度補償、8D"),
     "production": ("生產與現場", "作業指導書、預壓、夾緊、潤滑、平板看圖、控制器參數、出貨機台與文件包"),
@@ -54,6 +55,7 @@ ROUTER_MODULE = {
     **dict.fromkeys(("design_reviews", "paper_copies", "portal", "reviews", "self_checks", "submittals", "transmittals"), "release"),
     **dict.fromkeys(("changes", "ecn_effectivity", "impact", "part_eol"), "change"),
     "inquiries": "inquiry",
+    **dict.fromkeys(("sales_requests", "sales_orders"), "sales"),
     "costing": "cost",
     **dict.fromkeys(("control_plans", "gauges", "index_comp", "inspections", "precision", "prototypes", "quality", "spc"), "quality"),
     **dict.fromkeys(("assembly", "clamping", "lubrication", "machine_params", "machines", "preload", "ship_docs", "shop"), "production"),
@@ -115,6 +117,7 @@ PAGE_MODULE = {
     **dict.fromkeys(("/self-checks", "/reviews", "/design-reviews", "/transmittals", "/paper-copies", "/submittals"), "release"),
     **dict.fromkeys(("/changes", "/eol"), "change"),
     "/inquiries": "inquiry",
+    **dict.fromkeys(("/sales-requests", "/orders"), "sales"),
     **dict.fromkeys(("/estimates", "/work-centers"), "cost"),
     **dict.fromkeys(("/prototypes", "/inspections", "/control-plans", "/gauges", "/spc", "/precision-tests", "/index-comp", "/quality"),
                     "quality"),
@@ -137,11 +140,13 @@ def _t(view: str = "", edit: str = "", manage: str = "") -> dict[str, str]:
 
 TEMPLATES = [
     {"key": "rd_manager", "name": "研發主管", "description": "看全部模組，管理專案、設計、審核與變更",
-     "permissions": _t("inquiry quality production service", "cost parts ai", "projects documents design release change timesheet reports")},
+     "permissions": _t("quality production service", "inquiry cost parts ai", "projects documents design release change timesheet reports sales")},
     {"key": "engineer", "name": "機構工程師", "description": "設計、出圖、送審與變更",
-     "permissions": _t("inquiry quality production service", "projects documents design release change parts timesheet ai")},
-    {"key": "sales", "name": "業務", "description": "客戶詢價與售後，圖面只能看",
-     "permissions": _t("projects documents production parts", "inquiry service")},
+     "permissions": _t("quality production service", "inquiry projects documents design release change parts timesheet ai sales")},
+    {"key": "sales", "name": "業務", "description": "開需求單、看自己的訂單、客戶詢價與售後，圖面只能看",
+     "permissions": _t("projects documents production parts", "inquiry service sales")},
+    {"key": "sales_manager", "name": "業務主管", "description": "看全部業務的需求單與訂單，其他和業務相同",
+     "permissions": _t("projects documents production parts reports", "inquiry service", "sales")},
     {"key": "purchasing", "name": "採購", "description": "料件、供應商與發圖",
      "permissions": _t("projects documents change", "parts release cost")},
     {"key": "quality", "name": "品保", "description": "檢驗、量具與品質異常",
@@ -277,6 +282,8 @@ DASHBOARD = {
     "gauges_due": "quality", "gauges_borrowed": "quality", "fixtures_review": "quality", "spc_alarms": "quality",
     "control_plans_review": "quality",
     "inquiry_eval": "inquiry", "inquiry_overdue": "inquiry",
+    **dict.fromkeys(("requests_to_dispatch", "requests_to_confirm", "requests_need_info", "orders_to_check", "orders_wrong",
+                     "orders_at_risk"), "sales"),
 }
 
 

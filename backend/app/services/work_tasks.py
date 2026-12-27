@@ -4,6 +4,7 @@
 - 連結時已發行的圖面視為要改版：連結之後再發行才算完成
 - 派工：「專案與進度」可管理的人派所有專案，專案負責人派自己的專案，其他人只能建立自己的工作
 - 前置工作沒完成只提醒，不擋；改日期時試算受影響的後續工作，由使用者決定要不要一起順延
+- 業務需求單（P109）派出的工作：退回時重新開啟並寫上原因；不能直接取消或刪除，要到需求單處理
 - 進度與工作量不用填權重：依預估工時加權，沒填的以 DEFAULT_HOURS 計
 """
 
@@ -24,6 +25,8 @@ from app.models import (
     ReviewRequest,
     ReviewStatus,
     Role,
+    SalesFile,
+    SalesRequest,
     TimesheetEntry,
     User,
     WorkTask,
@@ -103,6 +106,7 @@ def _load_options():
         selectinload(WorkTask.members),
         selectinload(WorkTask.depends_on),
         selectinload(WorkTask.files).selectinload(WorkTaskFile.by),
+        selectinload(WorkTask.request).options(selectinload(SalesRequest.requester), selectinload(SalesRequest.files).selectinload(SalesFile.by)),
         selectinload(WorkTask.documents).selectinload(WorkTaskDocument.document).options(
             selectinload(Document.versions), selectinload(Document.checkout)),
         selectinload(WorkTask.deliverables).selectinload(Deliverable.document).selectinload(Document.versions),
@@ -191,6 +195,8 @@ def state_of(t: WorkTask, now: date | None = None) -> dict:
         st = t.status
         if st == "done" and t.completed_at:
             done_on = reports.local(t.completed_at).date()
+    if t.rework and st == "done":  # 業務退回：圖面都發行了也還沒結束，負責人重新按完成才算
+        st, done_on, n = "in_progress", None, n + 1
     is_open = st not in CLOSED
     live = is_open and project_status.is_live(t.project)  # 專案暫停時不催、不算逾期
     overdue = live and t.due_date is not None and t.due_date < now
@@ -201,10 +207,11 @@ def state_of(t: WorkTask, now: date | None = None) -> dict:
         "overdue_days": (now - t.due_date).days if overdue else 0,
         "late": st == "done" and t.due_date is not None and done_on is not None and done_on > t.due_date,
         "days_left": (t.due_date - now).days if t.due_date and live else None,
-        "units": n,
+        "units": len(units),
         "units_done": done,
         "progress": 1.0 if st == "done" else (done / n if n else 0.0),
         "blocked": t.blocked if is_open else "",
+        "rework": t.rework if is_open else "",
     }
 
 
@@ -232,6 +239,17 @@ def _doc_out(doc: Document) -> dict:
             "revision": doc.revision, "checked_out_by": doc.checkout.user.display_name if doc.checkout else None}
 
 
+def _request_out(r: SalesRequest | None, user: User) -> dict | None:
+    """業務需求單的來源；附件讓負責的組員直接看。"""
+    if r is None:
+        return None
+    from app.services import sales_common
+
+    show = permissions.can(user, "sales")
+    return {"id": r.id, "number": r.number, "kind": r.kind, "customer": r.customer, "status": r.status, "requester": _u(r.requester),
+            "wanted_on": r.wanted_on, "visible": show, "files": [sales_common.file_out(f, False) for f in r.files] if show else []}
+
+
 def out(t: WorkTask, user: User, now: date | None = None) -> dict:
     from app.services import task_files
 
@@ -257,6 +275,7 @@ def out(t: WorkTask, user: User, now: date | None = None) -> dict:
             for d in t.deliverables
         ],
         "files": [task_files.out(f, user, t) for f in t.files],
+        "request": _request_out(t.request, user),
         "can_edit": can_edit(user, t),
         "can_report": can_report(user, t),
         "can_link": can_link(user, t),
@@ -404,6 +423,10 @@ def update(db: Session, t: WorkTask, user: User, data: dict) -> None:
     old_owner, old_due, had = t.owner, t.due_date, {m.id for m in t.members}
     apply(db, t, user, data)
     db.flush()
+    if t.request:
+        from app.services import sales_requests
+
+        sales_requests.on_reschedule(db, t, user, data.get("reason") or "")
     after = {"owner": t.owner.display_name, "start_date": str(t.start_date or ""), "due_date": str(t.due_date or ""), "title": t.title}
     audit.log(db, user, "task_update", "work_task", t.id, title=t.title, before=before, after=after, reason=data.get("reason") or "")
     if t.owner_id != old_owner.id:
@@ -416,9 +439,16 @@ def update(db: Session, t: WorkTask, user: User, data: dict) -> None:
                f"負責人 {t.owner.display_name}，完成日 {t.due_date or '未定'}。", _link(t), exclude=user)
 
 
+def _from_request(t: WorkTask) -> None:
+    if t.request and t.request.status not in ("closed", "cancelled"):
+        raise TaskError(409, f"這項工作來自業務需求單 {t.request.number}，請到需求單取消，業務才會收到通知")
+
+
 def delete(db: Session, t: WorkTask, user: User) -> None:
     if not can_edit(user, t):
         raise TaskError(403, "只有派工的人可以刪除這項工作")
+    if t.request:
+        raise TaskError(409, f"這項工作來自業務需求單 {t.request.number}，不能刪除")
     if db.scalar(select(TimesheetEntry.id).where(TimesheetEntry.task_id == t.id).limit(1)):
         raise TaskError(409, "這項工作已經有人填工時，不能刪除，請改用「取消」")
     for d in list(t.deliverables):
@@ -449,9 +479,9 @@ def report(db: Session, t: WorkTask, user: User, action: str, text: str = "") ->
     elif action == "done":
         if st["status"] in CLOSED:
             raise TaskError(409, f"這項工作已經是「{STATUS_LABEL[st['status']]}」")
-        if st["units"]:
+        if st["units"] > st["units_done"]:
             raise TaskError(409, f"還有 {st['units'] - st['units_done']} 張圖面沒發行，全部發行後會自動完成")
-        t.status = "done"
+        t.status, t.rework = "done", ""
     elif action == "reopen":
         if st["status"] != "done":
             raise TaskError(409, "只有已完成的工作可以重新開啟")
@@ -474,11 +504,14 @@ def report(db: Session, t: WorkTask, user: User, action: str, text: str = "") ->
     elif action == "cancel":
         if st["status"] in CLOSED:
             raise TaskError(409, f"這項工作已經是「{STATUS_LABEL[st['status']]}」")
+        _from_request(t)
         t.status = "cancelled"
         notify(db, [t.owner, *t.members], f"工作已取消：{_label(t)}", text, _link(t), exclude=user)
     elif action == "restore":
         if t.status != "cancelled":
             raise TaskError(409, "這項工作沒有取消")
+        if t.request and t.request.status == "cancelled":
+            raise TaskError(409, f"業務需求單 {t.request.number} 已取消，請業務重新開單")
         t.status = "not_started"
     else:
         raise TaskError(422, "沒有這個動作")
@@ -487,8 +520,34 @@ def report(db: Session, t: WorkTask, user: User, action: str, text: str = "") ->
     db.flush()
 
 
+def rework(db: Session, t: WorkTask, user: User, text: str) -> None:
+    """業務退回（需求單呼叫）：工作重新開啟並寫上原因；圖面已發行的也一樣，由負責人決定要不要改版。"""
+    if t.status == "cancelled":
+        raise TaskError(409, "這項工作已取消，請重新開需求單")
+    t.status, t.rework, t.completed_at = "in_progress", text, None
+    t.reminded_stage, t.reminded_on = "", None
+    audit.log(db, user, "task_rework", "work_task", t.id, title=t.title, text=text)
+    db.flush()
+
+
+def withdraw(db: Session, t: WorkTask, user: User, text: str) -> None:
+    """需求單取消時一起取消工作（呼叫端已檢查權限）。"""
+    t.status = "cancelled"
+    audit.log(db, user, "task_cancel", "work_task", t.id, title=t.title, text=text)
+    notify(db, [t.owner, *t.members], f"工作已取消：{_label(t)}", text, _link(t), exclude=user)
+    db.flush()
+
+
 def settle(db: Session, t: WorkTask, user: User) -> None:
-    """依目前狀態記下完成時間；第一次完成時通知派工人與接下來可以開始的人。"""
+    """依目前狀態記下完成時間；第一次完成時通知派工人與接下來可以開始的人。需求單跟著更新。"""
+    _settle(db, t, user)
+    if t.request:
+        from app.services import sales_requests
+
+        sales_requests.on_task(db, t, user)
+
+
+def _settle(db: Session, t: WorkTask, user: User) -> None:
     if state_of(t)["status"] != "done":
         t.completed_at = None
         return
@@ -904,9 +963,12 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
         # 請假時數與加班只給主管；專案負責人只看得到「有請假」
         p["capacity"] = [{**c, "on_leave": c["leave"] > 0, **({} if everything else {"leave": None, "overtime": None})} for c in capacity[uid]]
 
+    from app.services import sales_orders
+
     nxt = first + timedelta(days=7)
     return {
         "today": now,
+        "sales": sales_orders.for_overview(db, user) if everything else None,
         "all_projects": everything,
         "attention": attention,
         "projects": rows,

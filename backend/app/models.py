@@ -1154,6 +1154,8 @@ class WorkTask(Base):
     status: Mapped[str] = mapped_column(String(16), default="not_started")  # not_started／in_progress／done／cancelled
     blocked: Mapped[str] = mapped_column(Text, default="")  # 卡住原因，空白 = 沒有卡住
     blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # P109：業務退回的原因。圖面已全部發行也算進行中，負責人重新按「完成」才結束
+    rework: Mapped[str] = mapped_column(Text, default="", server_default="")
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminded_stage: Mapped[str] = mapped_column(String(16), default="", server_default="")
     reminded_on: Mapped[date | None] = mapped_column(Date)
@@ -1163,6 +1165,7 @@ class WorkTask(Base):
     project: Mapped[Project | None] = relationship()
     owner: Mapped[User] = relationship(foreign_keys=[owner_id])
     assigned_by: Mapped[User] = relationship(foreign_keys=[assigned_by_id])
+    request: Mapped["SalesRequest | None"] = relationship(back_populates="task", uselist=False)
     members: Mapped[list[User]] = relationship(secondary=work_task_members, order_by=User.id)
     documents: Mapped[list["WorkTaskDocument"]] = relationship(
         back_populates="task", order_by="WorkTaskDocument.id", cascade="all, delete-orphan"
@@ -2540,6 +2543,9 @@ class Machine(Base):
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
     customer: Mapped[str] = mapped_column(String(100), default="", index=True)
     order_no: Mapped[str] = mapped_column(String(64), default="")
+    order_id: Mapped[int | None] = mapped_column(  # P109：訂單編號等於藍單號時自動連結
+        ForeignKey("sales_orders.id", name="fk_machines_order_id", ondelete="SET NULL"), index=True
+    )
     site: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(16), default="building", index=True)  # building / shipped / retired
     built_on: Mapped[date | None] = mapped_column(Date)
@@ -2563,6 +2569,7 @@ class Machine(Base):
 
     model_document: Mapped[Document] = relationship()
     project: Mapped[Project | None] = relationship()
+    order: Mapped["SalesOrder | None"] = relationship(back_populates="machines")
     created_by: Mapped[User | None] = relationship()
     config_lines: Mapped[list["MachineConfigLine"]] = relationship(
         back_populates="machine", order_by="MachineConfigLine.seq", cascade="all, delete-orphan", passive_deletes=True
@@ -5610,3 +5617,173 @@ class LegacyChoice(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ---------------------------------------------------------------- P109：業務需求單、訂單與交期
+
+
+class SalesRequest(Base):
+    """需求單：業務交代設計部的事。派工後對應一項工作，完成與日期由工作帶回。"""
+
+    __tablename__ = "sales_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(50))
+    note: Mapped[str] = mapped_column(Text)
+    customer: Mapped[str] = mapped_column(String(200), default="", index=True)
+    wanted_on: Mapped[date] = mapped_column(Date)  # 業務希望完成日
+    promised_on: Mapped[date | None] = mapped_column(Date)  # 主管回覆的預計完成日
+    # waiting 待派工 / need_info 待補充 / doing 進行中 / confirming 待業務確認 / closed 已結案 / cancelled 已取消
+    status: Mapped[str] = mapped_column(String(12), default="waiting", index=True)
+    question: Mapped[str] = mapped_column(Text, default="")  # 請業務補充的內容
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # 設計部代開時不是業務本人
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("work_tasks.id", ondelete="SET NULL"), unique=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id", ondelete="SET NULL"), index=True)
+    inquiry_id: Mapped[int | None] = mapped_column(ForeignKey("inquiries.id", ondelete="SET NULL"), index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 最近一次完成、開始等業務確認
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_closed: Mapped[bool] = mapped_column(default=False, server_default=false())
+    reminded_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    requester: Mapped[User] = relationship(foreign_keys=[requester_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    task: Mapped["WorkTask | None"] = relationship(back_populates="request")
+    order: Mapped["SalesOrder | None"] = relationship(back_populates="requests")
+    inquiry: Mapped["Inquiry | None"] = relationship()
+    files: Mapped[list["SalesFile"]] = relationship(back_populates="request", order_by="SalesFile.id", cascade="all, delete-orphan")
+    events: Mapped[list["SalesEvent"]] = relationship(back_populates="request", order_by="SalesEvent.id", cascade="all, delete-orphan")
+
+
+class SalesOrder(Base):
+    """訂單：設計部收到藍單後登錄。各階段進度由工作、組裝紀錄、檢驗與出貨日推算，沒有資料的部分人工回報。"""
+
+    __tablename__ = "sales_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # 藍單號
+    customer: Mapped[str] = mapped_column(String(200), index=True)
+    sales_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)  # 負責業務
+    ordered_on: Mapped[date] = mapped_column(Date)  # 接單日，推算各階段預定日的起點
+    due_on: Mapped[date] = mapped_column(Date, index=True)  # 交期
+    expected_on: Mapped[date | None] = mapped_column(Date)  # 預計出貨日，空白 = 依交期
+    design_need: Mapped[str] = mapped_column(String(8), default="reuse")  # reuse 沿用 / modify 修改 / new 新設計
+    special: Mapped[str] = mapped_column(Text, default="")  # 特殊要求
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)  # open / shipped / cancelled
+    shipped_on: Mapped[date | None] = mapped_column(Date)
+    check_status: Mapped[str] = mapped_column(String(8), default="pending")  # 業務核對：pending / ok / wrong
+    check_note: Mapped[str] = mapped_column(Text, default="")
+    inquiry_id: Mapped[int | None] = mapped_column(ForeignKey("inquiries.id", ondelete="SET NULL"), index=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), index=True)
+    # 上次比對的結果：有變化才記錄與通知
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    sales: Mapped[User | None] = relationship(foreign_keys=[sales_id])
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    inquiry: Mapped["Inquiry | None"] = relationship()
+    project: Mapped[Project | None] = relationship()
+    lines: Mapped[list["SalesOrderLine"]] = relationship(
+        back_populates="order", order_by="SalesOrderLine.seq", cascade="all, delete-orphan"
+    )
+    stages: Mapped[list["SalesOrderStage"]] = relationship(
+        back_populates="order", order_by="SalesOrderStage.seq", cascade="all, delete-orphan"
+    )
+    files: Mapped[list["SalesFile"]] = relationship(back_populates="order", order_by="SalesFile.id", cascade="all, delete-orphan")
+    events: Mapped[list["SalesEvent"]] = relationship(back_populates="order", order_by="SalesEvent.id", cascade="all, delete-orphan")
+    machines: Mapped[list["Machine"]] = relationship(back_populates="order", order_by="Machine.serial")
+    requests: Mapped[list[SalesRequest]] = relationship(back_populates="order", order_by=SalesRequest.id)
+
+
+class SalesOrderLine(Base):
+    __tablename__ = "sales_order_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    model: Mapped[str] = mapped_column(String(200))  # 機型（藍單上的寫法）
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    accessory: Mapped[bool] = mapped_column(default=False, server_default=false())  # 配件：不建機台、不算台數
+    spec: Mapped[str] = mapped_column(Text, default="")  # 規格與選配
+    part_no: Mapped[str] = mapped_column(String(200), default="")  # 圖號或料號（藍單上的寫法）
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))  # 編號對得到文件庫時自動連結
+
+    order: Mapped[SalesOrder] = relationship(back_populates="lines")
+    document: Mapped["Document | None"] = relationship()
+
+
+class SalesOrderStage(Base):
+    __tablename__ = "sales_order_stages"
+    __table_args__ = (UniqueConstraint("order_id", "key", name="uq_sales_order_stage"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    key: Mapped[str] = mapped_column(String(12))  # design / purchase / assembly / inspection / ship
+    planned_on: Mapped[date | None] = mapped_column(Date)
+    fixed: Mapped[bool] = mapped_column(default=False, server_default=false())  # 人工調過預定日，改交期時不重算
+    status: Mapped[str] = mapped_column(String(12), default="")  # 人工回報：in_progress / done，空白 = 自動判斷
+    done_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    order: Mapped[SalesOrder] = relationship(back_populates="stages")
+    updated_by: Mapped[User | None] = relationship()
+
+
+class SalesFile(Base):
+    """需求單與訂單的附件；scan 是藍單掃描檔。"""
+
+    __tablename__ = "sales_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("sales_requests.id", ondelete="CASCADE"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    scan: Mapped[bool] = mapped_column(default=False, server_default=false())
+    key: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    ctype: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    request: Mapped[SalesRequest | None] = relationship(back_populates="files")
+    order: Mapped[SalesOrder | None] = relationship(back_populates="files")
+    by: Mapped[User | None] = relationship()
+
+
+class SalesEvent(Base):
+    """需求單與訂單的經過。改單時 data 存前後差異；沒有 user 的是系統自動判斷。"""
+
+    __tablename__ = "sales_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("sales_requests.id", ondelete="CASCADE"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("sales_orders.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(24), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    request: Mapped[SalesRequest | None] = relationship(back_populates="events")
+    order: Mapped[SalesOrder | None] = relationship(back_populates="events")
+    user: Mapped[User | None] = relationship()
+
+
+class CustomerOwner(Base):
+    """客戶由哪位業務負責：登錄藍單時預先帶入；沒有訂單的舊機台也靠它找到業務。"""
+
+    __tablename__ = "customer_owners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+    user: Mapped[User] = relationship()

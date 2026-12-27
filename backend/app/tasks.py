@@ -16,6 +16,8 @@ celery_app.conf.beat_schedule = {
     "erp-retry": {"task": "pdm.erp_retry", "schedule": crontab(minute="*/10")},
     # P106：到了設定的星期與時間就產生週報；主機當時沒開，開機後補最近一期
     "weekly-reports": {"task": "pdm.weekly_reports", "schedule": crontab(minute="*/10")},
+    # P109：比對訂單的階段、出貨與延誤，有變化才通知
+    "sales-orders": {"task": "pdm.sales_orders", "schedule": crontab(minute="*/10")},
     # P86：知識向量增量更新（向量搜尋未開啟時直接跳過）、搜尋紀錄保留 365 天
     "knowledge-embed": {"task": "pdm.knowledge_embed", "schedule": crontab(minute="3-59/15")},
     # P107：更新後補算搜尋文字（已是最新時直接跳過）
@@ -74,6 +76,9 @@ def deliverable_reminders_task() -> dict:
         from app.services import inquiries
 
         stats.update(inquiries.send_reminders(db))  # P93：詢價回覆期限
+        from app.services import sales_requests
+
+        stats.update(sales_requests.daily(db))  # P109：需求單太久沒確認就提醒，之後自動結案
         stats.update(feedback.send_reminders(db))
         stats.update(maintenance.run_auto(db))
         stats.update(maintenance.send_reminders(db))
@@ -191,6 +196,17 @@ def erp_retry_task() -> int:
         n = retry_due(db)
         db.commit()
     return n
+
+
+@celery_app.task(name="pdm.sales_orders")
+def sales_orders_task() -> int:
+    from app.db import SessionLocal
+    from app.services import sales_orders
+
+    with SessionLocal() as db:
+        changed = sales_orders.sync(db)
+        db.commit()
+    return changed
 
 
 @celery_app.task(name="pdm.weekly_reports")
