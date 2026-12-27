@@ -339,6 +339,11 @@ class DocIndex:
         return out
 
 
+def own_account(choice: dict, u: User) -> bool:
+    """對應到的是上次試匯留下、清除時停用的那個帳號：要重新啟用，不能當成別人的現有帳號。"""
+    return choice.get("action") == "link" and choice.get("user_id") == u.id == choice.get("kept_user_id") and not u.is_active
+
+
 class Ctx:
     """一次歸類或匯入用到的資料。"""
 
@@ -361,6 +366,20 @@ class Ctx:
         self._user: dict[str, dict] = {}
         self._project: dict[str, dict] = {}
         self.open_items: Counter = Counter()  # 每位舊人員還沒做完、要帶入的項目數
+        # 匯入之後固定用當時的決定：PDM 已經有這些帳號與專案，重新判斷會變成「代號重複」
+        applied = (imp.summary or {}).get("applied") if imp.mode and imp.core_done else None
+        self.frozen = bool(applied)
+        if applied:
+            self._user.update(applied["user"])
+            self._project.update(applied["project"])
+            self.open_items.update(applied["open"])
+
+    def snapshot(self) -> dict:
+        return {
+            "user": {k: self.user_plan(k) for k in self.rows["user"]},
+            "project": {k: self.project_plan(k) for k in self.rows["project"]},
+            "open": dict(self.open_items),
+        }
 
     def name(self, lid: str) -> str:
         r = self.rows["user"].get(lid)
@@ -393,7 +412,11 @@ class Ctx:
         p = {"username": username if re.fullmatch(USERNAME_PATTERN, username) else "", "group_id": None, "user_id": None, "heir": "", **base}
         p["suggested"] = choice is None
         p["confirm"] = choice is None and base.get("why") == "姓名相同"
-        return {**p, **(choice or {})}
+        p |= choice or {}
+        u = self.users.get(p.get("user_id") or 0)
+        if u is not None and own_account(p, u):
+            p |= {"action": "create", "username": u.username, "user_id": None}
+        return p
 
     def kept(self, p: dict) -> User | None:
         """清除試匯時留下來的停用帳號（試用期間有登入或建立過資料），再次匯入時沿用。"""
@@ -793,6 +816,8 @@ def decide(ctx: Ctx) -> Ctx:
         notes = ["舊系統的管理員，PDM 管理員權限請另外設定"] if r.body.get("admin") and p["action"] == "create" else []
         if p["action"] == "link" and (u := ctx.users.get(p.get("user_id") or 0)) and not u.is_active:
             notes.append(f"PDM 帳號 {u.username} 目前停用")
+        if p["action"] == "create" and ctx.kept(p) is not None:
+            notes.append("沿用試匯時的帳號，匯入時重新啟用")
         _set(r, "archive" if p["action"] == "skip" else "import", "只在封存顯示姓名" if p["action"] == "skip" else "", ctx.user_problem(lid), notes)
     ctx.imp.summary = {**(ctx.imp.summary or {}), "counts": reconcile(ctx), "problems": problems(ctx), "warnings": warnings(ctx)}
     db.flush()
@@ -865,10 +890,15 @@ def warnings(ctx: Ctx) -> list[str]:
     lost = sum(bool(r.body.get("missing")) for k in ("file", "pdf") for r in ctx.rows[k].values())
     if lost:
         out.append(f"有 {lost} 個附件或 PDF 在備份裡找不到檔案")
-    links = Counter(ctx.user_plan(x).get("user_id") for x in ctx.rows["user"] if ctx.user_plan(x)["action"] == "link")
+    linked = [lid for lid in ctx.rows["user"] if ctx.user_plan(lid)["action"] == "link"]
+    links = Counter(ctx.user_plan(lid).get("user_id") for lid in linked)
     for uid, n in links.items():
         if n > 1 and uid in ctx.users:
             out.append(f"有 {n} 個舊帳號對應到同一個 PDM 帳號 {ctx.users[uid].username}")
+    mapped = (ctx.users.get(ctx.user_plan(lid).get("user_id") or 0) for lid in linked if ctx.rows["user"][lid].status == "使用中")
+    off = [u.username for u in mapped if u is not None and not u.is_active]
+    if off:
+        out.append(f"{'、'.join(off)} 是停用的 PDM 帳號，匯入後仍不能登入；要使用請到「使用者」啟用")
     return out
 
 

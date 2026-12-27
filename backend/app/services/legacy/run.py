@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -268,6 +269,7 @@ class Core:
             **{plan.KIND_LABEL[k]: v for k, v in n.items()},
         )
         self.imp.created = {k: v for k, v in self.made.items() if v}
+        self.imp.summary = {**(self.imp.summary or {}), "applied": self.ctx.snapshot()}
 
     # ---- 人員
 
@@ -734,13 +736,21 @@ def remove(db: Session, user: User, imp: LegacyImport) -> list[str]:
 
 def choose(db: Session, user: User, kind: str, lid: str, data: dict | None) -> None:
     """記住管理員的決定；data 是 None 時改回系統建議。"""
-    c = db.scalar(select(LegacyChoice).where(LegacyChoice.kind == kind, LegacyChoice.legacy_id == lid))
-    if data is None:
-        if c is not None:
-            db.delete(c)
-    elif c is None:
-        db.add(LegacyChoice(kind=kind, legacy_id=lid, data=data, updated_by_id=user.id))
+    q = select(LegacyChoice).where(LegacyChoice.kind == kind, LegacyChoice.legacy_id == lid)
+    c = db.scalar(q)
+    if c is None and data is not None:
+        try:
+            with db.begin_nested():
+                db.add(LegacyChoice(kind=kind, legacy_id=lid, data=data, updated_by_id=user.id))
+            return
+        except IntegrityError:  # 同時送出兩次（例如按 Enter 又點到別處），另一個先寫入了
+            c = db.scalar(q)
+    if c is None:
+        return
+    # 清除試匯時留下的帳號要一直記得，否則再次匯入會撞名
+    keep = {"kept_user_id": c.data["kept_user_id"]} if kind == "user" and "kept_user_id" in (c.data or {}) else {}
+    if data is None and not keep:
+        db.delete(c)
     else:
-        keep = {"kept_user_id": c.data["kept_user_id"]} if kind == "user" and "kept_user_id" in (c.data or {}) else {}
-        c.data, c.updated_by_id = {**keep, **data}, user.id
+        c.data, c.updated_by_id = {**(data or {}), **keep}, user.id
     db.flush()

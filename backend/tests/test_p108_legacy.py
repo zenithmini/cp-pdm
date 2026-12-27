@@ -463,6 +463,73 @@ def test_purge_lists_extra_data(api, client):
     assert client.post("/api/auth/login", data={"username": "ann", "password": "password123"}).status_code == 401
 
 
+def test_trial_accounts_come_back(api, client, admin):
+    """試匯 → 清除 → 換備份並套用整理結果 → 再匯入：帳號要重新啟用，匯入後的對應頁顯示當時的決定。"""
+    api.upload(sample(TODAY))
+    api.everyone()
+    api.start()
+    pw = {x["username"]: x["password"] for x in api.call("POST", "/passwords")}
+    h = login(client, "ann", pw["ann"])
+    ok(client.post("/api/auth/change-password", headers=h, json={"old_password": pw["ann"], "new_password": "password123"}))
+    ann = ok(client.get("/api/auth/me", headers=login(client, "ann", "password123")))["id"]
+    api.purge(confirm_extra=True)
+
+    def plan_of(lid="u-ann"):
+        return next(x for x in api.call("GET", "/users")["items"] if x["legacy_id"] == lid)
+
+    # 不管是套用檔案，或管理員直接選了那個停用帳號，都是重新啟用
+    raw = client.get("/api/legacy/choices.json", headers=admin).content
+    ok(client.post("/api/legacy/choices", headers=admin, files={"file": ("c.json", raw)}))
+    assert (plan_of()["action"], plan_of()["username"]) == ("create", "ann")
+    api.user("u-ann", action="link", user_id=ann)
+    assert plan_of()["action"] == "create" and "沿用" in plan_of()["notes"][0]
+    out = json.loads(client.get("/api/legacy/choices.json", headers=admin).content)["user"]
+    assert next(x for x in out if x["legacy_id"] == "u-ann")["action"] == "create"
+    ok(client.delete(f"/api/legacy/imports/{api.id}", headers=admin), 204)
+    assert not api.upload(sample(TODAY))["problems"]
+    before = api.call("GET", "/projects")["items"]
+    info = api.start()
+    assert info["new_accounts"] == 3
+    with SessionLocal() as db:
+        assert db.get(User, ann).is_active and db.get(User, ann).must_change_password
+    # 帳號與專案都已存在，但頁面仍是當時的決定，不會出現「代號重複」
+    assert plan_of()["action"] == "create" and not plan_of()["problem"]
+    after = api.call("GET", "/projects")["items"]
+    assert [(x["old_code"], x["action"], x["code"], x["problem"]) for x in after] == [(x["old_code"], x["action"], x["code"], "") for x in before]
+
+
+def test_same_choice_sent_twice(api, admin, monkeypatch):
+    """按 Enter 又離開欄位會同時送出兩次：後到的改成更新，不能出錯。"""
+    from app.models import LegacyChoice
+
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == "admin"))
+        db.add(LegacyChoice(kind="user", legacy_id="x", data={"action": "skip"}, updated_by_id=u.id))
+        db.commit()
+        real, first = db.scalar, [True]
+
+        def late(q, *a, **k):  # 第一次查詢時，另一個請求還沒寫入
+            return None if first and first.pop() else real(q, *a, **k)
+
+        monkeypatch.setattr(db, "scalar", late)
+        run.choose(db, u, "user", "x", {"action": "create", "username": "a"})
+        db.commit()
+        monkeypatch.undo()
+        assert [c.data["action"] for c in db.scalars(select(LegacyChoice))] == ["create"]
+
+
+def test_linked_to_disabled_account_warns(api, make_user):
+    make_user("old.ann", "engineer")
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == "old.ann"))
+        u.is_active, uid = False, u.id
+        db.commit()
+    api.upload(sample(TODAY))
+    api.everyone()
+    api.user("u-ann", action="link", user_id=uid)
+    assert any("old.ann 是停用的" in w for w in api.get()["warnings"])
+
+
 # ---------------------------------------------------------------- 正式匯入與切換後
 
 

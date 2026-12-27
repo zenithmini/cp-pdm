@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DocType, Document, Group, LegacyChoice, Project, User, utcnow
 from app.services import audit
-from app.services.legacy import pdfs
+from app.services.legacy import pdfs, plan
 from app.services.legacy.reader import LegacyError
 
 FORMAT = "campower-pdm-legacy-choices"
@@ -21,6 +21,9 @@ def dump(db: Session) -> dict:
         d = {k: v for k, v in (c.data or {}).items() if k != "kept_user_id"}
         if c.kind == "user":
             u, g = db.get(User, d.pop("user_id", None) or 0), db.get(Group, d.pop("group_id", None) or 0)
+            if u is not None and plan.own_account(c.data, u):
+                d |= {"action": "create", "username": u.username}
+                u = None
             d |= {"pdm_username": u.username if u else "", "job": g.name if g else ""}
         elif c.kind == "project":
             p = db.get(Project, d.pop("project_id", None) or 0)

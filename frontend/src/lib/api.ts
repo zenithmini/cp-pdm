@@ -573,6 +573,31 @@ export const ACTIONS: Record<string, string> = {
   cad_retry: "重新轉檔",
   cad_requeue: "回補 CAD 轉檔",
   cad_settings: "修改 CAD Worker 設定",
+  assign_job: "指派職務",
+  project_status: "變更專案狀態",
+  task_create: "新增工作",
+  task_update: "修改工作",
+  task_delete: "刪除工作",
+  task_completed: "完成工作",
+  task_file_add: "上傳工作附件",
+  task_file_delete: "刪除工作附件",
+  overtime_save: "登記加班",
+  leave_add: "新增請假",
+  leave_remove: "刪除請假",
+  calendar_set: "設定工作行事曆",
+  calendar_import: "匯入假日",
+  weekly_report_generate: "產生週報",
+  weekly_report_finalize: "週報定稿",
+  weekly_report_settings: "修改週報設定",
+  legacy_upload: "上傳舊系統備份",
+  legacy_import_start: "開始匯入舊系統",
+  legacy_import_resume: "繼續匯入舊系統",
+  legacy_import: "匯入舊系統資料",
+  legacy_import_purge: "清除試匯",
+  legacy_import_delete: "刪除舊系統讀取結果",
+  legacy_backup_delete: "刪除舊系統備份檔",
+  legacy_choices_export: "匯出舊系統整理結果",
+  legacy_choices_import: "套用舊系統整理結果",
 };
 
 export const ENTITY_TYPES: Record<string, string> = {
@@ -595,6 +620,7 @@ export const ENTITY_TYPES: Record<string, string> = {
   api_key: "API 金鑰",
   cad: "CAD Worker",
   system: "系統",
+  legacy_import: "舊系統匯入",
 };
 
 /** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */

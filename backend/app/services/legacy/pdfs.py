@@ -30,6 +30,7 @@ FLAGS = {
     "no_name": "檔名看不出內容",
     "missing": "備份裡沒有檔案",
 }
+_BLANK = ("未標示", "未標示版次", "-", "—", "無")  # 舊系統沒填年版時的字樣
 FIELDS = ("action", "title", "doc_type", "standard_no", "edition", "maker", "document_id", "obsolete")
 
 _STD = re.compile(
@@ -173,7 +174,7 @@ def suggest(info: dict, text: str) -> dict:
         "title": title[:255],
         "doc_type": kind,
         "standard_no": std,
-        "edition": year or ("" if std else nfkc(info.get("edition"))[:40]),
+        "edition": year or ("" if std or nfkc(info.get("edition")) in _BLANK else nfkc(info.get("edition"))[:40]),
         "maker": maker,
         "flags": flags,
     }

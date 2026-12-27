@@ -209,6 +209,7 @@ class Purge:
         audit.log(db, admin, "legacy_import_purge", "legacy_import", imp.id, file=imp.name, extra={x["label"]: x["count"] for x in self._extra})
         imp.mode, imp.core_done, imp.created, imp.status, imp.message = "", False, {}, "ready", ""
         imp.progress = imp.total = 0
+        imp.summary = {k: v for k, v in (imp.summary or {}).items() if k != "applied"}
         imp.finished_at = None
         db.flush()
         db.expire_all()

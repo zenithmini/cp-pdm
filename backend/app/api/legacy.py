@@ -228,6 +228,12 @@ def _decided(db, imp: LegacyImport) -> plan.Ctx:
     return ctx
 
 
+def _view(db, iid: int) -> plan.Ctx:
+    """只看不改：還沒匯入時依目前的資料重新歸類；匯入之後顯示當時的決定。"""
+    ctx = plan.Ctx(db, _get(db, iid))
+    return ctx if ctx.frozen else plan.decide(ctx)
+
+
 def _users(ctx: plan.Ctx) -> dict:
     tasks = Counter(r.owner_id for r in ctx.rows["task"].values() if r.action == "import" and r.status != "已完成")
     rows = []
@@ -275,7 +281,7 @@ def _users(ctx: plan.Ctx) -> dict:
 
 @router.get("/imports/{iid}/users")
 def users(db: DB, _: Admin, iid: int):
-    return _users(plan.decide(plan.Ctx(db, _get(db, iid))))
+    return _users(_view(db, iid))
 
 
 def _choose(db, user: User, iid: int, kind: str, lid: str, data: dict | None) -> plan.Ctx:
@@ -372,13 +378,13 @@ def _projects(ctx: plan.Ctx) -> dict:
 
 @router.get("/imports/{iid}/projects")
 def projects(db: DB, _: Admin, iid: int):
-    return _projects(plan.decide(plan.Ctx(db, _get(db, iid))))
+    return _projects(_view(db, iid))
 
 
 @router.put("/imports/{iid}/projects/{lid}")
 def set_project(db: DB, user: Admin, iid: int, lid: str, body: ProjectChoice):
-    if body.action == "merge" and db.get(Project, body.project_id or 0) is None:
-        raise HTTPException(422, "請選擇要併入的專案")
+    if body.project_id is not None and db.get(Project, body.project_id) is None:
+        raise HTTPException(422, "找不到要併入的專案")
     return _projects(_choose(db, user, iid, "project", lid, {**body.model_dump(), "code": body.code.strip()}))
 
 
@@ -395,6 +401,8 @@ def _pdfs(db, ctx: plan.Ctx) -> dict:
     rows, picked = [], set()
     for lid, r in ctx.rows["pdf"].items():
         p = m.plan_of(r)
+        if r.result == "done":  # 已匯入的會和自己比對到，不再標示
+            p = {**p, "flags": [f for f in p["flags"] if f not in ("same_file", "same_standard")], "match": None}
         if p.get("document_id"):
             picked.add(p["document_id"])
         rows.append(
