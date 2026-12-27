@@ -43,9 +43,10 @@ ACCOUNT = "account"  # 待設定職務的人也能用
 ROUTER_MODULE = {
     "auth": ACCOUNT, "help": ACCOUNT,
     **dict.fromkeys(
-        ("access_review", "approval_stamp", "audit", "delegations", "erp", "feedback", "go_live", "groups", "imports", "maintenance",
+        ("access_review", "approval_stamp", "audit", "delegations", "erp", "feedback", "go_live", "groups", "imports", "legacy",
+         "maintenance",
          "notifications", "rollout", "system", "training", "users", "watermark", "workflows", "main"), COMMON),
-    **dict.fromkeys(("projects", "deliverables", "schedule", "gates", "work_tasks", "work_calendar"), "projects"),
+    **dict.fromkeys(("projects", "deliverables", "schedule", "gates", "work_tasks", "work_calendar", "archive"), "projects"),
     **dict.fromkeys(("bom", "cad", "documents", "drawing_std", "i18n", "markups", "model_options", "numbering", "periodic_review", "qr",
                      "titleblock", "visual_compare"), "documents"),
     **dict.fromkeys(("calc_packs", "calcs", "cam_cases", "dfm", "fits", "fmea", "knowledge", "lessons", "mech_calc", "requirements",
@@ -106,7 +107,8 @@ WRITE_AT_VIEW: list[str] = [
 
 # 頁面網址 → 模組：通知過濾用；和前端選單（lib/nav.tsx）一致，由測試檢查
 PAGE_MODULE = {
-    **dict.fromkeys(("/tasks", "/work-overview", "/projects", "/gates", "/weekly-reports", "/overtime", "/work-calendar"), "projects"),
+    **dict.fromkeys(("/tasks", "/work-overview", "/projects", "/gates", "/weekly-reports", "/overtime", "/work-calendar",
+                     "/archive"), "projects"),
     **dict.fromkeys(("/documents", "/numbers", "/drawing-standards", "/forms", "/standards", "/translations", "/periodic-review"), "documents"),
     **dict.fromkeys(("/knowledge", "/requirements", "/lessons", "/mech-calc", "/cam-cases", "/calcs", "/tolerance-stacks", "/fmeas", "/dfm"),
                     "design"),

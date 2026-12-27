@@ -96,6 +96,9 @@ def deliverable_reminders_task() -> dict:
         from app.services import perf
 
         stats.update(perf.purge(db))  # P73：慢請求只保留 30 天
+        from app.services.legacy import run as legacy_run
+
+        stats["legacy_backups_deleted"] = legacy_run.tidy(db)  # P108：正式匯入 30 天後刪除舊系統備份檔
         db.commit()
         return stats
 
@@ -366,3 +369,26 @@ def schedule_import(batch_id: int, analyze: bool = False) -> None:
         task(batch_id)
     else:
         task.delay(batch_id)
+
+
+@celery_app.task(name="pdm.legacy_read")
+def legacy_read_task(imp_id: int) -> None:
+    from app.services.legacy import run
+
+    run.read(imp_id)
+
+
+@celery_app.task(name="pdm.legacy_run")
+def legacy_run_task(imp_id: int) -> None:
+    from app.services.legacy import run
+
+    run.run(imp_id)
+
+
+def schedule_legacy(imp_id: int, read: bool = False) -> None:
+    """P108 舊系統匯入：讀取備份與寫入都在背景執行；要在 commit 之後呼叫。"""
+    task = legacy_read_task if read else legacy_run_task
+    if settings.task_mode == "inline":
+        task(imp_id)
+    else:
+        task.delay(imp_id)
