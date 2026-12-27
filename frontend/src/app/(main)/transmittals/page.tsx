@@ -19,6 +19,7 @@ import {
   type TransmittalList,
   type TransmittalStatus,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { HEADER_H } from "@/lib/brand";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -111,7 +112,7 @@ function List() {
           optionFilterProp="label"
           value={filters.project_id || undefined}
           onChange={setF("project_id")}
-          options={[...projects.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` })), { value: "0", label: "未指定專案" }]}
+          options={[...projectFilterOptions(projects, String), { value: "0", label: "未指定專案" }]}
         />
         <Select
           style={{ width: 180 }}

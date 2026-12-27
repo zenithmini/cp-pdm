@@ -19,6 +19,7 @@ import {
   type ReusePair,
   type ReuseStats,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { useCurrentUser } from "@/lib/session";
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${Math.round(v * 1000) / 10}%`);
@@ -215,7 +216,7 @@ function UsageTab() {
             style={{ width: 180 }}
             value={projectId}
             onChange={setProjectId}
-            options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+            options={projectFilterOptions(projects)}
           />
           <InputNumber min={0} placeholder="最少使用次數" value={minUses} onChange={setMinUses} style={{ width: 130 }} />
         </Space>

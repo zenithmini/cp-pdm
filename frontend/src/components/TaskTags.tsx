@@ -20,6 +20,9 @@ export function TaskTags({ t }: { t: TaskBrief }) {
           </Tag>
         </Tooltip>
       )}
+      {t.project && t.project.status !== "active" && t.status !== "done" && t.status !== "cancelled" && (
+        <Tag style={{ marginRight: 0 }}>{t.project.status === "paused" ? "專案暫停" : "專案已結案"}</Tag>
+      )}
       {t.priority === "high" && t.status !== "done" && t.status !== "cancelled" && <Tag style={{ marginRight: 0 }}>優先</Tag>}
     </span>
   );

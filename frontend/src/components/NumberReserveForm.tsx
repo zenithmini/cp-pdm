@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Col, Form, Input, InputNumber, Row, Segmented
 import { useEffect, useMemo, useState } from "react";
 import FamilyParamsInput, { compactParams } from "@/components/FamilyParamsInput";
 import ReuseSuggest from "@/components/ReuseSuggest";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, DOC_TYPES, type Deliverable, type ItemFamily, type NumberItem, type NumberRule, type Project } from "@/lib/api";
 
 type Preview = { key: string; numbers: string[]; exhausted: boolean; message?: string };
@@ -164,12 +165,10 @@ export default function NumberReserveForm({ rules, onReserved }: { rules: Number
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="project_id" label="專案" rules={needsProject || mode === "deliverable" ? [{ required: true, message: "請選擇專案" }] : []}>
-                <Select
+                <ProjectSelect
+                  projects={projects}
                   aria-label="專案"
                   allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
                 />
               </Form.Item>
             </Col>

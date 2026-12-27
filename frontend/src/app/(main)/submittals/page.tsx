@@ -19,6 +19,7 @@ import {
   type SubmittalStatus,
   type User,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 function dueCell(s: SubmittalBrief) {
@@ -136,7 +137,7 @@ function SubmittalListPage() {
           showSearch
           optionFilterProp="label"
           onChange={setF("project_id")}
-          options={projects.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` }))}
+          options={projectFilterOptions(projects, String)}
         />
         <Select
           style={{ width: 180 }}

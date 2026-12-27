@@ -4,6 +4,7 @@ import { ImportOutlined } from "@ant-design/icons";
 import { Alert, App, Col, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, type CamCaseDetail, type CamFromRuns, type CamMeta, type DocRef, type MechRunRow, type Project } from "@/lib/api";
 
 export const CAM_RUN_TOOLS = ["cam_lead", "cam_index", "roller_cam", "axis_motor", "index_budget", "iso230"];
@@ -203,7 +204,7 @@ export default function CamCaseModal({
           </Col>
           <Col span={12}>
             <Form.Item name="project_id" label="專案">
-              <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+              <ProjectSelect projects={projects} allowClear />
             </Form.Item>
           </Col>
           <Col span={12}>

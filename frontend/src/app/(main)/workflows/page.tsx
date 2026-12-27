@@ -3,6 +3,7 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { App, Button, Card, Checkbox, Form, Input, Modal, Popconfirm, Select, Space, Steps, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   DOC_TYPES,
@@ -304,14 +305,13 @@ export default function WorkflowsPage() {
                         />
                       </Form.Item>
                       <Form.Item name={[f.name, "condition", "project_ids"]} style={{ marginBottom: 0 }}>
-                        <Select
+                        <ProjectSelect
+                          projects={projects}
                           mode="multiple"
                           allowClear
                           placeholder="專案：不限"
                           aria-label={`第 ${i + 1} 關條件專案`}
                           style={{ width: 200 }}
-                          optionFilterProp="label"
-                          options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
                         />
                       </Form.Item>
                       <Form.Item name={[f.name, "condition", "attrs_filled"]} style={{ marginBottom: 0 }}>

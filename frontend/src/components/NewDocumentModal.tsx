@@ -5,6 +5,7 @@ import { App, Form, Input, Modal, Select, Upload } from "antd";
 import type { UploadFile } from "antd";
 import { useState } from "react";
 import Link from "next/link";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, DOC_TYPES, type Category, type Doc, type DocType, type NumberCheck, type Project } from "@/lib/api";
 import DocNumberInput from "./DocNumberInput";
 import FilenameWarning from "./FilenameWarning";
@@ -113,7 +114,7 @@ export default function NewDocumentModal({ open, projects, categories, onClose, 
           <Select options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
         <Form.Item name="project_id" label="專案">
-          <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+          <ProjectSelect projects={projects} allowClear />
         </Form.Item>
         <Form.Item name="category_id" label="分類">
           <Select allowClear options={categories.map((c) => ({ value: c.id, label: c.name }))} />

@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import DispositionReport from "@/components/DispositionReport";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   ECN_STATUS,
@@ -234,7 +235,7 @@ function Changes() {
                   <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
                 </Form.Item>
                 <Form.Item name="project_id" label="專案" extra="決定使用哪個審核流程">
-                  <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+                  <ProjectSelect projects={projects} allowClear />
                 </Form.Item>
               </Space>
             </>

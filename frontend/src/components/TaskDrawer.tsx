@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import TaskEditModal from "@/components/TaskEditModal";
+import TaskFiles from "@/components/TaskFiles";
 import { TaskDue, TaskTags } from "@/components/TaskTags";
 import { api, DELIVERABLE_STATUS, TASK_PRIORITY, TASK_STATUS, type Deliverable, type WorkTask } from "@/lib/api";
 import { can, useCurrentUser } from "@/lib/session";
@@ -174,7 +175,7 @@ export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: num
               ...(t.members.length ? [{ key: "m", label: "協作者", children: t.members.map((m) => m.display_name).join("、") }] : []),
               { key: "a", label: "派工人", children: t.assigned_by.display_name },
               { key: "d", label: "日期", children: `${t.start_date ?? "未定"} ～ ${t.due_date ?? "未定"}` },
-              { key: "h", label: "預估工時", children: t.hours ? `${t.hours} 小時` : "未填" },
+              { key: "h", label: "預估工時", children: t.hours === 0 ? "里程碑，不計工時" : t.hours ? `${t.hours} 小時` : "未填" },
               { key: "r", label: "優先度", children: TASK_PRIORITY[t.priority] },
               ...(t.depends_on.length
                 ? [
@@ -298,6 +299,14 @@ export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: num
               </Space>
             )}
           </div>
+
+          <TaskFiles
+            t={t}
+            onChanged={(x) => {
+              setT(x);
+              onChanged();
+            }}
+          />
 
           {t.can_edit && (
             <Space wrap>

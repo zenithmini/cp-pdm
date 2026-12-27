@@ -2,6 +2,7 @@
 
 import { Button, DatePicker, Form, Input, InputNumber, Select, Space } from "antd";
 import type { Dayjs } from "dayjs";
+import ProjectSelect from "@/components/ProjectSelect";
 import type { Project, Recipient, User } from "@/lib/api";
 
 export interface SubmittalFormValues {
@@ -48,7 +49,7 @@ export default function SubmittalFields({ projects, recipients, users, withCo = 
         </Space.Compact>
       </Form.Item>
       <Form.Item name="project_id" label="專案">
-        <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+        <ProjectSelect projects={projects} allowClear />
       </Form.Item>
       <Form.Item name="reviewer_id" label="主審" rules={[{ required: true, message: "請指定主審" }]}>
         <Select showSearch optionFilterProp="label" options={staff.map((u) => ({ value: u.id, label: u.display_name }))} />

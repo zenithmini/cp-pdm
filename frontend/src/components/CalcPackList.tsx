@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, CALC_PACK_AXES, type CalcPack, type CalcPackRow, type CalcPackStatus, type Project } from "@/lib/api";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -81,7 +82,7 @@ function NewPackModal({ open, onClose, modelId }: { open: boolean; onClose: () =
           </Form.Item>
         </Space.Compact>
         <Form.Item name="project_id" label="專案（選填）" extra="關聯專案後，規格項目可對照該專案的設計需求">
-          <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} data-testid="pack-new-project" />
+          <ProjectSelect projects={projects} allowClear  data-testid="pack-new-project" />
         </Form.Item>
         <Form.Item name="axes" label="軸">
           <Select mode="multiple" options={CALC_PACK_AXES} data-testid="pack-new-axes" />

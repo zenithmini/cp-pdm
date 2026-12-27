@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.models import Deliverable, DocState, DocType, Document, DocumentVersion, Project, User
-from app.services import pdf_brand, reports
+from app.services import pdf_brand, project_status, reports
 from app.services.notify import notify
 from app.services.versioning import find_by_number
 
@@ -77,7 +77,8 @@ def status_of(d: Deliverable, now: date | None = None) -> dict:
     else:
         st = "in_work"
     done_on = reports.local(first.released_at).date() if first is not None else None
-    overdue = st not in ("done", "waived") and d.due_date is not None and d.due_date < now
+    live = st not in ("done", "waived") and project_status.is_live(d.project)
+    overdue = live and d.due_date is not None and d.due_date < now
     late = st == "done" and d.due_date is not None and done_on is not None and done_on > d.due_date
     return {
         "status": st,
@@ -85,7 +86,7 @@ def status_of(d: Deliverable, now: date | None = None) -> dict:
         "overdue": overdue,
         "overdue_days": (now - d.due_date).days if overdue else 0,
         "late": late,
-        "days_left": (d.due_date - now).days if d.due_date is not None and st not in ("done", "waived") else None,
+        "days_left": (d.due_date - now).days if d.due_date is not None and live else None,
     }
 
 
@@ -488,7 +489,9 @@ def send_reminders(db: Session, now: date | None = None) -> dict:
     weekly: dict[int, list[Deliverable]] = defaultdict(list)
     for d in items:
         st = status_of(d, now)
-        if st["status"] == "done" or work_tasks.reminds(d.task, d.owner_id, now):  # 工作自己會提醒，同一張圖不重複
+        if st["status"] == "done" or not project_status.is_live(d.project):
+            continue
+        if work_tasks.reminds(d.task, d.owner_id, now):  # 工作自己會提醒，同一張圖不重複
             continue
         link = f"/projects/{d.project_id}?tab=deliverables"
         label = f"{d.project.code}｜{d.doc_number + ' ' if d.doc_number else ''}{d.title}"
@@ -526,7 +529,7 @@ def for_user(db: Session, user: User, limit: int = 10) -> tuple[int, int, list[d
     out = []
     for d in items:
         i = item_out(d, now)
-        if i["status"] in ("done", "waived") or d.due_date is None:
+        if i["status"] in ("done", "waived") or d.due_date is None or not project_status.is_live(d.project):
             continue
         if i["overdue"] or i["days_left"] <= DUE_SOON_DAYS:
             out.append(i)

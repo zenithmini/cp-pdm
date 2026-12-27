@@ -28,10 +28,11 @@ from app.models import (
     User,
     WorkTask,
     WorkTaskDocument,
+    WorkTaskFile,
     WorkTaskTemplate,
     utcnow,
 )
-from app.services import audit, deliverables, permissions, reports, workcal
+from app.services import audit, deliverables, permissions, project_status, reports, workcal
 from app.services.notify import notify
 from app.services.work_error import TaskError
 
@@ -101,6 +102,7 @@ def _load_options():
         selectinload(WorkTask.project),
         selectinload(WorkTask.members),
         selectinload(WorkTask.depends_on),
+        selectinload(WorkTask.files).selectinload(WorkTaskFile.by),
         selectinload(WorkTask.documents).selectinload(WorkTaskDocument.document).options(
             selectinload(Document.versions), selectinload(Document.checkout)),
         selectinload(WorkTask.deliverables).selectinload(Deliverable.document).selectinload(Document.versions),
@@ -190,14 +192,15 @@ def state_of(t: WorkTask, now: date | None = None) -> dict:
         if st == "done" and t.completed_at:
             done_on = reports.local(t.completed_at).date()
     is_open = st not in CLOSED
-    overdue = is_open and t.due_date is not None and t.due_date < now
+    live = is_open and project_status.is_live(t.project)  # 專案暫停時不催、不算逾期
+    overdue = live and t.due_date is not None and t.due_date < now
     return {
         "status": st,
         "done_on": done_on,
         "overdue": overdue,
         "overdue_days": (now - t.due_date).days if overdue else 0,
         "late": st == "done" and t.due_date is not None and done_on is not None and done_on > t.due_date,
-        "days_left": (t.due_date - now).days if t.due_date and is_open else None,
+        "days_left": (t.due_date - now).days if t.due_date and live else None,
         "units": n,
         "units_done": done,
         "progress": 1.0 if st == "done" else (done / n if n else 0.0),
@@ -214,7 +217,7 @@ def brief(t: WorkTask, now: date | None = None) -> dict:
         "id": t.id,
         "title": t.title,
         "stage": t.stage,
-        "project": {"id": t.project.id, "code": t.project.code, "name": t.project.name} if t.project else None,
+        "project": {"id": t.project.id, "code": t.project.code, "name": t.project.name, "status": t.project.status} if t.project else None,
         "owner": _u(t.owner),
         "start_date": t.start_date,
         "due_date": t.due_date,
@@ -230,6 +233,8 @@ def _doc_out(doc: Document) -> dict:
 
 
 def out(t: WorkTask, user: User, now: date | None = None) -> dict:
+    from app.services import task_files
+
     show_docs = permissions.can(user, "documents")
     waiting = [d for d in t.depends_on if state_of(d, now)["status"] not in CLOSED]
     data = brief(t, now)
@@ -251,6 +256,7 @@ def out(t: WorkTask, user: User, now: date | None = None) -> dict:
              "status": deliverables.status_of(d, now)["status"]}
             for d in t.deliverables
         ],
+        "files": [task_files.out(f, user, t) for f in t.files],
         "can_edit": can_edit(user, t),
         "can_report": can_report(user, t),
         "can_link": can_link(user, t),
@@ -340,6 +346,7 @@ def create(db: Session, user: User, data: dict, quiet: bool = False) -> WorkTask
         project = db.get(Project, data["project_id"])
         if project is None:
             raise TaskError(404, "找不到專案")
+        project_status.check_open(project)
     owner_id = data.get("owner_id") or user.id
     if not can_assign(user, project, owner_id):
         raise TaskError(403, "只有主管與專案負責人可以派工給別人" if owner_id != user.id else "你的職務不能在專案裡建立工作")
@@ -384,6 +391,7 @@ def update(db: Session, t: WorkTask, user: User, data: dict) -> None:
         p = db.get(Project, data["project_id"]) if data["project_id"] is not None else None
         if data["project_id"] is not None and p is None:
             raise TaskError(404, "找不到專案")
+        project_status.check_open(p)
         if not can_assign(user, p, data.get("owner_id", t.owner_id)):
             raise TaskError(403, "你不能把工作移到這個專案")
         t.project, t.project_id = p, p.id if p else None
@@ -694,7 +702,8 @@ def bulk_create(db: Session, user: User, project: Project, items: list[dict]) ->
 def for_user(db: Session, user: User, limit: int = 10) -> tuple[int, int, list[dict]]:
     """首頁：我負責或協作、還沒結束的工作（逾期在前，再依完成日）。回傳（數量, 逾期數, 前 limit 筆）。"""
     now = today()
-    rows = [i for i in (brief(t, now) for t in load(db, mine(user), WorkTask.status.not_in(CLOSED))) if i["status"] not in CLOSED]
+    rows = [i for i in (brief(t, now) for t in load(db, mine(user), WorkTask.status.not_in(CLOSED))
+                        if project_status.is_live(t.project)) if i["status"] not in CLOSED]
     rows.sort(key=lambda i: (not i["overdue"], i["due_date"] or date.max, i["id"]))
     return len(rows), sum(i["overdue"] for i in rows), rows[:limit]
 
@@ -715,7 +724,7 @@ def send_reminders(db: Session, now: date | None = None) -> dict:
     rows = load(db, WorkTask.due_date <= now + timedelta(days=remind_days), WorkTask.status.not_in(CLOSED))
     for t in rows:
         st = state_of(t, now)
-        if st["status"] in CLOSED:
+        if st["status"] in CLOSED or not project_status.is_live(t.project):
             continue
         left = (t.due_date - now).days
         if left >= 0 and t.reminded_stage == "":
@@ -746,7 +755,7 @@ def _deliverable_brief(d: Deliverable, now: date) -> dict:
     s = deliverables.status_of(d, now)
     return {
         "kind": "deliverable", "id": d.id, "title": f"{d.doc_number + ' ' if d.doc_number else ''}{d.title}", "stage": d.milestone,
-        "project": {"id": d.project.id, "code": d.project.code, "name": d.project.name}, "owner": _u(d.owner),
+        "project": {"id": d.project.id, "code": d.project.code, "name": d.project.name, "status": d.project.status}, "owner": _u(d.owner),
         "start_date": d.start_date, "due_date": d.due_date, "hours": None, "priority": "normal", "blocked": "",
         "progress": 1.0 if s["status"] == "done" else 0.0,
         **s, "status": "in_progress" if s["status"] == "in_work" else s["status"],
@@ -767,7 +776,7 @@ def loose_deliverables(db: Session, tasks: list[WorkTask], project_ids: list[int
 
 
 def _weight(i: dict) -> float:
-    return i["hours"] or DEFAULT_HOURS
+    return DEFAULT_HOURS if i["hours"] is None else i["hours"]  # 填 0 的是里程碑，不計進度與工作量
 
 
 def project_progress(items: list[dict], stages: list[str]) -> dict:
@@ -848,8 +857,10 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
     if not everything and not projects:
         raise TaskError(403, "主管總覽只有主管與專案負責人可以看")
     cal = workcal.load(db)
-    pids = None if everything else [p.id for p in projects]
-    tasks = load(db, True if everything else WorkTask.project_id.in_(pids))
+    paused = [p for p in projects if p.status == "paused"]
+    projects = [p for p in projects if project_status.is_live(p)]
+    pids = [p.id for p in projects]
+    tasks = load(db, or_(WorkTask.project_id.in_(pids), WorkTask.project_id.is_(None)) if everything else WorkTask.project_id.in_(pids))
     items = [{"kind": "task", **brief(t, now)} for t in tasks]
     items += [_deliverable_brief(d, now) for d in loose_deliverables(db, tasks, pids)]
 
@@ -899,6 +910,7 @@ def overview(db: Session, user: User, weeks: int = 6) -> dict:
         "all_projects": everything,
         "attention": attention,
         "projects": rows,
+        "paused": [{"id": p.id, "code": p.code, "name": p.name} for p in paused],
         "weeks": [first + timedelta(days=7 * k) for k in range(weeks)],
         "free_ratio": FREE_RATIO,
         "calendar_missing": sorted({first.year, (first + timedelta(days=7 * weeks - 1)).year} - set(workcal.imported_years(db))),

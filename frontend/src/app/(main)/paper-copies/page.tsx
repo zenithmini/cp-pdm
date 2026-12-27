@@ -7,6 +7,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RegisterModal } from "@/components/PaperCopyModals";
 import PaperCopyTable from "@/components/PaperCopyTable";
 import { api, type PaperCopyList, type Project } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const TABS: Record<string, Record<string, string>> = {
@@ -123,7 +124,7 @@ function PaperCopiesPage() {
           showSearch
           optionFilterProp="label"
           onChange={setF("project_id")}
-          options={projects.map((p) => ({ value: String(p.id), label: `${p.code} ${p.name}` }))}
+          options={projectFilterOptions(projects, String)}
         />
         <Checkbox checked={!!filters.overdue} onChange={(e) => setF("overdue")(e.target.checked)}>
           只看逾期

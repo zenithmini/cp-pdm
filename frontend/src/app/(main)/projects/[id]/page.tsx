@@ -45,6 +45,7 @@ import DocumentList from "@/components/DocumentList";
 import GanttChart from "@/components/GanttChart";
 import ProjectTasks from "@/components/ProjectTasks";
 import ProjectHours from "@/components/ProjectHours";
+import { ProjectStatusButton, ProjectStatusTag } from "@/components/ProjectStatus";
 import {
   api,
   DELIVERABLE_STATUS,
@@ -77,9 +78,9 @@ function StatusTag({ d }: { d: Deliverable }) {
   );
 }
 
-function Deliverables({ projectId }: { projectId: number }) {
+function Deliverables({ projectId, closed }: { projectId: number; closed: boolean }) {
   const user = useCurrentUser();
-  const editable = canEdit(user);
+  const editable = canEdit(user) && !closed;
   const { message } = App.useApp();
   const [data, setData] = useState<DeliverableList | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -383,15 +384,25 @@ function ProjectDetail() {
             <ArrowLeftOutlined />
           </Link>
           {project.code} {project.name}
+          {project.status !== "active" && <ProjectStatusTag status={project.status} />}
         </Space>
       }
       extra={<AskAiButton target={{ type: "project", id: project.id, title: `${project.code} ${project.name}` }} />}
     >
+      {project.status !== "active" && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={project.status === "paused" ? "專案暫停中：不提醒、不算逾期，也不列入主管總覽與工作量" : "專案已結案：不能再新增工作與交付項目"}
+          data-testid="project-status-note"
+        />
+      )}
       <Tabs
         activeKey={tab}
         onChange={(k) => router.replace(`/projects/${projectId}?tab=${k}`)}
         items={[
-          { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} /> },
+          { key: "deliverables", label: "交付清單", children: <Deliverables projectId={projectId} closed={project.status === "closed"} /> },
           { key: "tasks", label: "工作", children: <ProjectTasks project={project} /> },
           { key: "schedule", label: "時程", children: <ScheduleTab projectId={projectId} /> },
           ...(can(user, "documents")
@@ -407,21 +418,29 @@ function ProjectDetail() {
                 <Descriptions bordered size="small" column={1}>
                   <Descriptions.Item label="專案代號">{project.code}</Descriptions.Item>
                   <Descriptions.Item label="名稱">{project.name}</Descriptions.Item>
+                  <Descriptions.Item label="狀態">
+                    <ProjectStatusTag status={project.status} />
+                  </Descriptions.Item>
                   <Descriptions.Item label="專案負責人">{project.owner_name ?? "未指定"}</Descriptions.Item>
                   <Descriptions.Item label="說明">{project.description || "—"}</Descriptions.Item>
                   <Descriptions.Item label="審核流程">{tplName}</Descriptions.Item>
                 </Descriptions>
-                {canEdit(user) && (
-                  <Button
-                    icon={<EditOutlined />}
-                    onClick={() => {
-                      form.setFieldsValue(project);
-                      setEditOpen(true);
-                    }}
-                  >
-                    編輯
-                  </Button>
-                )}
+                <Space>
+                  {canEdit(user) && (
+                    <Button
+                      icon={<EditOutlined />}
+                      onClick={() => {
+                        form.setFieldsValue(project);
+                        setEditOpen(true);
+                      }}
+                    >
+                      編輯
+                    </Button>
+                  )}
+                  {canEdit(user) && (can(user, "projects", "manage") || project.owner_id === user.id) && (
+                    <ProjectStatusButton project={project} onChanged={setProject} />
+                  )}
+                </Space>
               </Space>
             ),
           },

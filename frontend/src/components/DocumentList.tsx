@@ -10,6 +10,7 @@ import NewDocumentModal from "@/components/NewDocumentModal";
 import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 import SubmitReviewModal from "@/components/SubmitReviewModal";
 import { api, DOC_STATES, DOC_TYPES, fileUrl, versionText, type Category, type Doc, type DocType, type Project } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { canEdit, useCurrentUser } from "@/lib/session";
 import DownloadButton from "@/components/DownloadButton";
 
@@ -170,7 +171,7 @@ export default function DocumentList({ fixedType, title, releasedByDefault = fal
               setPage(1);
               setProjectId(v);
             }}
-            options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+            options={projectFilterOptions(projects)}
           />
         )}
         {(!fixedType || fixedType === "drawing_2d") && (

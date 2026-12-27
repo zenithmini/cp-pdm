@@ -1,10 +1,11 @@
 "use client";
 
-import { App, Col, Form, Input, InputNumber, Modal, Row, Select, Table, Tag, Tooltip, Typography } from "antd";
+import { App, Col, Form, Input, InputNumber, Modal, Row, Table, Tag, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import OptionPicker from "@/components/OptionPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   COST_CATS,
@@ -314,7 +315,7 @@ export function EstimateModal({
           </Col>
           <Col span={12}>
             <Form.Item name="project_id" label="專案">
-              <Select allowClear options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+              <ProjectSelect projects={projects} allowClear />
             </Form.Item>
           </Col>
           <Col span={12}>

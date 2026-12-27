@@ -4,6 +4,7 @@ import { App, Alert, Col, DatePicker, Form, Input, Modal, Radio, Row, Select } f
 import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   DR_CONCLUSION,
@@ -109,7 +110,7 @@ export function DesignReviewModal({
           </Col>
           <Col span={8}>
             <Form.Item name="project_id" label="專案">
-              <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+              <ProjectSelect projects={projects} allowClear />
             </Form.Item>
           </Col>
           <Col span={8}>

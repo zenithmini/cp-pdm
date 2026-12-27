@@ -3,6 +3,7 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { App, Button, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, CHECKLIST_CONDITIONS, DOC_TYPES, type Category, type Checklist, type ChecklistCondition, type Project } from "@/lib/api";
 
 interface ItemValue {
@@ -72,7 +73,7 @@ function ChecklistModal({ open, item, onClose, onSaved }: { open: boolean; item:
             <Select allowClear options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           </Form.Item>
           <Form.Item name="project_id" label="適用專案" style={{ flex: 1 }}>
-            <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+            <ProjectSelect projects={projects} allowClear />
           </Form.Item>
         </Space.Compact>
         <Form.Item name="is_active" label="啟用" valuePropName="checked">

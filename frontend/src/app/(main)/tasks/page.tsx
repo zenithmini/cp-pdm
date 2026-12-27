@@ -22,6 +22,8 @@ const SECTIONS: { key: string; title: string; match: (t: WorkTask) => boolean }[
   { key: "todo", title: "未開始", match: (t) => t.status === "not_started" },
   { key: "closed", title: "最近兩週結束", match: () => true },
 ];
+/** 專案暫停的工作先挑出來，排在未開始之後，不和要做的混在一起。 */
+const PAUSED = { key: "paused", title: "專案暫停中", match: (t: WorkTask) => !!t.project && t.project.status !== "active" && t.status !== "done" && t.status !== "cancelled" };
 
 function MobileList({ rows, onOpen, onDone }: { rows: WorkTask[]; onOpen: (id: number) => void; onDone: () => void }) {
   return (
@@ -64,11 +66,14 @@ function Tasks() {
   useEffect(load, [load]);
 
   const left = new Set(data?.items ?? []);
-  const sections = SECTIONS.map((s) => {
+  const take = (s: (typeof SECTIONS)[number]) => {
     const rows = [...left].filter(s.match);
     rows.forEach((r) => left.delete(r));
     return { ...s, rows };
-  }).filter((s) => s.rows.length);
+  };
+  const paused = take(PAUSED);
+  const taken = SECTIONS.map(take);
+  const sections = [...taken.slice(0, -1), paused, ...taken.slice(-1)].filter((s) => s.rows.length);
 
   return (
     <Card

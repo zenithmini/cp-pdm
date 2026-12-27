@@ -23,6 +23,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { BudgetBar, h, OVER, ShareBar } from "@/components/TsBars";
 import TimesheetEntryModal, { draftFromSuggestion, type TsDraft } from "@/components/TimesheetEntryModal";
 import { api, type Project, type TsEntry, type TsStats, type TsTeam, type TsWeek, type User } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
@@ -305,7 +306,7 @@ function StatsTab() {
           onChange={setProjectId}
           showSearch
           optionFilterProp="label"
-          options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+          options={projectFilterOptions(projects)}
         />
         <Button icon={<DownloadOutlined />} href={`/api/timesheets/export.xlsx?${qs()}`}>
           匯出工時明細

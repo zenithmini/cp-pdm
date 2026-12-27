@@ -6,6 +6,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import MonthGrid, { isOff } from "@/components/MonthGrid";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, authUrl, OVERTIME_STATUS, type Overtime, type OvertimeMonth, type Project, type TaskList, type WorkCalendar, type WorkTask } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
@@ -119,7 +120,7 @@ function EditModal({ editing, boss, people, onClose, onSaved }: {
         )}
         {!v?.task_id && (
           <Form.Item name="project_id" label="專案（選填）">
-            <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+            <ProjectSelect projects={projects} allowClear />
           </Form.Item>
         )}
       </Form>

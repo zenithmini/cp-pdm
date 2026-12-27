@@ -42,6 +42,7 @@ import {
   type Workload,
   REVIEW_STATUS,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 
 const STATE_ORDER: DocState[] = ["in_work", "in_review", "released", "obsolete"];
 const STATE_PARTS = STATE_ORDER.map((s) => ({ key: s, label: DOC_STATES[s].label, muted: s === "obsolete" }));
@@ -236,7 +237,7 @@ export default function ReportsPage() {
               optionFilterProp="label"
               options={[
                 { value: "all", label: "全部專案" },
-                ...projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` })),
+                ...projectFilterOptions(projects),
                 { value: 0, label: "未指定專案" },
               ]}
             />

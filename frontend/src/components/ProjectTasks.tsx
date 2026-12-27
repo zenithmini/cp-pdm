@@ -56,17 +56,17 @@ export default function ProjectTasks({ project }: { project: Project }) {
           onChange={setOwner}
           options={owners.map(([value, label]) => ({ value, label }))}
         />
-        {canEdit(user) && (
+        {canEdit(user) && project.status !== "closed" && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} data-testid="task-new">
             新增工作
           </Button>
         )}
-        {data.can_assign && (
+        {data.can_assign && project.status !== "closed" && (
           <Button icon={<SnippetsOutlined />} onClick={() => setTemplate(true)} data-testid="tpl-open">
             帶入工作範本
           </Button>
         )}
-        {!data.can_assign && canEdit(user) && (
+        {!data.can_assign && canEdit(user) && project.status !== "closed" && (
           <Typography.Text type="secondary">派工給別人請找主管{project.owner_name ? `或專案負責人 ${project.owner_name}` : ""}</Typography.Text>
         )}
       </Space>

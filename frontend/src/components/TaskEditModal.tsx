@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import { useReschedule } from "@/components/TaskShift";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, LEAVE_PART, TASK_PRIORITY, type Deliverable, type LeavePart, type Milestone, type Project, type TaskList, type TaskPriority, type WorkTask } from "@/lib/api";
 import { can, canEdit, useCurrentUser } from "@/lib/session";
 
@@ -220,12 +221,10 @@ export default function TaskEditModal({
           {away && <Alert type="warning" showIcon message={away} style={{ marginBottom: 16 }} data-testid="task-away" />}
           {!projectId && editor && (
             <Form.Item name="project_id" label="專案（選填）">
-              <Select
+              <ProjectSelect
+                projects={projects}
                 allowClear
-                showSearch
-                optionFilterProp="label"
                 placeholder="不屬於專案的工作可以留空，只有相關的人看得到"
-                options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
                 onChange={() => form.setFieldsValue({ stage: undefined, depends_on_ids: [], deliverable_ids: [] })}
               />
             </Form.Item>
@@ -259,8 +258,8 @@ export default function TaskEditModal({
                 </Form.Item>
               </Col>
               <Col xs={24} sm={12}>
-                <Form.Item name="hours" label="預估工時" extra="沒填時進度與工作量以 8 小時計">
-                  <InputNumber min={0.5} max={10000} step={1} addonAfter="小時" style={{ width: "100%" }} />
+                <Form.Item name="hours" label="預估工時" extra="沒填時以 8 小時計；里程碑填 0，不計進度與工作量">
+                  <InputNumber min={0} max={10000} step={1} addonAfter="小時" style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
             </Row>
@@ -301,7 +300,7 @@ export default function TaskEditModal({
               </Form.Item>
             )}
             <Form.Item name="note" label="說明">
-              <Input.TextArea rows={3} maxLength={5000} />
+              <Input.TextArea rows={3} maxLength={12000} />
             </Form.Item>
           </div>
         </Form>

@@ -38,6 +38,8 @@ export interface PermissionModules {
   levels: { key: PermLevel | "none"; label: string }[];
   templates: { key: string; name: string; description: string; permissions: Partial<Record<ModuleKey, PermLevel>> }[];
 }
+/** P108：暫停與結案的不提醒、不列入主管總覽 */
+export type ProjectStatus = "active" | "paused" | "closed";
 export interface Project {
   id: number;
   code: string;
@@ -47,6 +49,7 @@ export interface Project {
   /** P105 專案負責人：可以派自己專案的工作 */
   owner_id: number | null;
   owner_name: string | null;
+  status: ProjectStatus;
 }
 export interface Category {
   id: number;
@@ -2097,7 +2100,7 @@ export interface TaskBrief {
   id: number;
   title: string;
   stage: string;
-  project: { id: number; code: string; name: string } | null;
+  project: { id: number; code: string; name: string; status: ProjectStatus } | null;
   owner: Person | null;
   start_date: string | null;
   due_date: string | null;
@@ -2137,6 +2140,7 @@ export interface WorkTask extends TaskBrief {
   waiting_for: string[];
   documents: (TaskDoc & { link_id: number; reference: boolean; revise: boolean; unit_status: DeliverableStatus | null })[];
   deliverables: { id: number; title: string; doc_number: string; document: TaskDoc | null; status: DeliverableStatus }[];
+  files: { id: number; name: string; size: number; inline: boolean; by: string; at: string; can_delete: boolean }[];
   can_edit: boolean;
   can_report: boolean;
   can_link: boolean;
@@ -2203,6 +2207,8 @@ export interface WorkOverview {
     blocked: number;
     behind_days: number;
   }[];
+  /** 暫停中的專案，不列入下面的統計 */
+  paused: { id: number; code: string; name: string }[];
   weeks: string[];
   /** 排定時數低於可用時數的這個比例標示「有空」 */
   free_ratio: number;

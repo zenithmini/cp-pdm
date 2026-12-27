@@ -1,10 +1,12 @@
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.deps import DB, CurrentUser, Editor
 from app.models import Category, Project, Role, User, WorkflowTemplate
 from app.schemas import CategoryIn, CategoryOut, ProjectIn, ProjectOut
-from app.services import audit, permissions
+from app.services import audit, permissions, project_status
+from app.services.work_error import TaskError
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -66,6 +68,26 @@ def update_project(db: DB, user: Editor, project_id: int, body: ProjectIn):
             continue
         setattr(p, k, v)
     audit.log(db, user, "update", "project", p.id, workflow_template_id=p.workflow_template_id, owner_id=p.owner_id)
+    db.commit()
+    return p
+
+
+class StatusIn(BaseModel):
+    status: str
+    reason: str = Field("", max_length=500)
+
+
+@router.put("/projects/{project_id}/status", response_model=ProjectOut)
+def set_status(db: DB, user: CurrentUser, project_id: int, body: StatusIn):
+    """P108：進行中、暫停、已結案。"""
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "找不到專案")
+    try:
+        project_status.change(db, user, p, body.status, body.reason)
+    except TaskError as e:
+        db.rollback()
+        raise HTTPException(e.status, e.detail) from e
     db.commit()
     return p
 

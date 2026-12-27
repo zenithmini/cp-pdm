@@ -3,6 +3,7 @@
 import { Alert, App, Form, Input, Modal, Radio, Select, Space } from "antd";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   DOC_TYPES,
@@ -153,7 +154,7 @@ export default function LessonModal({
             <Select allowClear options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           </Form.Item>
           <Form.Item name="project_id" label="適用專案" style={{ flex: 1 }}>
-            <Select allowClear showSearch optionFilterProp="label" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+            <ProjectSelect projects={projects} allowClear />
           </Form.Item>
         </Space.Compact>
         <Form.Item name="document_ids" label="關聯文件" extra="關聯的文件送審時一定會看到這條經驗；沒設任何適用範圍時只對關聯文件提示">

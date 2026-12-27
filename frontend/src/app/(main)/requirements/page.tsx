@@ -24,6 +24,7 @@ import {
   type ReqVerify,
   type Requirement,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const VERIFY_ORDER: ReqVerify[] = ["verified", "verifying", "unverified", "failed"];
@@ -471,7 +472,7 @@ function RequirementsPage() {
           onChange={(v) => go({ project: v ?? null })}
           showSearch
           optionFilterProp="label"
-          options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+          options={projectFilterOptions(projects)}
           data-testid="req-project"
         />
       </Space>

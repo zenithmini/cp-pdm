@@ -16,6 +16,7 @@ import {
   type KnowledgeType,
   type Project,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { aiModeText, useAiStatus } from "@/lib/ai";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
@@ -318,7 +319,7 @@ function SearchTab() {
             style={{ width: 220 }}
             value={projectId}
             onChange={setProjectId}
-            options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+            options={projectFilterOptions(projects)}
           />
           <DatePicker.RangePicker value={range} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} placeholder={["起日", "迄日"]} />
           <Checkbox checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)}>

@@ -44,6 +44,11 @@ def _project(db, project_id: int) -> Project:
     return p
 
 
+def _open(p: Project) -> None:
+    if p.status == "closed":
+        raise HTTPException(409, f"專案 {p.code} 已結案，請先改回「進行中」再新增")
+
+
 def _item(db, item_id: int) -> Deliverable:
     d = db.get(Deliverable, item_id)
     if not d:
@@ -110,7 +115,7 @@ def list_items(
 
 @router.post("/projects/{project_id}/deliverables", status_code=201)
 def create_item(db: DB, user: Editor, project_id: int, body: DeliverableIn):
-    _project(db, project_id)
+    _open(_project(db, project_id))
     data = body.model_dump()
     data["doc_number"] = data["doc_number"].strip()
     try:
@@ -173,6 +178,7 @@ def reorder(db: DB, _: Editor, project_id: int, body: ReorderIn):
 @router.post("/projects/{project_id}/deliverables/import-excel")
 async def import_excel(db: DB, user: Editor, project_id: int, file: UploadFile = File(...), commit: bool = Form(False)):
     p = _project(db, project_id)
+    _open(p)
     data = await file.read(MAX_IMPORT_BYTES + 1)
     if len(data) > MAX_IMPORT_BYTES:
         raise HTTPException(413, "檔案太大（上限 5 MB）")

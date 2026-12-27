@@ -138,7 +138,18 @@ export default function WorkOverviewPage() {
         />
       </Card>
 
-      <Card size="small" title="各專案進度" data-testid="ov-projects">
+      <Card
+        size="small"
+        title="各專案進度"
+        data-testid="ov-projects"
+        extra={
+          data.paused.length > 0 && (
+            <Tooltip title={data.paused.map((p) => `${p.code} ${p.name}`).join("、")}>
+              <Link href="/projects?status=paused">{data.paused.length} 個專案暫停中，未列入</Link>
+            </Tooltip>
+          )
+        }
+      >
         <Table
           rowKey="id"
           size="small"

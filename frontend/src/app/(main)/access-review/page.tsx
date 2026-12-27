@@ -44,6 +44,7 @@ import {
   type SimResult,
   type User,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 
 const STATUS: Record<AccessRow["status"], { color: string; label: string }> = {
   active: { color: "green", label: "啟用" },
@@ -343,7 +344,7 @@ function SimulateTab({ users, projects }: { users: User[]; projects: Project[] }
             <Select allowClear options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))} />
           </Form.Item>
           <Form.Item name="project_id" label="專案" extra="專案有指定審核流程時用專案的，否則用預設流程">
-            <Select allowClear showSearch optionFilterProp="label" placeholder="不指定" options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+            <Select allowClear showSearch optionFilterProp="label" placeholder="不指定" options={projectFilterOptions(projects)} />
           </Form.Item>
           <Form.Item name="submitter_id" label="送審人" rules={[{ required: true, message: "請選送審人" }]}>
             <Select

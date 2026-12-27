@@ -919,7 +919,7 @@ def waive(db: Session, p: Project, key: str, user: User, reason: str) -> dict:
 
 def overview(db: Session, user: User, mine: bool = False, overdue: bool = False) -> dict:
     rows, names = [], []
-    for p in db.scalars(select(Project).order_by(Project.code)).all():
+    for p in db.scalars(select(Project).where(Project.status == "active").order_by(Project.code)).all():
         t = template_of(db, p)
         if not t:
             continue
@@ -958,6 +958,8 @@ def my_counts(db: Session, user: User) -> dict:
     now = today()
     for g in gs:
         p = g.project
+        if p.status != "active":
+            continue
         t = template_of(db, p)
         name = next((s["name"] for s in (t.stages if t else []) if s["key"] == g.stage_key), g.stage_key)
         link = f"/projects/{p.id}?tab=gates&stage={g.stage_key}"

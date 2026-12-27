@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Deliverable, Project, ProjectMilestone, User, WorkTask
-from app.services import audit, deliverables, work_tasks
+from app.services import audit, deliverables, project_status, work_tasks
 from app.services.deliverables import DeliverableError
 
 NO_MILESTONE = "（未分階段）"
@@ -234,7 +234,7 @@ def workload(db: Session, start: date | None = None, weeks: int = 12, project_id
             p["later"] += 1
 
     for d in rows:
-        if d.owner is None or d.due_date is None or d.waived:
+        if d.owner is None or d.due_date is None or d.waived or not project_status.is_live(d.project):
             continue
         i = deliverables.item_out(d, now)
         if i["status"] in ("done", "waived"):
@@ -246,7 +246,7 @@ def workload(db: Session, start: date | None = None, weeks: int = 12, project_id
     for t in work_tasks.load(db, WorkTask.project_id == project_id if project_id else WorkTask.project_id.is_not(None),
                              WorkTask.due_date.is_not(None), WorkTask.status.not_in(work_tasks.CLOSED)):
         i = work_tasks.brief(t, now)
-        if i["status"] not in work_tasks.CLOSED:
+        if i["status"] not in work_tasks.CLOSED and project_status.is_live(t.project):
             add(t.owner, t.due_date, {"kind": "task", "id": i["id"], "project": i["project"], "doc_number": "", "title": i["title"],
                                       "due_date": i["due_date"], "status": i["status"], "overdue_days": i["overdue_days"]})
     owners = sorted(people.values(), key=lambda p: (-len(p["overdue"]) - sum(len(w) for w in p["weeks"]), p["owner"]["display_name"]))

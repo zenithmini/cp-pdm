@@ -2,6 +2,7 @@
 
 import { App, Form, Input, Modal, Select } from "antd";
 import { useState } from "react";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, DOC_TYPES, type Category, type Doc, type Project } from "@/lib/api";
 import AttributesInput, { attrsToObject, objectToAttrs } from "./AttributesInput";
 
@@ -65,7 +66,7 @@ export default function EditDocumentModal({ doc, open, projects, categories, onC
           <Select options={Object.entries(DOC_TYPES).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
         <Form.Item name="project_id" label="專案">
-          <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+          <ProjectSelect projects={projects} allowClear />
         </Form.Item>
         <Form.Item name="category_id" label="分類">
           <Select allowClear options={categories.map((c) => ({ value: c.id, label: c.name }))} />

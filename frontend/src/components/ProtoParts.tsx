@@ -1,9 +1,10 @@
 "use client";
 
-import { App, Checkbox, Col, DatePicker, Form, Input, Modal, Row, Select, Table, Typography } from "antd";
+import { App, Checkbox, Col, DatePicker, Form, Input, Modal, Row, Table, Typography } from "antd";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import { ProtoStatusTag, SeverityTag } from "@/components/ProtoIssueDrawer";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, type Project, type ProtoBuild, type ProtoIssue } from "@/lib/api";
 
 /** 新增試作（P51）。 */
@@ -52,7 +53,7 @@ export function BuildModal({ open, onClose, onSaved }: { open: boolean; onClose:
           </Col>
           <Col span={12}>
             <Form.Item name="project_id" label="專案（空白時用組立的專案）">
-              <Select allowClear options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+              <ProjectSelect projects={projects} allowClear />
             </Form.Item>
           </Col>
           <Col span={12}>

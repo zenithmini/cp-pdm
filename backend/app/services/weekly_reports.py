@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer, selectinload
 
 from app.models import Document, DocType, DocumentVersion, Project, SystemSetting, User, WeeklyReport, utcnow
-from app.services import audit, overtime, pdf_brand, permissions, reports, work_tasks
+from app.services import audit, overtime, pdf_brand, permissions, project_status, reports, work_tasks
 from app.services.notify import notify
 from app.services.work_error import TaskError
 
@@ -102,6 +102,7 @@ class Source:
             first = min((v.released_at for v in d.document.versions if v.released_at), default=None) if d.document else None
             self.items.append((work_tasks._deliverable_brief(d, self.today), first, {d.owner_id}))
         projects = list(db.scalars(select(Project).options(selectinload(Project.owner)).order_by(Project.code)).all())
+        self.live_ids = {p.id for p in projects if project_status.is_live(p)}
         # 個人週報的專案進度也是整個專案的，不是只算自己那幾項
         self.projects = work_tasks.project_rows(db, projects, [i for i, _, _ in self.items])
         stmt = select(DocumentVersion).join(Document, DocumentVersion.document_id == Document.id).where(
@@ -129,14 +130,15 @@ class Source:
             if i["status"] == "done" and (at is None or at <= self.cutoff):
                 if at is not None and at > self.start:
                     completed.append(i)
-            else:
+            elif not i["project"] or i["project"]["status"] == "active":  # 暫停與結案的專案不列未完成事項
                 live.append(i)
         attention = [i for i in live if i["blocked"] or i["overdue"]]
         rest = [i for i in live if not (i["blocked"] or i["overdue"])]
         soon = end + WEEK
         ids = {i["project"]["id"] for i, _ in mine if i["project"]}
         finished = {i["project"]["id"] for i in completed if i["project"]}
-        rows = [r for r in self.projects if r["id"] in ids and (user_id is not None or r["done"] < r["total"] or r["id"] in finished)]
+        rows = [r for r in self.projects if r["id"] in ids and (r["id"] in finished or (r["id"] in self.live_ids and (
+            user_id is not None or r["done"] < r["total"])))]
         fields = ("id", "code", "name", "progress", "done", "total", "stage", "expected_end", "overdue", "blocked")
         before = self._before(user_id)
         released, n = self._released(user_id)

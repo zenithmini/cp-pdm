@@ -4,6 +4,7 @@ import { PlusOutlined } from "@ant-design/icons";
 import { App, Button, Col, DatePicker, Divider, Form, type FormInstance, Input, Modal, Row, Select, Space, Switch } from "antd";
 import type { Dayjs } from "dayjs";
 import { useCallback, useEffect, useState } from "react";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, type Project, type Recipient, TRANSMITTAL_FORMATS, TRANSMITTAL_PURPOSE, type TransmittalPurpose } from "@/lib/api";
 
 export interface HeaderValues {
@@ -139,12 +140,10 @@ export default function TransmittalHeaderForm({ form, editable = true }: { form:
         </Col>
         <Col xs={24} md={12}>
           <Form.Item name="project_id" label="專案">
-            <Select
+            <ProjectSelect
+              projects={projects}
               allowClear
-              showSearch
-              optionFilterProp="label"
               placeholder="不指定"
-              options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
             />
           </Form.Item>
         </Col>

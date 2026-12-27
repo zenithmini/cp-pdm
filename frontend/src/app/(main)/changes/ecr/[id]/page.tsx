@@ -12,6 +12,7 @@ import DocRefTable from "@/components/DocRefTable";
 import { EcrAiPanel, EcrChecklistCard, EcrSummaryCard } from "@/components/EcrAi";
 import ImpactPanel from "@/components/ImpactPanel";
 import LessonFromSource from "@/components/LessonFromSource";
+import ProjectSelect from "@/components/ProjectSelect";
 import {
   api,
   authUrl,
@@ -251,7 +252,7 @@ export default function ECRPage() {
             <Select options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
           </Form.Item>
           <Form.Item name="project_id" label="專案">
-            <Select allowClear options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))} />
+            <ProjectSelect projects={projects} allowClear />
           </Form.Item>
           <Form.Item name="description" label="變更內容說明">
             <Input.TextArea rows={3} />

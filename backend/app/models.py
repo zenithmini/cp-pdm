@@ -124,6 +124,8 @@ class Project(Base):
     workflow_template_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_templates.id"))
     budget_hours: Mapped[float | None] = mapped_column(Float)  # P43：專案預算工時
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", name="fk_projects_owner_id"), index=True)  # P105：專案負責人
+    # P108：active 進行中／paused 暫停／closed 已結案。暫停與結案的不提醒、不列入主管總覽與工作量
+    status: Mapped[str] = mapped_column(String(8), default="active", server_default="active", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     workflow_template: Mapped["WorkflowTemplate | None"] = relationship()
@@ -1166,6 +1168,7 @@ class WorkTask(Base):
         back_populates="task", order_by="WorkTaskDocument.id", cascade="all, delete-orphan"
     )
     deliverables: Mapped[list[Deliverable]] = relationship(back_populates="task", order_by=Deliverable.sort)
+    files: Mapped[list["WorkTaskFile"]] = relationship(back_populates="task", order_by="WorkTaskFile.id", cascade="all, delete-orphan")
     depends_on: Mapped[list["WorkTask"]] = relationship(
         secondary=work_task_dependencies,
         primaryjoin=lambda: WorkTask.id == work_task_dependencies.c.task_id,
@@ -1189,6 +1192,24 @@ class WorkTaskDocument(Base):
 
     task: Mapped[WorkTask] = relationship(back_populates="documents")
     document: Mapped["Document"] = relationship()
+
+
+class WorkTaskFile(Base):
+    """工作附件（P108）：照片、報價單、會議紀錄等參考資料。圖面請連結文件庫，不要放在這裡。"""
+
+    __tablename__ = "work_task_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("work_tasks.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    ctype: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    task: Mapped[WorkTask] = relationship(back_populates="files")
+    by: Mapped[User | None] = relationship()
 
 
 class WorkTaskTemplate(Base):
@@ -5515,3 +5536,77 @@ class WeeklyReport(Base):
 
     user: Mapped[User | None] = relationship(foreign_keys=[user_id])
     finalized_by: Mapped[User | None] = relationship(foreign_keys=[finalized_by_id])
+
+
+# ---------------------------------------------------------------- P108 匯入舊專案管理系統
+
+
+class LegacyImport(Base):
+    """讀取一份舊系統備份。check＝切換後檢查，只比對不匯入。"""
+
+    __tablename__ = "legacy_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    purpose: Mapped[str] = mapped_column(String(8), default="import")  # import / check
+    source: Mapped[str] = mapped_column(String(8), default="upload")  # upload / mount（NAS 匯入資料夾）
+    path: Mapped[str] = mapped_column(String(500), default="")  # upload：儲存位置；mount：相對路徑。刪除後清空
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    # reading 讀取中 → ready 可確認 → importing → done；清除試匯後回到 ready；讀不出來是 failed
+    status: Mapped[str] = mapped_column(String(12), default="reading", index=True)
+    mode: Mapped[str] = mapped_column(String(8), default="")  # trial 試匯 / final 正式，已匯入時才有值
+    core_done: Mapped[bool] = mapped_column(default=False, server_default=false())  # 人員、專案與工作已寫入，剩下附件與 PDF
+    message: Mapped[str] = mapped_column(Text, default="")
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)  # 舊系統各類筆數、備份時間、設定與不帶入的項目
+    created: Mapped[dict] = mapped_column(JSON, default=dict)  # 匯入時新增的資料 {資料表: [id]}，清除試匯時用
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_by: Mapped[User | None] = relationship()
+
+
+class LegacyRow(Base):
+    """舊系統的一筆資料：匯入前是預覽，匯入後是對照表；action=archive 的就是唯讀封存。"""
+
+    __tablename__ = "legacy_rows"
+    __table_args__ = (UniqueConstraint("import_id", "kind", "legacy_id", name="uq_legacy_row"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    import_id: Mapped[int] = mapped_column(ForeignKey("legacy_imports.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12), index=True)  # user/project/task/issue/form/overtime/report/leave/holiday/file/pdf/other
+    legacy_id: Mapped[str] = mapped_column(String(100), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    parent_id: Mapped[str] = mapped_column(String(100), default="", index=True)  # 所屬專案或工作的舊編號
+    owner_id: Mapped[str] = mapped_column(String(100), default="", index=True)  # 負責人的舊編號
+    title: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(32), default="")  # 舊系統的狀態文字
+    day: Mapped[date | None] = mapped_column(Date, index=True)
+    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    search_text: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(String(8), default="", index=True)  # import 帶入 / archive 封存 / skip 不帶入
+    reason: Mapped[str] = mapped_column(Text, default="")
+    problem: Mapped[str] = mapped_column(Text, default="")  # 要先處理才能匯入
+    notes: Mapped[list] = mapped_column(JSON, default=list)  # 匯入時的調整說明
+    result: Mapped[str] = mapped_column(String(8), default="", index=True)  # done / error，空白＝還沒處理
+    error: Mapped[str] = mapped_column(Text, default="")
+    target_type: Mapped[str] = mapped_column(String(16), default="")
+    target_id: Mapped[int | None] = mapped_column(Integer)
+    file_key: Mapped[str] = mapped_column(String(255), default="")  # 封存的附件
+
+
+class LegacyChoice(Base):
+    """管理員確認過的對應，用舊系統編號記住：換一份新備份、清除重匯或帶到正式機都不用重做。"""
+
+    __tablename__ = "legacy_choices"
+    __table_args__ = (UniqueConstraint("kind", "legacy_id", name="uq_legacy_choice"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))  # user / project / pdf
+    legacy_id: Mapped[str] = mapped_column(String(100))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

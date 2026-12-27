@@ -4,6 +4,7 @@ import { App, DatePicker, Form, Input, InputNumber, Modal, Select } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
+import ProjectSelect from "@/components/ProjectSelect";
 import { api, type DocRef, type Project, type TaskList, type TsEntry, type TsSuggestion, type WorkTask } from "@/lib/api";
 
 export type TsDraft = Partial<Pick<TsEntry, "project" | "activity" | "document" | "deliverable" | "task" | "change_notice" | "note">> & {
@@ -156,13 +157,11 @@ export default function TimesheetEntryModal({
           <DocPicker maxCount={1} initial={docInitial} />
         </Form.Item>
         <Form.Item name="project_id" label="專案" extra="只選文件時，會帶入文件所屬的專案">
-          <Select
+          <ProjectSelect
+            projects={projects}
             data-testid="ts-project"
             allowClear
-            showSearch
-            optionFilterProp="label"
             placeholder="選擇專案"
-            options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
             onChange={() => form.setFieldsValue({ deliverable_id: null, task_id: null })}
           />
         </Form.Item>

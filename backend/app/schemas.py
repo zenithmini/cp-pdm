@@ -123,6 +123,7 @@ class ProjectOut(ORM):
     workflow_template_id: int | None
     owner_id: int | None
     owner_name: str | None
+    status: str
 
 
 class CategoryIn(BaseModel):

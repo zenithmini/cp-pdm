@@ -1,17 +1,28 @@
 "use client";
 
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { App, Button, Card, Col, Form, Input, Modal, Progress, Row, Select, Space, Table, Tag } from "antd";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { App, Button, Card, Col, Form, Input, Modal, Progress, Row, Segmented, Select, Space, Table, Tag } from "antd";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { ProjectStatusTag } from "@/components/ProjectStatus";
 import { TemplateManagerModal } from "@/components/TaskTemplates";
 import { api, type Category, type DeliverableStats, type Project, type WorkflowTemplate } from "@/lib/api";
 import { can, canEdit, useCurrentUser } from "@/lib/session";
 
-export default function ProjectsPage() {
+type StatusFilter = "open" | "paused" | "closed" | "all";
+const SHOW: Record<StatusFilter, (p: Project) => boolean> = {
+  open: (p) => p.status !== "closed",
+  paused: (p) => p.status === "paused",
+  closed: (p) => p.status === "closed",
+  all: () => true,
+};
+
+function Projects() {
   const user = useCurrentUser();
   const { message } = App.useApp();
   const router = useRouter();
+  const wanted = useSearchParams().get("status");
+  const [show, setShow] = useState<StatusFilter>(wanted && wanted in SHOW ? (wanted as StatusFilter) : "open");
   const [stats, setStats] = useState<Record<string, DeliverableStats>>({});
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -88,15 +99,30 @@ export default function ProjectsPage() {
             )
           }
         >
+          <Segmented
+            style={{ marginBottom: 12 }}
+            value={show}
+            onChange={(v) => setShow(v as StatusFilter)}
+            options={(
+              [
+                ["open", "未結案"],
+                ["paused", "暫停"],
+                ["closed", "已結案"],
+                ["all", "全部"],
+              ] as [StatusFilter, string][]
+            ).map(([value, label]) => ({ value, label: `${label} ${projects.filter(SHOW[value]).length}` }))}
+            data-testid="project-filter"
+          />
           <Table<Project>
             rowKey="id"
-            dataSource={projects}
+            dataSource={projects.filter(SHOW[show])}
             pagination={false}
             scroll={{ x: 960 }}
             onRow={(p) => ({ onClick: () => router.push(`/projects/${p.id}`), style: { cursor: "pointer" } })}
             columns={[
               { title: "代號", dataIndex: "code", width: 120 },
               { title: "名稱", dataIndex: "name", width: 180 },
+              { title: "狀態", dataIndex: "status", width: 90, render: (v: Project["status"]) => <ProjectStatusTag status={v} /> },
               { title: "負責人", dataIndex: "owner_name", width: 100, render: (v: string | null) => v ?? "—" },
               { title: "說明", dataIndex: "description", ellipsis: true },
               {
@@ -207,5 +233,13 @@ export default function ProjectsPage() {
         </Form>
       </Modal>
     </Row>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <Suspense>
+      <Projects />
+    </Suspense>
   );
 }

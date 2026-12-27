@@ -1,21 +1,25 @@
 """工作派工（P105）。所有寫入都由 services/work_tasks 檢查當事人，「可看」的人也能回報自己的工作。"""
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.api.common import disposition
 from app.deps import DB, CurrentUser
 from app.models import Project, Role, User, WorkTask, WorkTaskTemplate
-from app.services import audit, permissions
+from app.services import audit, permissions, task_files
 from app.services import work_tasks as wt
 from app.services.work_tasks import TaskError
+from app.storage import get_storage
 
 router = APIRouter(prefix="/api", tags=["work-tasks"])
 
-Hours = float | None
+NOTE = 12000  # 舊系統的備註最長 10000 字，匯入時還會加上說明
+Hours = float | None  # 0 = 里程碑，不計進度與工作量
 
 
 class TaskIn(BaseModel):
@@ -25,9 +29,9 @@ class TaskIn(BaseModel):
     due_date: date | None = None
     start_date: date | None = None
     stage: str = Field("", max_length=100)
-    hours: Hours = Field(None, gt=0, le=10000)
+    hours: Hours = Field(None, ge=0, le=10000)
     priority: str = "normal"
-    note: str = Field("", max_length=5000)
+    note: str = Field("", max_length=NOTE)
     member_ids: list[int] = []
     depends_on_ids: list[int] = []
     deliverable_ids: list[int] = []
@@ -41,9 +45,9 @@ class TaskUpdate(BaseModel):
     due_date: date | None = None
     start_date: date | None = None
     stage: str | None = Field(None, max_length=100)
-    hours: Hours = Field(None, gt=0, le=10000)
+    hours: Hours = Field(None, ge=0, le=10000)
     priority: str | None = None
-    note: str | None = Field(None, max_length=5000)
+    note: str | None = Field(None, max_length=NOTE)
     member_ids: list[int] | None = None
     depends_on_ids: list[int] | None = None
     reason: str = Field("", max_length=500)
@@ -78,7 +82,7 @@ class TemplateItem(BaseModel):
     stage: str = Field("", max_length=100)
     name: str = Field(max_length=255)
     note: str = Field("", max_length=2000)
-    hours: Hours = Field(None, gt=0, le=10000)
+    hours: Hours = Field(None, ge=0, le=10000)
 
 
 class TemplateIn(BaseModel):
@@ -91,7 +95,7 @@ class BulkItem(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     stage: str = Field("", max_length=100)
     note: str = Field("", max_length=5000)
-    hours: Hours = Field(None, gt=0, le=10000)
+    hours: Hours = Field(None, ge=0, le=10000)
     owner_id: int
     start_date: date | None = None
     due_date: date | None = None
@@ -180,10 +184,13 @@ def update_task(db: DB, user: CurrentUser, tid: int, body: TaskUpdate):
 @router.delete("/tasks/{tid}", status_code=204)
 def delete_task(db: DB, user: CurrentUser, tid: int):
     try:
-        wt.delete(db, wt.get(db, user, tid), user)
+        t = wt.get(db, user, tid)
+        keys = [f.key for f in t.files]
+        wt.delete(db, t, user)
     except TaskError as e:
         _fail(db, e)
     db.commit()
+    task_files.drop(keys)
 
 
 @router.post("/tasks/{tid}/report")
@@ -233,6 +240,38 @@ def unlink_document(db: DB, user: CurrentUser, tid: int, link_id: int):
     except TaskError as e:
         _fail(db, e)
     return _done(db, user, tid)
+
+
+@router.post("/tasks/{tid}/files", status_code=201)
+def add_file(db: DB, user: CurrentUser, tid: int, file: Annotated[UploadFile, File()]):
+    try:
+        task_files.add(db, user, wt.get(db, user, tid), file.file, file.filename or "")
+    except TaskError as e:
+        _fail(db, e)
+    return _done(db, user, tid)
+
+
+@router.get("/tasks/files/{fid}")
+def get_file(db: DB, user: CurrentUser, fid: int, download: bool = False):
+    try:
+        f, _ = task_files.get(db, user, fid)
+    except TaskError as e:
+        _fail(db, e)
+    inline = f.ctype in task_files.INLINE and not download
+    return StreamingResponse(get_storage().open_stream(f.key), media_type=f.ctype if inline else "application/octet-stream",
+                             headers={"Content-Disposition": disposition(f.name, inline), "X-Content-Type-Options": "nosniff"})
+
+
+@router.delete("/tasks/files/{fid}")
+def delete_file(db: DB, user: CurrentUser, fid: int):
+    try:
+        f, t = task_files.get(db, user, fid)
+        key, tid = task_files.remove(db, user, f, t), t.id
+    except TaskError as e:
+        _fail(db, e)
+    out = _done(db, user, tid)
+    task_files.drop([key])
+    return out
 
 
 @router.put("/tasks/{tid}/deliverables")

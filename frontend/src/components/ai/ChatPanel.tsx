@@ -17,6 +17,7 @@ import {
   type KnowledgeType,
   type Project,
 } from "@/lib/api";
+import { projectFilterOptions } from "@/lib/projects";
 import { useAiStatus } from "@/lib/ai";
 
 export interface ChatTarget {
@@ -253,7 +254,7 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
               style={{ minWidth: 200 }}
               value={scope.project_id ?? undefined}
               onChange={(v) => setScope({ ...scope, project_id: v ?? null })}
-              options={projects.map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))}
+              options={projectFilterOptions(projects)}
               aria-label="專案"
             />
             <Checkbox checked={scope.open_only} onChange={(e) => setScope({ ...scope, open_only: e.target.checked })}>只找未結案</Checkbox>
