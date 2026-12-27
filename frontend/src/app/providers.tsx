@@ -1,7 +1,7 @@
 "use client";
 
 import { App, ConfigProvider } from "antd";
-import zhTW from "antd/locale/zh_TW";
+import zhTW from "@/lib/antdLocale";
 import dayjs from "dayjs";
 import "dayjs/locale/zh-tw";
 import { brandTheme } from "@/lib/brand";
