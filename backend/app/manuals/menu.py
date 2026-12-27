@@ -119,6 +119,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("imports", "/imports", "舊圖匯入", True, "把 NAS 舊圖批次匯入 PDM 的精靈（管理員）。"),
         ("legacy-import", "/legacy-import", "舊系統匯入", True, "把研發課專案管理系統的資料搬進 PDM，先試匯再正式切換（管理員）。"),
         ("ai-settings", "/ai-settings", "AI 設定", True, "決定哪些資料可以送到外部 AI，並設定供應者、模型、本機模型與使用量上限（管理員）。"),
+        ("line-settings", "/line-settings", "LINE 通知設定", True, "LINE 官方帳號的連線檢查、每月用量、發送時間與已綁定的人（管理員）。"),
         ("watermark", "/watermark", "浮水印與核准章", True, "下載與列印時的浮水印、核准章樣式（管理員）。"),
     ]),
 ]

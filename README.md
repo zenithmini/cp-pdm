@@ -1,6 +1,6 @@
 # PDM 工程資料管理系統
 
-設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P109，見下表）。
+設計單位用的圖面、3D 模型、外購件資料、設計規範與表單管理系統。目前完成 **P1 基礎文件庫**、**P2 外購件庫＋規範表單**、**P3 發行流程**、**P4 BOM 與 ERP 介面**、**P5 AI 輔助**、**P6 CAD Worker**、**P7 上線準備**，以及之後的擴充（P8～P110，見下表）。
 
 | 階段 | 內容 | 狀態 |
 | --- | --- | --- |
@@ -113,6 +113,7 @@
 | P107 AI 助理與知識庫 | **搜尋更準**（全形、掃描檔空白、型號連字號、同義詞、長問句）；管理員**逐類決定哪些資料可以送到外部 AI**，不能送的改用本機模型或擋下，適用所有 AI 功能；**AI 助理**合併規範與設計知識問答，逐字回答、可追問與停止，**自動標出來源找不到的數字與型號**；圖面可**選頁或框選提問**；勾選回答做成**公司樣式 PowerPoint**；各頁有「問 AI」 | ✅ 完成（整合分支，尚未合併） |
 | P108 舊專案管理系統匯入與切換 | 上傳舊系統備份 ZIP，依序確認**人員（逐一指定職務）→ 專案 → PDF 整理 → 總檢查**；可**試匯、清除重來**，整理結果能帶到正式機；對帳保證每一筆都有去處，附 Excel；已結案的專案與歷史紀錄做成**唯讀封存**；**切換後檢查**列出還有誰在用舊系統；專案加上進行中／暫停／已結案，工作可以附加檔案 | ✅ 完成（整合分支，尚未合併） |
 | P109 業務需求單、訂單與交期 | 新增「業務」選單。**需求單**：業務填三項就能開單 → 設計主管看組員工作量派工並回覆預計完成日 → 變成組員「我的工作」的一項 → 業務確認或退回，逾時自動結案。**訂單與交期**：設計部拍照登錄藍單（左看紙本、右填資料，可帶入上一張或詢價），業務核對；設計、採購、組裝、檢驗、出貨進度由專案與機台紀錄自動判斷，**可能延誤**寫出原因並通知；改單保留前後差異；可一鍵建立專案與多台機台；新增業務、業務主管職務範本 | ✅ 完成（整合分支，尚未合併） |
+| P110 LINE 通知與查詢 | 業務用自己的 LINE 收通知、查進度。在「我的帳號」掃 QR 碼**綁定**一次；需求單派工與完成、藍單登錄與改單、可能延誤、出貨、詢價回覆、客戶機台的品質異常與服務工單會馬上通知，其餘在工作日早上**彙整成一則**，晚上與假日不打擾；每個人可以分別關閉。聊天室下方的選單或打字可以**查**待處理、訂單、需求單、交期與維修，範圍和本人在 PDM 看得到的相同。訊息只寫客戶與案件名稱、狀態、日期，金額、成本與內部備註由程式擋下。PDM 不對外開放：LINE 訊息經公司 Cloudflare 帳號上的中繼，由 PDM 主動取回並驗證簽章。管理員頁可做連線檢查、看每月用量、傳測試、管理綁定；用量達八成時不急的改併入彙整 | ✅ |
 
 ## 架構
 
@@ -1136,6 +1137,15 @@ P34 計算書只記錄結果，計算本身在各人的 Excel 或手算裡，公
 - 各模組不用在存檔時通知訂單：Celery beat 每 10 分鐘呼叫 `sales_orders.sync()` 比對 `snapshot`，有變化才寫經過與通知；同一個交期只通知一次可能延誤、一次逾期。
 - 誰看得到集中在 `services/sales_common.py`：業務只看自己的，`sales` 可管理或可編輯專案的人看全部。需求單交代給組員的事項不回傳給業務；卡住原因只顯示「正在處理」。
 - 前端：`app/(main)/orders`、`app/(main)/sales-requests`、`components/sales/`、`lib/sales.ts`。測試在 `tests/test_p109_sales.py`。
+
+**LINE 通知與查詢（P110）**：
+- 資料表（migration 0090）：`line_accounts`（綁定與關閉的種類）、`line_codes`（綁定碼雜湊）、`line_events`（webhook 事件編號，防重送與猜碼）、`line_notices`（待發的事）、`line_pushes`（實際送出的訊息，送完清掉內容）。設定、用量與連線狀態在 `system_settings` 的 `line`、`line_usage`、`line_relay`。
+- 服務在 `services/line/`：`notices.py` 由 `sales_common.event()`、詢價回覆、服務工單與品質異常呼叫，和資料同一個交易寫入 → `sender.py` 每分鐘（beat `pdm.line`）合併並送出 → `digest.py` 早上彙整。`chat.py` 處理查詢與綁定，`link.py` 綁定碼，`menu.py` 選單圖，`admin.py` 設定頁。
+- 能放進訊息的欄位由 `cards.Card` 與 `cards.LABELS` 限定，其他模組不能傳任意文字。新增通知時不要放原因、備註或規格。
+- 不重複送：每則用同一把 `X-Line-Retry-Key` 重試，409 視為已送達，23 小時後放棄；同時執行兩個 worker 時用 `attempts` 占用。送出前會再確認帳號、職務與負責業務。
+- 中繼在 `line-relay/`（Cloudflare Worker＋Durable Object），由 `deploy/line-relay.sh` 部署；PDM 端是 `app/tools/line_relay.py`（compose 的 `line` 服務）。PDM 收到才回 LINE 200，沒連線時回 503 讓 LINE 重送。
+- 測試：`tests/test_p110_*.py`（`line_helpers.py` 是模擬的 LINE 伺服器）；中繼在 `line-relay` 執行 `npm test`，用 Cloudflare 的本機執行環境。開發時 `PDM_LINE_API_BASE` 可以指到模擬伺服器。
+- 前端：`app/(main)/line-settings`、`components/line/LineCard.tsx`、`lib/line.ts`。
 
 **工作派工與主管總覽（P105）**：
 - 資料表（migration 0085）：`work_tasks`、`work_task_members`、`work_task_dependencies`、`work_task_documents`、`work_task_templates`；`projects.owner_id`、`deliverables.task_id`、`timesheet_entries.task_id`。階段沿用 `ProjectMilestone` 的名稱，不另建。
