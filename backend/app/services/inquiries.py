@@ -33,6 +33,7 @@ from app.models import (
 )
 from app.services import audit, pdf_brand
 from app.services.calc_packs import SPEC_TEMPLATES
+from app.services.line import notices as line_notices
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -341,6 +342,7 @@ def reply(db: Session, user: User, inq: Inquiry) -> Inquiry:
     audit.log(db, user, "inquiry_reply", "inquiry", inq.id, number=inq.number, verdict=ev["verdict"], again=again)
     notify(db, [u for u in (inq.created_by, inq.assignee) if u and u.id != user.id],
            f"詢價{'重新' if again else '已'}回覆：{inq.number} {VERDICT[ev['verdict']]}", f"{inq.customer}：{inq.title}", f"/inquiries/{inq.id}")
+    line_notices.on_inquiry_reply(db, inq, user)
     db.commit()
     return inq
 

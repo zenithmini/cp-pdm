@@ -85,13 +85,17 @@ def sales_person(db: Session, uid: int | None) -> User | None:
 # ---------------------------------------------------------------- 經過
 
 
-def event(db: Session, user: User | None, target: SalesRequest | SalesOrder, action: str, text: str = "", **data) -> SalesEvent:
-    """記一筆經過，同時寫稽核紀錄。user 是 None 代表系統自動判斷。"""
+def event(db: Session, user: User | None, target: SalesRequest | SalesOrder, action: str, text: str = "", tell: bool = True, **data) -> SalesEvent:
+    """記一筆經過，同時寫稽核紀錄與待發的 LINE 通知。user 是 None 代表系統自動判斷；tell=False 只記錄不通知。"""
     kind = "request" if isinstance(target, SalesRequest) else "order"
     e = SalesEvent(action=action, text=text, data=data, user=user, user_id=user.id if user else None)
     target.events.append(e)
     db.flush()
     audit.log(db, user, f"sales_{kind}_{action}", f"sales_{kind}", target.id, number=target.number, text=text, **data)
+    if tell:
+        from app.services.line import notices
+
+        notices.on_sales_event(db, target, e)
     return e
 
 

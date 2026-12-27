@@ -39,6 +39,7 @@ from app.models import (
     utcnow,
 )
 from app.services import assembly, audit, bom
+from app.services.line import notices as line_notices
 from app.services.notify import notify
 from app.services.versioning import VersioningError
 
@@ -354,6 +355,7 @@ def create(db: Session, user: User, m: Machine, data: dict, report: FieldReport 
               report=report.number if report else None)
     o = load(db, o.id)
     _notify_assignee(db, o, user)
+    line_notices.on_service(db, o, "open", user)
     return o
 
 
@@ -740,6 +742,7 @@ def complete(db: Session, user: User, o: ServiceOrder, resolve_report: bool = Fa
               parts=[part_out(p)["number"] for p in o.parts])
     if o.created_by and o.created_by.id != user.id:
         notify(db, [o.created_by], f"服務工單已完成：{o.number} {o.machine.serial}", o.action[:200], _link(o), exclude=user)
+    line_notices.on_service(db, o, "done", user)
     return o
 
 

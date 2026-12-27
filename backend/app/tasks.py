@@ -18,6 +18,8 @@ celery_app.conf.beat_schedule = {
     "weekly-reports": {"task": "pdm.weekly_reports", "schedule": crontab(minute="*/10")},
     # P109：比對訂單的階段、出貨與延誤，有變化才通知
     "sales-orders": {"task": "pdm.sales_orders", "schedule": crontab(minute="*/10")},
+    # P110：LINE 早上彙整、合併與送出；worker 忙不過來時丟掉過期的，不要堆積
+    "line": {"task": "pdm.line", "schedule": crontab(), "options": {"expires": 55}},
     # P86：知識向量增量更新（向量搜尋未開啟時直接跳過）、搜尋紀錄保留 365 天
     "knowledge-embed": {"task": "pdm.knowledge_embed", "schedule": crontab(minute="3-59/15")},
     # P107：更新後補算搜尋文字（已是最新時直接跳過）
@@ -58,6 +60,9 @@ def deliverable_reminders_task() -> dict:
         stats.update(work_tasks.send_reminders(db))  # P105：工作到期與逾期
         stats.update(overtime.send_reminders(db))  # P106：加班太久沒核准
         stats.update(transmittals.send_reminders(db))
+        from app.services.line import sender
+
+        sender.purge(db)  # P110：LINE 發送紀錄保留 90 天
         stats.update(numbering.send_reminders(db))
         stats.update(periodic_review.send_reminders(db))
         stats.update(submittals.send_reminders(db))
@@ -207,6 +212,15 @@ def sales_orders_task() -> int:
         changed = sales_orders.sync(db)
         db.commit()
     return changed
+
+
+@celery_app.task(name="pdm.line")
+def line_task() -> dict:
+    from app.db import SessionLocal
+    from app.services.line import sender
+
+    with SessionLocal() as db:
+        return sender.tick(db)
 
 
 @celery_app.task(name="pdm.weekly_reports")

@@ -45,7 +45,7 @@ ROUTER_MODULE = {
     "auth": ACCOUNT, "help": ACCOUNT,
     **dict.fromkeys(
         ("access_review", "approval_stamp", "audit", "delegations", "erp", "feedback", "go_live", "groups", "imports", "legacy",
-         "maintenance",
+         "line", "maintenance",
          "notifications", "rollout", "system", "training", "users", "watermark", "workflows", "main"), COMMON),
     **dict.fromkeys(("projects", "deliverables", "schedule", "gates", "work_tasks", "work_calendar", "archive"), "projects"),
     **dict.fromkeys(("bom", "cad", "documents", "drawing_std", "i18n", "markups", "model_options", "numbering", "periodic_review", "qr",

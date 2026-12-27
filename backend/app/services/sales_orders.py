@@ -590,7 +590,7 @@ def revise(db: Session, user: User, o: SalesOrder, data: dict) -> list[dict]:
     if changes:
         if names & {"藍單號"}:
             _attach_machines(db, o)
-        sc.event(db, user, o, "revise", reason, changes=changes)
+        sc.event(db, user, o, "revise", reason, changes=changes, was_wrong=was_wrong)
         lines = "\n".join(f"・{c['label']}：{c['before'] or '（空白）'} → {c['after'] or '（空白）'}" for c in changes)
         body = f"{lines}\n原因：{reason}" if reason else lines
         if was_wrong:
@@ -834,7 +834,7 @@ def sync(db: Session, orders: list[SalesOrder] | None = None, user: User | None 
                     sc.event(db, None, o, "stage_done", s["label"], stage=s["key"], done_on=str(s["done_on"] or ""))
         if ship["status"] == "done" and o.status == "open":
             o.status, o.shipped_on = "shipped", ship["done_on"] or ctx.now
-            sc.event(db, None, o, "shipped", f"{o.shipped_on} 全部出貨")
+            sc.event(db, None, o, "shipped", f"{o.shipped_on} 全部出貨", tell=not quiet)
             if not quiet:
                 on_time = "，準時" if o.shipped_on <= o.due_on else f"，比交期晚 {(o.shipped_on - o.due_on).days} 天"
                 notify(db, [o.sales, o.created_by], f"訂單已出貨：{label(o)}", f"{models_text(o)}，{o.shipped_on} 出貨{on_time}。",
@@ -848,7 +848,7 @@ def sync(db: Session, orders: list[SalesOrder] | None = None, user: User | None 
             notify(db, [o.sales, o.created_by], f"訂單部分出貨：{label(o)}", f"{text}，交期 {o.due_on}。", link(o), exclude=user)
         if risk != "ok" and risk not in new["told"]:
             new["told"].append(risk)
-            sc.event(db, None, o, risk, "；".join(reasons))
+            sc.event(db, None, o, risk, "；".join(reasons), tell=not quiet)
             if not quiet:
                 title = f"訂單已逾期：{label(o)}" if risk == "late" else f"訂單可能延誤：{label(o)}"
                 notify(db, [o.sales, *sc.leads(db), o.project.owner if o.project else None], title, "\n".join(f"・{x}" for x in reasons), link(o))

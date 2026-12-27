@@ -19,6 +19,8 @@ openpyxl==3.1.5
 opencc-python-reimplemented==0.1.7
 anthropic==2.18.0
 httpx==0.28.1
+# P110：主動連到 LINE 中繼（app/tools/line_relay.py）
+websockets==17.4
 ldap3==2.9.1
 python-docx==1.2.0
 python-pptx==1.0.2

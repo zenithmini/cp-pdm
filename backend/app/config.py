@@ -122,6 +122,13 @@ class Settings(BaseSettings):
     ai_timeout_seconds: int = 180
     # 只給自動化測試：提供不連網的假供應者「fake」
     ai_fake: bool = False
+    # P110 LINE 通知與查詢：金鑰只放環境變數；開關、時間與選單在網頁「LINE 通知」設定
+    line_channel_secret: str = ""  # Messaging API 的 Channel secret，用來驗證 LINE 送來的訊息
+    line_access_token: str = ""  # Channel access token（長期），只有 PDM 持有
+    line_relay_url: str = ""  # Cloudflare 中繼的網址，例 https://pdm-line-relay.example.workers.dev
+    line_relay_token: str = ""  # PDM 連線到中繼用的金鑰（32 字元以上，和中繼的 RELAY_TOKEN 相同）
+    line_api_base: str = "https://api.line.me"
+    line_data_base: str = "https://api-data.line.me"
     # P89 線上更新：與 updater 容器共用的資料夾、GitHub Releases 來源（私有 repo 需唯讀 token）
     update_dir: str = "./data/update"
     update_github_repo: str = "zenithmini/cp-pdm"

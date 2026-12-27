@@ -39,6 +39,7 @@ from app.models import (
     utcnow,
 )
 from app.services import audit, pdf_brand, vendor_link
+from app.services.line import notices as line_notices
 from app.services.notify import notify, queue_email
 from app.services.versioning import VersioningError
 
@@ -343,6 +344,7 @@ def create(db: Session, user: User, data: dict, source: dict | None = None) -> Q
     owner = db.get(User, x.owner_id)
     if owner and owner.id != user.id:
         notify(db, [owner], f"品質異常指派給你：{x.number}", f"{SEVERITY[x.severity]}：{x.title}，期限 {_d(x.due_on)}", _link(x), exclude=user)
+    line_notices.on_quality(db, x, user)
     return x
 
 

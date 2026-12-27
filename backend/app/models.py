@@ -5787,3 +5787,89 @@ class CustomerOwner(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
     user: Mapped[User] = relationship()
+
+
+# ---------------------------------------------------------------- P110：LINE 通知與查詢
+
+
+class LineAccount(Base):
+    """PDM 帳號與 LINE 的綁定，一對一；封鎖官方帳號或解除綁定就刪除。"""
+
+    __tablename__ = "line_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    line_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    muted: Mapped[list] = mapped_column(JSON, default=list)  # 本人關閉的種類
+    digest_on: Mapped[date | None] = mapped_column(Date)  # 最近一次處理每日彙整的日期
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 最近一次在 LINE 操作
+
+    user: Mapped[User] = relationship()
+
+
+class LineCode(Base):
+    """綁定碼：只存雜湊，10 分鐘有效，用過就刪除；一人同時只有一個。"""
+
+    __tablename__ = "line_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()
+
+
+class LineEvent(Base):
+    """處理過的 LINE 事件：LINE 重送時不重複處理；bad 是綁定碼輸入錯誤，用來限制猜測。"""
+
+    __tablename__ = "line_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    line_user_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    bad: Mapped[bool] = mapped_column(default=False, server_default=false())
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class LinePush(Base):
+    """送到 LINE 的一則主動訊息（每人每次算一則）。送完就清空內容，只留結果。"""
+
+    __tablename__ = "line_pushes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    line_user_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(8))  # notice / digest / test
+    items: Mapped[int] = mapped_column(Integer, default=1)  # 合併了幾件事
+    payload: Mapped[dict | None] = mapped_column(JSON)  # 第一次送出時就固定，重試時內容相同
+    retry_key: Mapped[str] = mapped_column(String(36))  # LINE 用它判斷是不是同一則，避免重複送達
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending / sent / failed / skipped / cancelled
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    error: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()
+
+
+class LineNotice(Base):
+    """等待送到 LINE 的一件事；短時間內的多件事會合併成一則，夜間與假日的併入每日彙整。"""
+
+    __tablename__ = "line_notices"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_line_notice"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(80))  # 同一件事只通知一次
+    kind: Mapped[str] = mapped_column(String(10))  # request / inquiry / order / service
+    card: Mapped[dict] = mapped_column(JSON, default=dict)
+    urgent: Mapped[bool] = mapped_column(default=False, server_default=false())  # 用量超過八成時仍馬上通知
+    hold: Mapped[bool] = mapped_column(default=False, server_default=false())  # 併入每日彙整
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)  # pending / sent / skipped
+    push_id: Mapped[int | None] = mapped_column(ForeignKey("line_pushes.id", ondelete="SET NULL"), index=True)
+    ready_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    user: Mapped[User] = relationship()
