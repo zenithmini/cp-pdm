@@ -138,6 +138,34 @@ export default function WorkOverviewPage() {
         />
       </Card>
 
+      {data.sales && (data.sales.waiting > 0 || data.sales.orders_total > 0) && (
+        <Card size="small" title="業務需求與訂單" data-testid="ov-sales" extra={<Link href="/orders?tab=risk">查看訂單</Link>}>
+          {data.sales.waiting > 0 && (
+            <Typography.Paragraph>
+              <Link href="/sales-requests?tab=waiting">{data.sales.waiting} 張需求單待派工</Link>
+              {data.sales.waiting_overdue > 0 && <span style={{ color: RED }}>，其中 {data.sales.waiting_overdue} 張已超過業務希望的日期</span>}
+            </Typography.Paragraph>
+          )}
+          {data.sales.orders.map((o) => (
+            <div key={o.id} style={{ padding: "4px 0" }}>
+              <Space wrap size={6}>
+                <Tag color={o.risk === "late" ? "red" : "orange"} style={{ marginRight: 0 }}>
+                  {o.risk_label}
+                </Tag>
+                <Link href={`/orders?id=${o.id}`}>{o.number}</Link>
+                <span>
+                  {o.customer}　{o.models}
+                </span>
+                <Typography.Text type="secondary">
+                  交期 {o.due_on}・{o.reasons.join("；")}
+                </Typography.Text>
+              </Space>
+            </div>
+          ))}
+          {data.sales.orders_total > data.sales.orders.length && <Link href="/orders?tab=risk">共 {data.sales.orders_total} 張有狀況</Link>}
+        </Card>
+      )}
+
       <Card
         size="small"
         title="各專案進度"

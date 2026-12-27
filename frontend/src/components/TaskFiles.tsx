@@ -34,7 +34,14 @@ export default function TaskFiles({ t, onChanged }: { t: WorkTask; onChanged: (t
   if (!canAdd && !t.files.length) return null;
   return (
     <div data-testid="task-files">
-      <Typography.Title level={5}>附件</Typography.Title>
+      <Typography.Title level={5}>
+        附件
+        {t.request && (
+          <Typography.Text type="warning" style={{ fontSize: 13, fontWeight: 400, marginLeft: 8 }}>
+            業務看得到，內部資料請不要放這裡
+          </Typography.Text>
+        )}
+      </Typography.Title>
       {t.files.length > 0 && (
         <List size="small" bordered style={{ marginBottom: 8 }}>
           {t.files.map((f) => (

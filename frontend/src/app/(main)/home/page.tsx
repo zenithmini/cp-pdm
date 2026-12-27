@@ -13,7 +13,7 @@ import PeriodicReviewTag from "@/components/PeriodicReviewTag";
 const OLD_CHECKOUT_DAYS = 14;
 
 // P102：首頁數字分三區。沒列在這兩組的都是「待我處理」；有逾期的項目會移到「逾期與異常」
-const URGENT = new Set(["inquiry_overdue", "spc_alarms", "machine_params_deviation"]);
+const URGENT = new Set(["inquiry_overdue", "orders_wrong", "orders_at_risk", "spc_alarms", "machine_params_deviation"]);
 const DOING = new Set(["checkouts", "ecrs", "ecns", "tasks", "deliverables", "transmittals", "paper_loans", "assembly_open", "gauges_borrowed", "training_left", "quality_mine"]);
 const ZONES = [
   { key: "urgent", title: "逾期與異常", color: "#cf1322" },
@@ -100,6 +100,12 @@ export default function HomePage() {
     ...(c.training_confirm || c.training_sign
       ? [{ key: "training_mentor", title: "待我確認的新人任務與階段", value: (c.training_confirm ?? 0) + (c.training_sign ?? 0), href: "/training?tab=mentees" }]
       : []),
+    ...(c.requests_to_dispatch ? [{ key: "requests_to_dispatch", title: "待派工的需求單", value: c.requests_to_dispatch, href: "/sales-requests?tab=waiting" }] : []),
+    ...(c.requests_need_info ? [{ key: "requests_need_info", title: "請我補充的需求單", value: c.requests_need_info, href: "/sales-requests?tab=todo" }] : []),
+    ...(c.requests_to_confirm ? [{ key: "requests_to_confirm", title: "待我確認的需求單", value: c.requests_to_confirm, href: "/sales-requests?tab=todo" }] : []),
+    ...(c.orders_wrong ? [{ key: "orders_wrong", title: "業務回報要修改的訂單", value: c.orders_wrong, href: "/orders?tab=check" }] : []),
+    ...(c.orders_to_check ? [{ key: "orders_to_check", title: "待我核對的藍單", value: c.orders_to_check, href: "/orders?tab=check" }] : []),
+    ...(c.orders_at_risk ? [{ key: "orders_at_risk", title: "交期有狀況的訂單", value: c.orders_at_risk, href: "/orders?tab=risk" }] : []),
     ...(c.inquiry_eval ? [{ key: "inquiry_eval", title: "待我評估的客戶詢價", value: c.inquiry_eval, href: "/inquiries?tab=todo" }] : []),
     ...(c.inquiry_overdue ? [{ key: "inquiry_overdue", title: "詢價回覆逾期", value: c.inquiry_overdue, href: "/inquiries?tab=todo" }] : []),
     ...(c.go_live ? [{ key: "go_live", title: "上線驗收待測", value: c.go_live, href: "/go-live?mine=1" }] : []),

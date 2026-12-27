@@ -32,7 +32,7 @@ export interface User extends UserBrief {
 export type PermLevel = "view" | "edit" | "manage";
 export type ModuleKey =
   | "projects" | "documents" | "design" | "release" | "change" | "inquiry" | "cost" | "quality" | "production" | "service" | "parts"
-  | "timesheet" | "reports" | "ai";
+  | "sales" | "timesheet" | "reports" | "ai";
 export interface PermissionModules {
   modules: { key: ModuleKey; label: string; description: string }[];
   levels: { key: PermLevel | "none"; label: string }[];
@@ -579,6 +579,48 @@ export const ACTIONS: Record<string, string> = {
   task_update: "修改工作",
   task_delete: "刪除工作",
   task_completed: "完成工作",
+  sales_request_create: "需求單：建立",
+  sales_request_update: "需求單：修改",
+  sales_request_supply: "需求單：補充",
+  sales_request_comment: "需求單：說明",
+  sales_request_dispatch: "需求單：派工",
+  sales_request_need_info: "需求單：請業務補充",
+  sales_request_date: "需求單：完成日改變",
+  sales_request_done: "需求單：設計部完成",
+  sales_request_reopen: "需求單：重新處理",
+  sales_request_confirm: "需求單：業務確認",
+  sales_request_reject: "需求單：業務退回",
+  sales_request_auto_close: "需求單：自動結案",
+  sales_request_cancel: "需求單：取消",
+  sales_request_file_add: "需求單：加附件",
+  sales_request_file_delete: "需求單：刪除附件",
+  sales_order_create: "訂單：登錄",
+  sales_order_revise: "訂單：改單",
+  sales_order_link: "訂單：連結專案或詢價",
+  sales_order_check_ok: "訂單：業務核對無誤",
+  sales_order_check_wrong: "訂單：業務回報要修改",
+  sales_order_stage: "訂單：回報進度",
+  sales_order_stage_done: "訂單：階段完成",
+  sales_order_replan: "訂單：重算預定日",
+  sales_order_project: "訂單：建立專案",
+  sales_order_machines: "訂單：機台",
+  sales_order_part_shipped: "訂單：部分出貨",
+  sales_order_shipped: "訂單：全部出貨",
+  sales_order_unship: "訂單：取消出貨",
+  sales_order_risk: "訂單：可能延誤",
+  sales_order_late: "訂單：超過交期",
+  sales_order_recovered: "訂單：回到正常",
+  sales_order_cancel: "訂單：取消",
+  sales_order_restore: "訂單：恢復",
+  sales_order_delete: "訂單：刪除",
+  sales_order_export: "訂單：匯出",
+  sales_order_file_add: "訂單：加附件",
+  sales_order_file_delete: "訂單：刪除附件",
+  sales_settings: "修改需求單設定",
+  inquiry_won: "登錄藍單，詢價標為接單",
+  customer_owner: "指定客戶負責業務",
+  task_rework: "業務退回工作",
+  task_cancel: "取消工作",
   task_file_add: "上傳工作附件",
   task_file_delete: "刪除工作附件",
   overtime_save: "登記加班",
@@ -621,6 +663,8 @@ export const ENTITY_TYPES: Record<string, string> = {
   cad: "CAD Worker",
   system: "系統",
   legacy_import: "舊系統匯入",
+  sales_request: "需求單",
+  sales_order: "訂單",
 };
 
 /** 版本顯示：發行版「03 版」，工作版本「03 版・第 2 次修改」 */
@@ -1632,6 +1676,13 @@ export interface Dashboard {
     training_sign?: number;
     inquiry_eval?: number;
     inquiry_overdue?: number;
+    /** P109：待派工需求單、待我確認／補充的需求單、待核對與有狀況的訂單 */
+    requests_to_dispatch?: number;
+    requests_to_confirm?: number;
+    requests_need_info?: number;
+    orders_to_check?: number;
+    orders_wrong?: number;
+    orders_at_risk?: number;
     /** 待我簽核的閘門、我負責的閘門附帶條件（P57） */
     gates_to_sign?: number;
     gate_conditions?: number;
@@ -2143,6 +2194,8 @@ export interface TaskBrief {
   units_done: number;
   progress: number;
   blocked: string;
+  /** P109：業務退回的原因；圖面都發行了也要負責人按完成才算 */
+  rework: string;
 }
 export interface ScheduleTask extends TaskBrief {
   item_ids: number[];
@@ -2167,6 +2220,17 @@ export interface WorkTask extends TaskBrief {
   documents: (TaskDoc & { link_id: number; reference: boolean; revise: boolean; unit_status: DeliverableStatus | null })[];
   deliverables: { id: number; title: string; doc_number: string; document: TaskDoc | null; status: DeliverableStatus }[];
   files: { id: number; name: string; size: number; inline: boolean; by: string; at: string; can_delete: boolean }[];
+  /** P109：由業務需求單派工的 */
+  request: {
+    id: number;
+    number: string;
+    kind: string;
+    customer: string;
+    requester: Person;
+    wanted_on: string;
+    visible: boolean;
+    files: { id: number; name: string; size: number; inline: boolean; by: string; at: string }[];
+  } | null;
   can_edit: boolean;
   can_report: boolean;
   can_link: boolean;
@@ -2244,6 +2308,24 @@ export interface WorkOverview {
   people: { owner: Person; open: number; overdue: number; unscheduled: number; no_hours: number; weeks: number[]; capacity: WeekCapacity[] }[];
   done_this_week: OverviewItem[];
   due_next_week: OverviewItem[];
+  /** P109：待派工的需求單與有狀況的訂單 */
+  sales: {
+    waiting: number;
+    waiting_overdue: number;
+    orders_total: number;
+    orders: {
+      id: number;
+      number: string;
+      customer: string;
+      models: string;
+      due_on: string;
+      stage_label: string;
+      risk: "ok" | "risk" | "late";
+      risk_label: string;
+      reasons: string[];
+      sales: Person | null;
+    }[];
+  } | null;
 }
 export interface WorkloadItem {
   kind: "task" | "deliverable";
@@ -4909,6 +4991,8 @@ export interface Machine {
   project: { id: number; code: string; name: string } | null;
   customer: string;
   order_no: string;
+  /** P109：連到的訂單 */
+  order_id: number | null;
   site: string;
   status: MachineStatus;
   status_label: string;

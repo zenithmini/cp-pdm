@@ -20,6 +20,13 @@ export function TaskTags({ t }: { t: TaskBrief }) {
           </Tag>
         </Tooltip>
       )}
+      {t.rework && (
+        <Tooltip title={t.rework}>
+          <Tag color="magenta" style={{ marginRight: 0 }}>
+            業務退回
+          </Tag>
+        </Tooltip>
+      )}
       {t.project && t.project.status !== "active" && t.status !== "done" && t.status !== "cancelled" && (
         <Tag style={{ marginRight: 0 }}>{t.project.status === "paused" ? "專案暫停" : "專案已結案"}</Tag>
       )}

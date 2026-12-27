@@ -127,11 +127,20 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    key: "g-sales",
+    label: "業務",
+    icon: <ShopOutlined />,
+    items: [
+      { key: "orders", href: "/orders", label: "訂單與交期", module: "sales", icon: <ScheduleOutlined />, alias: "藍單 訂單 交期 出貨 業務 改單 延誤" },
+      { key: "sales-requests", href: "/sales-requests", label: "需求單", module: "sales", icon: <FormOutlined />, alias: "業務 需求 外形圖 報價用圖 派工" },
+      { key: "inquiries", href: "/inquiries", label: "客戶詢價", module: "inquiry", icon: <SolutionOutlined />, alias: "詢價 報價 客製 規格 業務 評估" },
+    ],
+  },
+  {
     key: "g-design",
     label: "設計開發",
     icon: <DeploymentUnitOutlined />,
     items: [
-      { key: "inquiries", href: "/inquiries", label: "客戶詢價", module: "inquiry", icon: <SolutionOutlined />, alias: "詢價 報價 客製 規格 業務 評估" },
       { key: "knowledge", href: "/knowledge", label: "設計知識搜尋", module: "design", icon: <FileSearchOutlined />, alias: "搜尋 經驗 8D 案例 知識 對策" },
       { key: "requirements", href: "/requirements", label: "需求追溯", module: "design", icon: <AimOutlined />, alias: "規格書 需求" },
       { key: "standards", href: "/standards", label: "設計規範", module: "documents", icon: <BookOutlined />, alias: "規範 型錄" },

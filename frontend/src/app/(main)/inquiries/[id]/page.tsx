@@ -9,7 +9,7 @@ import EvaluationPanel from "@/components/inquiries/EvaluationPanel";
 import InquiryForm from "@/components/inquiries/InquiryForm";
 import MatchView from "@/components/inquiries/MatchView";
 import { api, authUrl, INQUIRY_STATUS, INQUIRY_VERDICT, type CalcPackRow, type Inquiry, type InquiryItem } from "@/lib/api";
-import { canEdit, useCurrentUser } from "@/lib/session";
+import { can, canEdit, useCurrentUser } from "@/lib/session";
 
 const CRIT: Record<string, string> = { ">=": "≥", "<=": "≤", text: "文字" };
 
@@ -63,6 +63,7 @@ export default function InquiryPage() {
   const router = useRouter();
   const user = useCurrentUser();
   const eng = canEdit(user);
+  const register = can(user, "sales", "edit") && can(user, "projects", "edit");
   const { message } = App.useApp();
   const [inq, setInq] = useState<Inquiry | null>(null);
   const [err, setErr] = useState("");
@@ -137,6 +138,11 @@ export default function InquiryPage() {
             {c.convert && (
               <Button type="primary" onClick={() => setConverting(true)} data-testid="iq-convert">
                 接單轉專案
+              </Button>
+            )}
+            {register && (inq.status === "replied" || inq.status === "won") && (
+              <Button onClick={() => router.push(`/orders?new=1&inquiry=${inq.id}`)} data-testid="iq-order">
+                登錄藍單
               </Button>
             )}
             {eng && (inq.status === "evaluating" || inq.status === "replied") && (

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import DocPicker from "@/components/DocPicker";
 import TaskEditModal from "@/components/TaskEditModal";
+import { FileList } from "@/components/sales/shared";
 import TaskFiles from "@/components/TaskFiles";
 import { TaskDue, TaskTags } from "@/components/TaskTags";
 import { api, DELIVERABLE_STATUS, TASK_PRIORITY, TASK_STATUS, type Deliverable, type WorkTask } from "@/lib/api";
@@ -41,7 +42,7 @@ export function TaskActions({ t, onDone, size = "small" }: { t: WorkTask; onDone
           開始
         </Button>
       )}
-      {open && t.units === 0 && (
+      {open && (t.units === 0 || (!!t.rework && t.units_done === t.units)) && (
         <Button size={size} type={compact ? "default" : "primary"} icon={<CheckOutlined />} loading={busy === "done"} onClick={() => go("done")}>
           完成
         </Button>
@@ -163,7 +164,32 @@ export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: num
           </Space>
           {t.blocked && <Alert type="error" showIcon message={`卡住：${t.blocked}`} />}
           {t.waiting_for.length > 0 && <Alert type="warning" showIcon message={`前置工作還沒完成：${t.waiting_for.join("、")}`} />}
+          {t.rework && (
+            <Alert
+              type="warning"
+              showIcon
+              message="業務退回，請依原因修改"
+              description={
+                <>
+                  <div style={{ whiteSpace: "pre-wrap" }}>{t.rework}</div>
+                  <div>改好後按「完成」，業務會再確認一次。</div>
+                </>
+              }
+            />
+          )}
           <TaskActions t={t} onDone={refresh} size="middle" />
+          {t.request && (
+            <div data-testid="task-request">
+              <Space wrap size={6} style={{ marginBottom: t.request.files.length ? 8 : 0 }}>
+                <span>來自業務需求單</span>
+                {t.request.visible ? <Link href={`/sales-requests?id=${t.request.id}`}>{t.request.number}</Link> : t.request.number}
+                <Typography.Text type="secondary">
+                  {[t.request.requester.display_name, t.request.customer, `希望 ${t.request.wanted_on} 完成`].filter(Boolean).join("・")}
+                </Typography.Text>
+              </Space>
+              <FileList files={t.request.files} href={(f) => `/api/sales-requests/files/${f.id}`} />
+            </div>
+          )}
           <Descriptions
             size="small"
             column={1}
@@ -313,25 +339,27 @@ export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: num
               <Button icon={<EditOutlined />} onClick={() => setEditing(true)} data-testid="task-edit">
                 修改
               </Button>
-              {open && (
+              {open && !t.request && (
                 <Popconfirm title="取消這項工作？" description="會通知負責人，之後可以恢復。" onConfirm={() => call(`/api/tasks/${t.id}/report`, "POST", { action: "cancel" })}>
                   <Button>取消工作</Button>
                 </Popconfirm>
               )}
-              <Popconfirm
-                title="刪除這項工作？"
-                description="刪除後無法復原。"
-                onConfirm={() =>
-                  call(`/api/tasks/${t.id}`, "DELETE", undefined, () => {
-                    onClose();
-                    onChanged();
-                  })
-                }
-              >
-                <Button danger icon={<DeleteOutlined />}>
-                  刪除
-                </Button>
-              </Popconfirm>
+              {!t.request && (
+                <Popconfirm
+                  title="刪除這項工作？"
+                  description="刪除後無法復原。"
+                  onConfirm={() =>
+                    call(`/api/tasks/${t.id}`, "DELETE", undefined, () => {
+                      onClose();
+                      onChanged();
+                    })
+                  }
+                >
+                  <Button danger icon={<DeleteOutlined />}>
+                    刪除
+                  </Button>
+                </Popconfirm>
+              )}
             </Space>
           )}
         </Space>

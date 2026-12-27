@@ -19,7 +19,7 @@ import MachineService from "@/components/MachineService";
 import MachineParams from "@/components/MachineParams";
 import OptionPicker from "@/components/OptionPicker";
 import RetrofitActions from "@/components/RetrofitActions";
-import { Can, canEdit, useCurrentUser } from "@/lib/session";
+import { can, Can, canEdit, useCurrentUser } from "@/lib/session";
 import {
   api,
   MACHINE_CATEGORY_COLOR,
@@ -169,7 +169,9 @@ export default function MachinePage() {
             {m.config_revision && `（${m.config_revision} 版）`}
           </Descriptions.Item>
           <Descriptions.Item label="客戶">{m.customer || "—"}</Descriptions.Item>
-          <Descriptions.Item label="訂單">{m.order_no || "—"}</Descriptions.Item>
+          <Descriptions.Item label="訂單">
+            {m.order_id && can(user, "sales") ? <Link href={`/orders?id=${m.order_id}`}>{m.order_no}</Link> : m.order_no || "—"}
+          </Descriptions.Item>
           <Descriptions.Item label="安裝地點">{m.site || "—"}</Descriptions.Item>
           <Descriptions.Item label="組裝完成">{m.built_on ?? "—"}</Descriptions.Item>
           <Descriptions.Item label="出貨">{m.shipped_on ?? "—"}</Descriptions.Item>
