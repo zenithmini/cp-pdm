@@ -272,6 +272,10 @@ def test_quota(client, admin, team, world):  # noqa: F811
     assert len(world.flush()) == 1  # 要核對的照樣馬上送
     with SessionLocal() as db:
         assert sender.known(db, world.now)["used"] == 81
+        world.fake.token_ok = False  # 這時查不到用量：已送出的那一則不能漏算
+        u = sender.usage(db, world.now + timedelta(hours=2))
+        assert u["used"] == 81 and u["error"]
+        world.fake.token_ok = True
     admins = inbox(1)
     assert sum("八成" in t for t in admins) == 1
     world.go(11, 8, 31)

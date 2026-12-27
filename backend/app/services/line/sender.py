@@ -56,8 +56,8 @@ def usage(db: Session, now: datetime, refresh: bool = False) -> dict:
             u = {"limit": quota.get("value") if quota.get("type") == "limited" else None, "used": used, "error": ""}
         except api.LineError as e:
             log.warning("查不到 LINE 用量：%s", e.message)
-            same = u.get("month") == month(now)
-            u = {"limit": u.get("limit"), "used": u.get("used", 0) if same else 0, "error": e.message}
+            last = known(db, now) or {}  # 查不到時用上次的數字加上之後送出的
+            u = {"limit": u.get("limit"), "used": last.get("used", 0), "error": e.message}
         u = {**u, "month": month(now), "at": now.isoformat(), "told": told}
         config.put(db, config.USAGE, u)
         db.commit()
