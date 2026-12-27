@@ -62,7 +62,8 @@ def bot():
 
 @pytest.fixture
 def lib(client, admin):
-    std = upload_file(client, admin, "STD-001", "螺栓鎖附規範", "standard", "s.pdf", make_pdf(["M8 螺栓鎖附扭力為 25 N·m。", "滾子從動件預壓量 0.010 mm。"]))
+    std = upload_file(client, admin, "STD-001", "螺栓鎖附規範", "standard", "s.pdf",
+                      make_pdf(["M8 螺栓鎖附扭力為 25 N·m。", "滾子從動件預壓量 0.010 mm。"]))
     dwg = upload_file(client, admin, "RSH320AB0000", "主殼", "drawing_2d", "d.pdf", make_pdf(["主殼 材質 FC300 螺栓孔 M8"]))
     return {"std": std, "dwg": dwg}
 

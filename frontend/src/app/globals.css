@@ -82,7 +82,7 @@ button:focus-visible,
 .chat-page {
   display: flex;
   gap: 16px;
-  height: calc(100dvh - 112px);
+  height: calc(100dvh - 146px); /* 底部留給「意見回報」按鈕，不蓋住「提問」 */
   min-height: 420px;
 }
 .chat-side {
@@ -181,6 +181,19 @@ button:focus-visible,
   object-fit: contain;
   background: #fff;
   border: 1px solid #d9d9d9;
+}
+.ask-page {
+  position: relative;
+  margin: 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+@media (pointer: coarse) {
+  /* 手指框選時不能捲動，整頁縮到看得完 */
+  .ask-page {
+    max-width: calc(56dvh * var(--page-ratio, 1));
+  }
 }
 .chat-input {
   display: flex;

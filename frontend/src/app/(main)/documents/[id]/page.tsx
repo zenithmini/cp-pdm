@@ -265,7 +265,7 @@ export default function DocumentPage() {
         }
         extra={
           <Space wrap>
-            <AskAiButton target={{ type: "document", id: doc.id, title: `${doc.doc_number ?? ""} ${doc.title}`.trim() }} />
+            <AskAiButton target={{ type: "document", id: doc.id, title: `${doc.doc_number ?? ""} ${doc.title}`.trim(), versionId: preview?.id }} />
             {editable && !doc.checkout && (
               <Button icon={<LockOutlined />} loading={busy} onClick={() => act("checkout", "已簽出，現在只有你能簽入新版")}>
                 簽出

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Document, DocumentVersion, User, number_with_revision
-from app.services import markups, permissions, visual_compare
+from app.services import markups, permissions, visual_compare, watermark
 from app.services.ai import policy
 from app.services.versioning import VersioningError
 from app.storage import get_storage
@@ -84,6 +84,22 @@ def render(db: Session, v: DocumentVersion, page: int, box: list[float] | None, 
         src.close()
     buf = io.BytesIO()
     img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def shown(db: Session, user: User, v: DocumentVersion, page: int, box: list[float] | None, long_side: int = LONG_SIDE) -> bytes:
+    """給人看的圖（對話縮圖、簡報截圖）：浮水印開啟時在圖片下方加一列說明，不蓋到內容。"""
+    png = render(db, v, page, box, long_side)
+    if not watermark.get(db)["enabled"]:
+        return png
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    band = max(18, img.width // 45)
+    out_ = Image.new("RGB", (img.width, img.height + band), (0x33, 0x33, 0x33))
+    out_.paste(img, (0, 0))
+    text = f"截圖・非正式圖面｜{v.document.doc_number or ''} {v.label}｜{user.display_name} {watermark._now():%Y-%m-%d %H:%M}"
+    ImageDraw.Draw(out_).text((band // 3, img.height + band // 6), text, fill="white", font=visual_compare._font(int(band * 0.6)))
+    buf = io.BytesIO()
+    out_.save(buf, format="PNG")
     return buf.getvalue()
 
 

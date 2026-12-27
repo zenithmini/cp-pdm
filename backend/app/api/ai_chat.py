@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
+from app.api.common import disposition
 from app.deps import DB, CurrentUser
-from app.services.ai import chat, page_images
+from app.services.ai import chat, page_images, slides
 from app.services.versioning import VersioningError
 
 router = APIRouter(prefix="/api/ai/chat", tags=["ai"])
@@ -55,6 +56,20 @@ class DoneIn(BaseModel):
     done: bool = True
 
 
+class SlideIn(BaseModel):
+    title: str
+    points: list[str]
+
+
+class SlidesIn(BaseModel):
+    turn_ids: list[int]
+    title: str = ""
+    subtitle: str = ""
+    slides: list[SlideIn] = []
+    sources: list[int] = []
+    pictures: list[str] = []
+
+
 @router.get("")
 def list_conversations(db: DB, user: CurrentUser, q: str = ""):
     return {"items": chat.conversations(db, user, q), "can_review": chat.can_review(user)}
@@ -85,7 +100,7 @@ def page_image(db: DB, user: CurrentUser, version_id: int, page: int = Query(ge=
     except ValueError:
         raise VersioningError(422, "框選範圍不正確")
     x = page_images.clean(db, user, [{"version_id": version_id, "page": page, "box": raw}])[0]
-    png = page_images.render(db, page_images._version(db, version_id), page, x["box"], long_side=1200)
+    png = page_images.shown(db, user, page_images._version(db, version_id), page, x["box"], long_side=1200)
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
@@ -134,3 +149,14 @@ def rename(db: DB, user: CurrentUser, conversation_id: int, body: TitleIn):
 @router.delete("/{conversation_id}", status_code=204)
 def remove(db: DB, user: CurrentUser, conversation_id: int):
     chat.remove(db, user, conversation_id)
+
+
+@router.post("/{conversation_id}/slides/outline")
+def slides_outline(db: DB, user: CurrentUser, conversation_id: int, body: SlidesIn):
+    return slides.draft(db, user, conversation_id, body.turn_ids)
+
+
+@router.post("/{conversation_id}/slides")
+def slides_export(db: DB, user: CurrentUser, conversation_id: int, body: SlidesIn):
+    data, name = slides.export(db, user, conversation_id, body.model_dump())
+    return Response(data, media_type=slides.MIME, headers={"Content-Disposition": disposition(name)})

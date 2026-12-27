@@ -1,14 +1,17 @@
 "use client";
 
-import { DownOutlined, SendOutlined, UpOutlined } from "@ant-design/icons";
+import { DownOutlined, FileImageOutlined, FilePptOutlined, SendOutlined, UpOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Checkbox, Input, Segmented, Select, Space, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
+import AskPageModal from "@/components/ai/AskPageModal";
+import SlidesModal from "@/components/ai/SlidesModal";
 import ChatTurnView, { isRunning } from "@/components/ai/ChatTurnView";
 import {
   api,
   type AiPrefer,
   type AiTargetType,
   type ChatConversation,
+  type ChatImage,
   type ChatScope,
   type ChatTurn,
   type KnowledgeType,
@@ -20,6 +23,8 @@ export interface ChatTarget {
   type: AiTargetType;
   id: number;
   title: string;
+  /** 文件目前顯示的版本：框選時用這一版 */
+  versionId?: number;
 }
 const EMPTY: ChatScope = { types: [], project_id: null, open_only: false };
 const newId = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -44,6 +49,10 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
   const [more, setMore] = useState(!!initial?.scope && Object.values(initial.scope).some((v) => (Array.isArray(v) ? v.length : v)));
   const [projects, setProjects] = useState<Project[]>([]);
   const [kinds, setKinds] = useState<{ key: KnowledgeType; label: string }[]>([]);
+  const [images, setImages] = useState<ChatImage[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [slides, setSlides] = useState(false);
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(false);
   const cid = useRef<number | null>(conversationId);
@@ -115,18 +124,20 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
     const q = text.trim();
     if (!q || sending || active) return;
     setSending(true);
-    const key = JSON.stringify([cid.current, q]);
+    const key = JSON.stringify([cid.current, q, images.map((x) => x.url)]);
     if (pending.current?.key !== key) pending.current = { key, id: newId() };
     try {
       const t = await api<ChatTurn>("/api/ai/chat", {
         method: "POST",
         json: {
           question: q, request_id: pending.current.id, conversation_id: cid.current, prefer, scope,
+          images: images.map(({ version_id, page, box }) => ({ version_id, page, box })),
           ...(target && !cid.current ? { target_type: target.type, target_id: target.id } : {}),
         },
       });
       pending.current = null;
       setQuestion("");
+      setImages([]);
       put(t);
       if (!cid.current) {
         cid.current = t.conversation_id;
@@ -150,6 +161,7 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
   }, [autoAsk, status, off]);
 
   const locked = !!conv?.cloud_locked;
+  const docTarget = conv ? (conv.target_type === "document" ? conv.target_id ?? undefined : undefined) : target?.type === "document" ? target.id : undefined;
   const title = conv?.target_title || target?.title;
   return (
     <div className="chat-panel" data-testid="chat-panel">
@@ -169,12 +181,28 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
           </Space>
         )}
         {turns.map((t, i) => (
-          <ChatTurnView key={t.id} turn={t} last={i === turns.length - 1 && !active} onChange={put} onPoll={put} />
+          <ChatTurnView key={t.id} turn={t} last={i === turns.length - 1 && !active} onChange={put} onPoll={put} picked={picked.includes(t.id)} onPick={(on) => setPicked(on ? [...picked, t.id] : picked.filter((x) => x !== t.id))} />
         ))}
         <div ref={end} />
       </div>
       <div className="chat-input">
         {off && <Alert type="info" showIcon message="AI 尚未開啟，請洽管理員在「AI 設定」選擇供應者。" />}
+        {picked.length > 0 && (
+          <Space data-testid="chat-picked">
+            <Typography.Text>已選 {picked.length} 則回答</Typography.Text>
+            <Button size="small" type="primary" icon={<FilePptOutlined />} onClick={() => setSlides(true)} data-testid="chat-slides">做成簡報</Button>
+            <Button size="small" type="text" onClick={() => setPicked([])}>取消選取</Button>
+          </Space>
+        )}
+        {images.length > 0 && (
+          <Space wrap data-testid="chat-images">
+            {images.map((x, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={i} src={x.url} alt={x.label} title={x.label} className="chat-thumb" />
+            ))}
+            <Button size="small" type="text" onClick={() => setImages([])}>移除圖片</Button>
+          </Space>
+        )}
         <Input.TextArea
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
@@ -192,9 +220,14 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
           }}
         />
         <div className="chat-bar">
+          <Space size={4}>
+          <Button type="text" size="small" icon={<FileImageOutlined />} disabled={off} onClick={() => setPicking(true)} data-testid="chat-page">
+            看圖
+          </Button>
           <Button type="text" size="small" icon={more ? <UpOutlined /> : <DownOutlined />} onClick={() => setMore(!more)} data-testid="chat-more">
             更多
           </Button>
+          </Space>
           <Button type="primary" icon={<SendOutlined />} loading={sending} disabled={off || !question.trim() || !!active} onClick={() => send()} data-testid="chat-send">
             提問
           </Button>
@@ -238,6 +271,18 @@ export default function ChatPanel({ conversationId, target, initial, autoAsk, ex
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>這個對話用過「{conv?.locked_by}」，之後只會用本機模型回答。</Typography.Text>
         )}
       </div>
+      <AskPageModal
+        open={picking}
+        docId={docTarget}
+        versionId={target?.versionId}
+        value={images}
+        onClose={() => setPicking(false)}
+        onDone={(xs) => {
+          setImages(xs);
+          setPicking(false);
+        }}
+      />
+      {cid.current && picked.length > 0 && <SlidesModal conversationId={cid.current} turnIds={turns.filter((t) => picked.includes(t.id)).map((t) => t.id)} open={slides} onClose={() => setSlides(false)} />}
     </div>
   );
 }

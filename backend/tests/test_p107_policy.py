@@ -122,7 +122,8 @@ def test_choose_and_validation(client, admin):
     assert policy.choose(cfg(provider="openai"), "ask", ["standard"]) == "openai"
     assert policy.choose(cfg(provider="ollama"), "extract", ["drawing"]) == "ollama"
     assert policy.choose(cfg(provider="openai", local_fallback=True), "ask", ["standard"], "local") == "ollama"
-    for kw, prefer in (({"provider": "openai"}, "local"), ({"provider": "ollama"}, "cloud"), ({"provider": "openai", "local_fallback": True}, "cloud")):
+    for kw, prefer in (({"provider": "openai"}, "local"), ({"provider": "ollama"}, "cloud"),
+                       ({"provider": "openai", "local_fallback": True}, "cloud")):
         with pytest.raises(providers.AiError):
             policy.choose(cfg(**kw), "ask", ["drawing"], prefer)
     with pytest.raises(ValueError):
