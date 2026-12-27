@@ -2,6 +2,7 @@
 
 import { Alert, App, Button, Card, Descriptions, Form, Input, Space, Tag } from "antd";
 import { useState } from "react";
+import LineCard from "@/components/line/LineCard";
 import { api, ROLES, type User } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
@@ -109,6 +110,7 @@ export default function AccountPage() {
           )
         )}
       </Card>
+      {!me.must_change_password && <LineCard />}
       {!isLdap && (
         <Card title="修改密碼">
           <Form form={pwForm} layout="vertical">

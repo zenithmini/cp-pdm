@@ -280,6 +280,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "imports", href: "/imports", label: "舊圖匯入", icon: <CloudUploadOutlined />, admin: true },
       { key: "legacy-import", href: "/legacy-import", label: "舊系統匯入", icon: <ImportOutlined />, admin: true, alias: "專案管理系統 切換 試匯 備份 ZIP" },
       { key: "ai-settings", href: "/ai-settings", label: "AI 設定", icon: <SettingOutlined />, admin: true },
+      { key: "line-settings", href: "/line-settings", label: "LINE 通知設定", icon: <MessageOutlined />, admin: true, alias: "官方帳號 機器人 綁定" },
       { key: "watermark", href: "/watermark", label: "浮水印與核准章", icon: <SafetyCertificateOutlined />, admin: true },
     ],
   },
