@@ -16,9 +16,13 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("projects", "/projects", "專案與分類", False, "專案清單、專案負責人、狀態（進行中、暫停、已結案）、交付清單、工作、時程與文件分類。"),
         ("archive", "/archive", "舊系統封存", False, "研發課舊專案管理系統已結案的專案、工作、問題、變更單與週報，只能查詢。"),
     ]),
-    ("g-design", "設計開發", [
+    ("g-sales", "業務", [
+        ("orders", "/orders", "訂單與交期", False, "設計部登錄藍單，業務核對；設計、採購、組裝、檢驗到出貨的進度與可能延誤的原因都在同一頁。"),
+        ("sales-requests", "/sales-requests", "需求單", False, "業務交代設計部的事：開單、主管派工、組員完成、業務確認，每一步都會通知。"),
         ("inquiries", "/inquiries", "客戶詢價", False,
          "登記客戶的客製需求，系統自動對照各機種規格表、凸輪案例與設計經驗，工程師評估回覆並產生技術評估書；接單可直接轉專案與成本估算。"),
+    ]),
+    ("g-design", "設計開發", [
         ("knowledge", "/knowledge", "設計知識搜尋", False,
          "一次搜尋設計經驗、8D 對策、設計規範、凸輪案例與文件內容，用自然語言描述問題就能找到過去的做法。"),
         ("requirements", "/requirements", "需求追溯", False, "把客戶規格書拆成一條條需求，追蹤每條需求對應到哪些圖面、計算書與驗證結果。"),
