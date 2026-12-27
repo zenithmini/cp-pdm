@@ -7,6 +7,10 @@ node_modules/
 .next/
 frontend/public/occt-import-js.wasm
 
+# LINE 中繼（P110）
+line-relay/dist/
+line-relay/.wrangler/
+
 # CAD Worker
 cad-worker/*.egg-info/
 cad-worker/worker.toml

@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pdm-line-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // 不留下請求紀錄
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  // 免費方案只能用 SQLite 型的 Durable Object；這裡不存任何資料
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }]
+}

@@ -32,6 +32,23 @@ jobs:
       - run: pip install -r ../backend/requirements-dev.txt -e ".[test]"
       - run: python -m pytest -q tests
 
+  line-relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: line-relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: line-relay/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: 檢查設定檔可以部署
+        run: npm run check
+
   deploy:
     runs-on: ubuntu-latest
     services:
@@ -51,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 檢查腳本
-        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh deploy/update.sh deploy/install.sh deploy/make-update-package.sh deploy/updater/agent.sh
+        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh deploy/update.sh deploy/install.sh deploy/make-update-package.sh deploy/updater/agent.sh deploy/line-relay.sh
       - name: 檢查 docker compose 設定
         working-directory: deploy
         run: |

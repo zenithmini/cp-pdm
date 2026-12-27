@@ -12,7 +12,7 @@ echo "目前資料庫的內容會被備份內容取代（檔案只會補回，�
 read -r -p "確定要還原請輸入 YES：" answer
 [[ "$answer" == "YES" ]] || { echo "已取消"; exit 1; }
 
-docker compose stop caddy frontend backend worker
+docker compose stop caddy frontend line backend worker
 docker compose up -d postgres
 docker compose run --rm -e CONFIRM=YES backup restore-inner.sh "$target"
 docker compose up -d

@@ -71,6 +71,8 @@ rollback() {  # 失敗原因
   local reason="$1"
   step rollback running "$reason；開始還原"
   local ok=1
+  # 新版才有的服務（line）先停掉，舊版設定檔裡沒有它（P110）
+  if (( SWITCHED )); then "${COMPOSE[@]}" rm -sf line || true; fi
   if (( APPLIED )); then
     if [[ -f "$WORK/created.txt" ]]; then
       while IFS= read -r f; do rm -f -- "$REPO/$f"; done < "$WORK/created.txt"

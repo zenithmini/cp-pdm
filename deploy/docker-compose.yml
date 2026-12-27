@@ -1,5 +1,5 @@
 # PDM 部署：docker compose --env-file .env up -d --build
-# 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、Redis、後端 API、背景 Worker、前端、每日備份
+# 服務：Caddy（HTTPS 反向代理）、PostgreSQL（含 pgvector）、Redis、後端 API、背景 Worker、LINE 連線、前端、每日備份
 # 圖檔存在 .env 的 PDM_FILES_DIR、資料庫存在 PDM_DB_DIR；沒設定時用 docker volume「pdmfiles」「pgdata」。每日備份複製到 NAS
 # 上線前請依 上線檢查清單.md 逐項確認
 
@@ -65,6 +65,11 @@ x-backend-env: &backend-env
   PDM_GEMINI_API_KEY: ${PDM_GEMINI_API_KEY:-}
   PDM_XAI_API_KEY: ${PDM_XAI_API_KEY:-}
   PDM_OLLAMA_URL: ${PDM_OLLAMA_URL:-http://ollama:11434}
+  # LINE 通知與查詢（P110，選用）：金鑰只放 .env；中繼用 ./line-relay.sh 建立
+  PDM_LINE_CHANNEL_SECRET: ${PDM_LINE_CHANNEL_SECRET:-}
+  PDM_LINE_ACCESS_TOKEN: ${PDM_LINE_ACCESS_TOKEN:-}
+  PDM_LINE_RELAY_URL: ${PDM_LINE_RELAY_URL:-}
+  PDM_LINE_RELAY_TOKEN: ${PDM_LINE_RELAY_TOKEN:-}
   # 線上更新（P89）：與 updater 共用的資料夾；GitHub 新版本來源（私有 repo 需唯讀 token）
   PDM_UPDATE_DIR: /data/update
   PDM_UPDATE_GITHUB_REPO: ${PDM_UPDATE_GITHUB_REPO:-zenithmini/cp-pdm}
@@ -144,6 +149,16 @@ services:
       - ./certs:/certs:ro
     depends_on:
       - backend
+
+  # LINE 查詢與綁定（P110）：主動連到 Cloudflare 上的中繼取回訊息，PDM 不用對外開放。沒有設定 PDM_LINE_* 時只是待命
+  # 發送通知由 worker 直接呼叫 LINE，不經過這裡
+  line:
+    image: pdm/backend:local
+    restart: unless-stopped
+    command: python -m app.tools.line_relay
+    environment: *backend-env
+    depends_on:
+      backend: { condition: service_healthy }
 
   frontend:
     build: ../frontend
