@@ -289,6 +289,13 @@ def test_quota(client, admin, team, world):  # noqa: F811
         assert world.flush() == []
     assert statuses(LineNotice)[-2:] == ["skipped"] * 2 and sum("已用完" in t for t in inbox(1)) == 1
     assert sum("藍單已登錄" in t for t in inbox(ids["sam"])) == 3
+    world.go(11, 21)
+    order(client, h["eng"], sales_id=ids["sam"], number="B-4")
+    assert world.flush() == [] and statuses(LineNotice)[-1] == "pending"
+    sent = len(world.fake.pushes)
+    world.go(14, 8, 31)
+    world.tick()  # 夜間留下的也結案，不會等到下個月才一次跳出來
+    assert len(world.fake.pushes) == sent and "pending" not in statuses(LineNotice)
     assert "B-2" in world.ask(uid(1), "訂單")
 
 

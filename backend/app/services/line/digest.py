@@ -141,14 +141,14 @@ def _short(v: str) -> str:
         return v
 
 
-def _held(db: Session, user: User, rows: list[LineNotice]) -> tuple[Section | None, list[LineNotice]]:
+def _held(db: Session, user: User, rows: list[LineNotice], muted: list[str]) -> tuple[Section | None, list[LineNotice]]:
     """昨晚到現在的變動。等本人處理的已經列在上面，不重複；看不到的也不列。"""
     from app.services.line.sender import skip, visible
 
     items, used, rest = [], [], []
     for n in rows:
         c = cards.load(n.card)
-        if c.todo or not visible(db, user, c):
+        if c.todo or n.kind in muted or not visible(db, user, c):
             rest.append(n)
             continue
         detail = "，".join(f"{k} {_short(v)}" for k, v in c.rows[:2])
@@ -163,9 +163,8 @@ def build(db: Session, acc: LineAccount, now: datetime) -> tuple[dict | None, li
     user, muted, on = acc.user, acc.muted or [], reports.local(now).date()
     waiting = select(LineNotice).where(LineNotice.user_id == user.id, LineNotice.status == "pending", LineNotice.push_id.is_(None),
                                        LineNotice.hold.is_(True)).order_by(LineNotice.id)
-    rows = [n for n in db.scalars(waiting) if n.kind not in muted]
     parts = sales_sections(db, user, muted)
-    held, used = _held(db, user, rows)
+    held, used = _held(db, user, db.scalars(waiting).all(), muted)
     parts.append(held)
     if "inquiry" not in muted:
         parts += _inquiries(db, user, on)
@@ -192,6 +191,9 @@ def run(db: Session, now: datetime) -> int:
     if not accounts:
         return 0
     full = sender.level(sender.usage(db, now)) == "full"
+    if full:  # PDM 內已經通知過；不留到下個月才一次跳出來
+        held = select(LineNotice).where(LineNotice.status == "pending", LineNotice.push_id.is_(None), LineNotice.hold.is_(True))
+        sender.skip(db.scalars(held).all())
     made = 0
     for acc in accounts:
         message, used, n = None, [], 0
