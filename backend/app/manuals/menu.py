@@ -13,7 +13,8 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("weekly-reports", "/weekly-reports", "週報", False, "每週自動產生部門與個人週報；同仁補充說明，主管定稿後匯出 Word 或 PDF。"),
         ("overtime", "/overtime", "加班規劃", False, "登記預計加班的時段與內容，由主管核准；可列印月表與匯出 Excel。"),
         ("work-calendar", "/work-calendar", "工作行事曆", False, "國定假日、補班日與請假日期；排程與每人可用時數依此計算。"),
-        ("projects", "/projects", "專案與分類", False, "專案清單、專案負責人、交付清單、工作、時程與文件分類。"),
+        ("projects", "/projects", "專案與分類", False, "專案清單、專案負責人、狀態（進行中、暫停、已結案）、交付清單、工作、時程與文件分類。"),
+        ("archive", "/archive", "舊系統封存", False, "研發課舊專案管理系統已結案的專案、工作、問題、變更單與週報，只能查詢。"),
     ]),
     ("g-design", "設計開發", [
         ("inquiries", "/inquiries", "客戶詢價", False,
@@ -112,6 +113,7 @@ GROUPS: list[tuple[str, str, list[tuple[str, str, str, bool, str]]]] = [
         ("maintenance", "/maintenance", "例行維護", True, "每週、每月、每季、每年要做的維護項目與紀錄（管理員）。"),
         ("system-update", "/system-update", "系統更新", True, "上傳更新包或從 GitHub 取得新版本，一鍵完成備份、更新與失敗自動還原（管理員）。"),
         ("imports", "/imports", "舊圖匯入", True, "把 NAS 舊圖批次匯入 PDM 的精靈（管理員）。"),
+        ("legacy-import", "/legacy-import", "舊系統匯入", True, "把研發課專案管理系統的資料搬進 PDM，先試匯再正式切換（管理員）。"),
         ("ai-settings", "/ai-settings", "AI 設定", True, "決定哪些資料可以送到外部 AI，並設定供應者、模型、本機模型與使用量上限（管理員）。"),
         ("watermark", "/watermark", "浮水印與核准章", True, "下載與列印時的浮水印、核准章樣式（管理員）。"),
     ]),
