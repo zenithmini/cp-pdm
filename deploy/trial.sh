@@ -11,7 +11,7 @@ REPO="$(cd .. && pwd)"
 say() { echo "==> $*"; }
 die() { echo "錯誤：$*" >&2; exit 1; }
 val() { grep -E "^$1=" .env | tail -1 | cut -d= -f2-; }
-version() { python3 updater/pdm_package.py version "$REPO"; }
+version() { echo "$(python3 updater/pdm_package.py version "$REPO")（$(git -C "$REPO" rev-parse --short HEAD)）"; }
 
 wait_ready() {
   say "等待系統就緒"
