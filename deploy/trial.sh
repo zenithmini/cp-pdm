@@ -100,12 +100,16 @@ reset() {
   fi
   docker compose up -d
   wait_ready
+  say "備份一次"  # 備份紀錄也清空了，沒有這一步「系統狀態」會顯示異常
+  docker compose run --rm -T backup backup.sh || echo "注意：備份沒有成功，原因見上方" >&2
   say "完成，請重新整理瀏覽器並重新登入"
 }
 
 main() {
   [[ -f .env ]] || die "找不到 .env，請先執行 ./install.sh --trial"
   [[ "$(val PDM_TRIAL)" == true ]] || die "這台不是試用機（.env 沒有 PDM_TRIAL=true），拒絕執行"
+  exec 9>.trial.lock
+  flock -n 9 || die "另一個 trial.sh 正在執行，請等它完成"
   local cmd="${1:-}"
   (( $# )) && shift
   case "$cmd" in

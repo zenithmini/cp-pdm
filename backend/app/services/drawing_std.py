@@ -432,15 +432,18 @@ def _error_keys(findings: list[dict]) -> set:
 
 def check_version(db: Session, v: DocumentVersion) -> AnnotationCheck:
     """檢查一個版本並存檔。錯誤項目沒有增加時保留放行。呼叫端負責 commit。"""
-    from app.services.content import ensure_pages
+    from app.services.content import ensure_pages, lock_version
 
     doc = v.document
+    if v.annotation_check is None:
+        lock_version(db, v)
     rules = active_rules(db)
     mat = item_material(db, doc)
     c = v.annotation_check or AnnotationCheck(document_id=doc.id, version=v)
     old_keys = _error_keys(c.findings or []) if c.waived_at else None
     c.rules_hash = rules_hash(rules, mat)
     c.checked_at = utcnow()
+    c.status = c.status or "failed"
     db.add(c)
     if not applicable(doc):
         c.status, c.findings, c.annotations = "unsupported", [], {}

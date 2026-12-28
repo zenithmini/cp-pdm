@@ -136,12 +136,23 @@ def _ocr_cfg(cfg: dict, v: DocumentVersion) -> dict:
     return {**cfg, "ocr_data": data}
 
 
+def lock_version(db: Session, v: DocumentVersion) -> None:
+    """上傳後的背景檢查、索引和使用者送審可能同時處理同一版：先鎖住這一版，再重新讀狀態，才不會重複新增。
+    FOR NO KEY UPDATE 不會擋住其他資料參照這一版；SQLite 同時只有一個寫入，不需要鎖。呼叫端 commit 後解除。"""
+    db.flush()
+    db.execute(select(DocumentVersion.id).where(DocumentVersion.id == v.id).with_for_update(key_share=True))
+    db.expire(v, ["content_status", "content_pages", "ocr_pages", "content_at", "pages", "titleblock", "annotation_check"])
+
+
 def ensure_pages(db: Session, v: DocumentVersion, force: bool = False) -> str:
     """抽取一個版本的內容並存成 VersionPage。已處理過（且不是 force）直接回傳狀態。呼叫端負責 commit。"""
     if v.content_status and not force:
         return v.content_status
     from app.storage import get_storage
 
+    lock_version(db, v)
+    if v.content_status and not force:
+        return v.content_status  # 等待時已經由另一個工作處理好
     v.pages.clear()
     v.content_pages = 0
     v.ocr_pages = 0

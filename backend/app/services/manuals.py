@@ -146,7 +146,7 @@ def install_md() -> str:
 
 
 def parse(md: str) -> list[tuple]:
-    """回傳區塊：("h", 級數, 文字)、("p", 文字)、("ul", [文字])、("ol", [文字])、("code", 文字)、("table", [[格]])。"""
+    """回傳區塊：("h", 級數, 文字)、("p", 文字)、("ul", [文字])、("ol", [文字], 起始編號)、("code", 文字)、("table", [[格]])。"""
     blocks: list[tuple] = []
     lines = md.splitlines()
     i = 0
@@ -184,7 +184,7 @@ def parse(md: str) -> list[tuple]:
             continue
         elif re.match(r"^\s*([-*]|\d+\.)\s+", line):
             flush()
-            kind = "ol" if re.match(r"^\s*\d+\.", line) else "ul"
+            number = re.match(r"^\s*(\d+)\.", line)
             items: list[str] = []
             while i < len(lines) and lines[i].strip():
                 m = re.match(r"^(\s*)([-*]|\d+\.)\s+(.*)$", lines[i])
@@ -194,7 +194,7 @@ def parse(md: str) -> list[tuple]:
                 elif items:
                     items[-1] += " " + lines[i].strip()
                 i += 1
-            blocks.append((kind, items))
+            blocks.append(("ol", items, int(number.group(1))) if number else ("ul", items))
             continue
         elif not s:
             flush()
@@ -316,7 +316,7 @@ def to_pdf(md: str, title: str) -> bytes:
                 continue  # 封面已有版本
             story.append(Paragraph(rich(b[1]), base))
         elif kind in ("ul", "ol"):
-            for n, t in enumerate(b[1], 1):
+            for n, t in enumerate(b[1], b[2] if kind == "ol" else 1):  # 中間隔著指令時，編號接著前一段
                 mark = f"{n}." if kind == "ol" else "•"
                 story.append(Paragraph(f"{mark} {rich(t)}", ParagraphStyle("li", parent=base, leftIndent=12, firstLineIndent=-8, spaceAfter=2)))
             story.append(Spacer(1, 4))
@@ -395,6 +395,16 @@ def to_docx(md: str, title: str) -> bytes:
                 r.font.name = "Consolas"
                 r.font.color.rgb = RGBColor(0x55, 0x22, 0x22)
 
+    numbering = doc.part.numbering_part.element
+    list_style = doc.styles["List Number"].element.pPr.numPr.numId.val
+    abstract = next(n for n in numbering.num_lst if n.numId == list_style).abstractNumId.val
+
+    def restart(start: int) -> int:
+        """每個編號清單重新編號；Word 預設會接續整份文件的上一個清單。"""
+        num = numbering.add_num(abstract)
+        num.add_lvlOverride(ilvl=0).add_startOverride(start)
+        return num.numId
+
     # 封面
     for _ in range(6):
         doc.add_paragraph()
@@ -432,12 +442,19 @@ def to_docx(md: str, title: str) -> bytes:
                 continue
             add_runs(doc.add_paragraph(), b[1])
         elif kind in ("ul", "ol"):
-            for n, item in enumerate(b[1], 1):
+            num = restart(b[2]) if kind == "ol" else None
+            for item in b[1]:
                 p = doc.add_paragraph(style="List Number" if kind == "ol" else "List Bullet")
+                if num is not None:
+                    pr = p._p.get_or_add_pPr().get_or_add_numPr()
+                    pr.get_or_add_ilvl().val, pr.get_or_add_numId().val = 0, num
                 add_runs(p, item)
         elif kind == "code":
-            for line in b[1].splitlines() or [""]:
+            lines = b[1].splitlines() or [""]
+            for i, line in enumerate(lines):
                 p = doc.add_paragraph()
+                if i < len(lines) - 1:
+                    p.paragraph_format.space_after = Pt(0)
                 r = p.add_run(line)
                 r.font.name = "Consolas"
                 r.font.size = Pt(9)

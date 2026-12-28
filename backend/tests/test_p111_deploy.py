@@ -1,5 +1,6 @@
 """P111 試用機腳本：install.sh --trial 與 trial.sh。用假的 docker 記錄執行順序，更新用真的 git。"""
 
+import fcntl
 import os
 import re
 import shutil
@@ -31,7 +32,7 @@ def box(tmp_path):
     for f in ("install.sh", "trial.sh", ".env.example", "updater/pdm_package.py"):
         shutil.copy(ROOT / "deploy" / f, origin / "deploy" / f)
     (origin / "backend/app/version.py").write_text('VERSION = "1.0.0"\n')
-    (origin / ".gitignore").write_text("deploy/.env\ndeploy/.admin-initial-password\ndeploy/pdm-root.crt\n__pycache__/\n")
+    (origin / ".gitignore").write_text("deploy/.env\ndeploy/.admin-initial-password\ndeploy/pdm-root.crt\ndeploy/.trial.lock\n__pycache__/\n")
     (tmp_path / "bin").mkdir()
     fake = tmp_path / "bin/docker"
     fake.write_text(DOCKER)
@@ -105,6 +106,16 @@ def test_reset_needs_confirmation_and_stops_services_first(box):
     r, log = box("trial.sh", "reset", "--yes", FAIL="trial reset")
     assert r.returncode == 1 and log[-1] == "compose up -d" and "沒有完成" in r.stderr
     assert box("trial.sh", "reset", "--x")[0].returncode == 1 and box("trial.sh", "x")[0].returncode == 2
+
+
+def test_only_one_at_a_time(box):
+    """清空要幾分鐘，連按兩次或開兩個視窗時，第二個要拒絕。"""
+    install(box)
+    with open(box.repo / "deploy/.trial.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        r, log = box("trial.sh", "reset", "--yes")
+        assert r.returncode == 1 and "正在執行" in r.stderr and not log
+    assert box("trial.sh", "reset", "--yes")[0].returncode == 0
 
 
 def test_update_backs_up_first_and_keeps_local_settings(box):

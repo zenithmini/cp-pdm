@@ -46,7 +46,7 @@ def test_user_manual_content_and_formats():
         assert n == 1, a["slug"]
     sample = "# 標題\n\n段落**粗體**與 `程式碼`\n第二行\n\n- 一\n- 二\n\n1. 甲\n2. 乙\n\n"
     blocks = manuals.parse(sample + "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```\ncd deploy\n```\n")
-    assert blocks == [("h", 1, "標題"), ("p", "段落**粗體**與 `程式碼` 第二行"), ("ul", ["一", "二"]), ("ol", ["甲", "乙"]),
+    assert blocks == [("h", 1, "標題"), ("p", "段落**粗體**與 `程式碼` 第二行"), ("ul", ["一", "二"]), ("ol", ["甲", "乙"], 1),
                       ("table", [["A", "B"], ["1", "2"]]), ("code", "cd deploy")]
     pdf = manuals.to_pdf(md, manuals.MANUAL_TITLE)
     r = PdfReader(io.BytesIO(pdf))
@@ -56,6 +56,17 @@ def test_user_manual_content_and_formats():
     heads = [p.text for p in d.paragraphs if p.style.name.startswith("Heading")]
     assert "第一部分：依角色入門" in heads and "系統更新" in heads and d.core_properties.title == manuals.MANUAL_TITLE
     assert any(len(t.rows) > 3 for t in d.tables)
+
+
+def test_numbered_lists_restart():
+    """每個清單從自己的編號開始：中間隔著指令時接續，換一段就重新編號（Word 預設會接續整份文件）。"""
+    md = "# T\n\n1. 甲\n2. 乙\n\n```\na\nb\n```\n\n3. 丙\n\n段落\n\n1. 丁\n"
+    d = Document(io.BytesIO(manuals.to_docx(md, "T")))
+    nums = {n.numId: n.lvlOverride_lst[0].startOverride.val for n in d.part.numbering_part.element.num_lst if n.lvlOverride_lst}
+    ids = [p._p.pPr.numPr.numId.val for p in d.paragraphs if p.style.name == "List Number"]
+    assert ids[0] == ids[1] and [nums[i] for i in ids] == [1, 1, 3, 1] and len(set(ids)) == 3
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(manuals.to_pdf(md, "T"))).pages)
+    assert "3. 丙" in text and "1. 丁" in text
 
 
 def test_install_guide():

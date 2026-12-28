@@ -252,9 +252,11 @@ def _status(findings: list[dict]) -> str:
 
 def check_version(db: Session, v: DocumentVersion, use_ai: bool | None = None) -> TitleblockCheck:
     """檢查一個版本並存檔（覆寫舊結果、清除忽略）。呼叫端負責 commit。"""
-    from app.services.content import ensure_pages
+    from app.services.content import ensure_pages, lock_version
 
     doc = v.document
+    if v.titleblock is None:
+        lock_version(db, v)
     cfg = get_config(db)
     use_ai = cfg["use_ai"] if use_ai is None else use_ai
     c = v.titleblock or TitleblockCheck(document_id=doc.id, version=v)
