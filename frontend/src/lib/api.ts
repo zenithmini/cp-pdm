@@ -10379,6 +10379,8 @@ export interface Overtime {
 }
 export interface OvertimeMonth {
   items: Overtime[];
+  /** 所有月份的待核准 */
+  pending: Overtime[];
   totals: { user: { id: number; display_name: string }; count: number; approved: number; pending: number }[];
   is_manager: boolean;
   can_decide: boolean;

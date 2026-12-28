@@ -128,7 +128,7 @@ class DecideIn(BaseModel):
 @router.get("/overtime")
 def list_overtime(db: DB, user: CurrentUser, month: str, user_id: int | None = None):
     rows = _run(db, ot.in_month, db, user, month, user_id)
-    return {"items": [ot.out(o, user) for o in rows], "totals": ot.totals(rows), "is_manager": ot.is_manager(user),
+    return {"items": [ot.out(o, user) for o in rows], "pending": [ot.out(o, user) for o in ot.all_pending(db, user, user_id)], "totals": ot.totals(rows), "is_manager": ot.is_manager(user),
             "can_decide": ot.can_decide(user)}
 
 

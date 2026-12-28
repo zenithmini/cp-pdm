@@ -21,6 +21,6 @@ export function QiSeverityTag({ s }: { s: QiBrief["severity"] }) {
 export const qiColumns = [
   { title: "單號", width: 130, render: (_: unknown, x: QiBrief) => <Link href={`/quality/${x.id}`}>{x.number}</Link> },
   { title: "嚴重度", width: 76, render: (_: unknown, x: QiBrief) => <QiSeverityTag s={x.severity} /> },
-  { title: "標題", dataIndex: "title", ellipsis: true },
+  { title: "標題", dataIndex: "title", ellipsis: true, width: 260 },
   { title: "狀態", width: 150, render: (_: unknown, x: QiBrief) => <QiStatusTag x={x} /> },
 ];

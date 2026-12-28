@@ -148,11 +148,15 @@ def test_overtime_manager_and_month(client, team):  # noqa: F811
     given = ot(client, h["mgr"], user_id=ids["eng"], date="2026-12-31", start="22:00", end="02:00")
     assert given["status"] == "approved" and any("安排你加班" in t for t in titles(ids["eng"]))
     no = ot(client, h["eng2"], date="2026-12-30")
+    for who, n in (("mgr", 1), ("eng2", 1), ("eng", 0)):  # 看別的月份時也找得到待核准的；工程師只看得到自己的
+        other = ok(client.get("/api/overtime?month=2026-11", headers=h[who]))
+        assert not other["items"] and [x["id"] for x in other["pending"]] == [no["id"]] * n, who
     assert ok(client.get("/api/dashboard/me", headers=h["mgr"]))["counts"]["overtime_to_approve"] == 1
     assert ok(client.get("/api/dashboard/me", headers=h["admin"]))["counts"]["overtime_to_approve"] == 0
     assert ok(client.get(f"/api/access-review/handover/{ids['eng2']}", headers=h["admin"]))["manual"][-1]["items"][0]["id"] == no["id"]
     decide(client, h["mgr"], no["id"], "reject", reason="人手夠")
     dec = ok(client.get("/api/overtime?month=2026-12", headers=h["mgr"]))
+    assert not dec["pending"]
     assert len(dec["items"]) == 3 and {t["user"]["id"]: t["approved"] for t in dec["totals"]} == {ids["mgr"]: 3, ids["eng"]: 4}
     assert not ok(client.get("/api/overtime?month=2027-01", headers=h["mgr"]))["items"]  # 跨年整筆歸開始日
     seen = ok(client.get(f"/api/overtime?month=2026-12&user_id={ids['mgr']}", headers=h["eng"]))["items"]

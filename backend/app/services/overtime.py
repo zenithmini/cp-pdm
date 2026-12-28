@@ -207,6 +207,16 @@ def in_month(db: Session, user: User, month: str, user_id: int | None = None) ->
     return list(db.scalars(stmt.options(*_options()).order_by(Overtime.start_at, Overtime.id)).all())
 
 
+def all_pending(db: Session, user: User, user_id: int | None = None) -> list[Overtime]:
+    """所有月份的待核准：下個月的加班也要核，不能只看畫面上的月份。"""
+    stmt = select(Overtime).where(Overtime.status == "pending")
+    if not is_manager(user):
+        user_id = user.id
+    if user_id is not None:
+        stmt = stmt.where(Overtime.user_id == user_id)
+    return list(db.scalars(stmt.options(*_options()).order_by(Overtime.start_at, Overtime.id)).all())
+
+
 def totals(rows: list[Overtime]) -> list[dict]:
     """每人合計；退回與取消的不計。"""
     acc: dict[int, dict] = {}

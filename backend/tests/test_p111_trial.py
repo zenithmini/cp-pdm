@@ -106,6 +106,9 @@ def test_seed_gives_every_job_something_to_do(client, admin, on, capsys):
     # 工作：完成、進行中、逾期、卡住都有
     ov = ok(client.get("/api/reports/work-overview", headers=h["rd-lead"]))
     assert "等客戶提供夾具" in str(ov) and len({p["code"] for p in ov["projects"]}) == 3
+    # 完成的工作照排定日期完成，不會每一項都顯示逾期
+    finished = [t for t in ok(client.get("/api/tasks?closed_days=60", headers=h["rd-lead"]))["items"] if t["status"] == "done" and t["project"]]
+    assert len(finished) == 5 and not any(t["late"] for t in finished)
     # 圖面可以預覽與下載
     docs = ok(client.get("/api/documents", headers=h["eng1"]))
     assert docs["total"] == 12

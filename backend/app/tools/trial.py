@@ -366,7 +366,20 @@ def _tasks(api: Api, day: Days, docs: dict[str, dict]) -> dict[str, int]:
             if a == "start" and now != "not_started":
                 continue  # 圖面已經發行，系統自動更新狀態
             api(who, "POST", f"/api/tasks/{t['id']}/report", {"action": a, "text": "等客戶提供夾具與工件重量" if a == "block" else ""})
+            if a == "done":
+                _finished_on(t["id"], day(due))
     return ids
+
+
+def _finished_on(task_id: int, on: str) -> None:
+    """完成日改成排定的那天：試用資料都在今天建立，不改的話每項完成的工作都會顯示逾期。"""
+    from app.db import SessionLocal
+    from app.models import WorkTask
+
+    with SessionLocal() as db:
+        db.get(WorkTask, task_id).completed_at = datetime.combine(
+            date.fromisoformat(on), datetime.min.time(), timezone.utc) + timedelta(hours=8)  # 台北下午 4 點
+        db.commit()
 
 
 def _request(api: Api, who: str, customer: str, kind: str, note: str, wanted: str, **kw) -> int:

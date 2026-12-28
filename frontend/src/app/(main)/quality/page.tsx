@@ -144,6 +144,7 @@ function Issues() {
         loading={!rows}
         dataSource={rows ?? []}
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
+        scroll={{ x: 1300 }}
         columns={[
           ...qiColumns,
           { title: "來源", width: 150, render: (_, x) => (x.source.type === "manual" ? "手動" : `${x.source.label} ${x.source.number}`) },

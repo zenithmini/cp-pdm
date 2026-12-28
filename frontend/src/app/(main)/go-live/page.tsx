@@ -31,7 +31,7 @@ import {
 } from "antd";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, authUrl, type GoLiveItem, type GoLiveOverview, type GoLiveResult, type GoLiveStage, type GoLiveStatus, type User } from "@/lib/api";
 import { useCurrentUser } from "@/lib/session";
 
@@ -294,9 +294,12 @@ function GoLivePage() {
   const search = useSearchParams();
   const user = useCurrentUser();
   const isAdmin = user?.role === "admin";
+  const myId = user?.id;
+  const onlyMine = search.get("mine") === "1";
+  const opened = useRef(false);
   const [ov, setOv] = useState<GoLiveOverview | null>(null);
   const [stage, setStage] = useState<GoLiveStage>("deploy");
-  const [filter, setFilter] = useState<string>(search.get("mine") === "1" ? "mine" : "all");
+  const [filter, setFilter] = useState<string>(onlyMine ? "mine" : "all");
   const [module, setModule] = useState<string | null>(null);
   const [record, setRecord] = useState<GoLiveItem | null>(null);
   const [edit, setEdit] = useState<GoLiveItem | "new" | null>(null);
@@ -308,14 +311,14 @@ function GoLivePage() {
     api<GoLiveOverview>("/api/go-live")
       .then((o) => {
         setOv(o);
-        setStage((cur) => {
-          // 第一次進頁面：停在第一個還沒通過的階段
-          if (cur !== "deploy") return cur;
-          return (o.stages.find((s) => !s.ready && s.total)?.key ?? "deploy") as GoLiveStage;
-        });
+        if (opened.current) return;
+        opened.current = true;
+        // 第一次進頁面：從首頁「上線驗收待測」來的停在有自己待測項目的階段，其他停在第一個還沒通過的階段
+        const mine = onlyMine && o.items.find((i) => i.active && !i.latest && i.assignee?.id === myId);
+        setStage(mine ? mine.stage : ((o.stages.find((s) => !s.ready && s.total)?.key ?? "deploy") as GoLiveStage));
       })
       .catch((e) => message.error(e.message));
-  }, [message]);
+  }, [message, onlyMine, myId]);
   useEffect(load, [load]);
   useEffect(() => {
     if (isAdmin) api<User[]>("/api/users").then(setUsers).catch(() => undefined);

@@ -160,7 +160,7 @@ function OvertimePage() {
   const special = useMemo(() => new Map(cal?.days.map((d) => [d.day, d.kind])), [cal]);
   if (!data) return <Spin />;
   const live = data.items.filter((o) => o.status === "pending" || o.status === "approved");
-  const rows = status === "active" ? live : status === "all" ? data.items : data.items.filter((o) => o.status === status);
+  const rows = status === "active" ? live : status === "all" ? data.items : status === "pending" ? data.pending : data.items.filter((o) => o.status === status);
   const q = `month=${month}${userId ? `&user_id=${userId}` : ""}`;
 
   async function decide(o: Overtime, action: "approve" | "reject" | "cancel", text = "") {
@@ -276,7 +276,7 @@ function OvertimePage() {
       <Card size="small" title="加班明細" data-testid="ot-list"
         extra={
           <Segmented value={status} onChange={(v) => setStatus(v as string)}
-            options={[{ value: "active", label: "有效" }, { value: "pending", label: "待核准" }, { value: "rejected", label: "已退回" }, { value: "all", label: "全部" }]} />
+            options={[{ value: "active", label: "有效" }, { value: "pending", label: data.pending.length ? `待核准 ${data.pending.length}` : "待核准" }, { value: "rejected", label: "已退回" }, { value: "all", label: "全部" }]} />
         }>
         {wide ? (
           <Table<Overtime> size="small" rowKey="id" dataSource={rows} locale={{ emptyText: "沒有加班規劃" }} scroll={{ x: 860 }}
