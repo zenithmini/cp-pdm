@@ -32,6 +32,9 @@ x-backend-env: &backend-env
   PDM_SMTP_FROM: ${PDM_SMTP_FROM:-}
   PDM_SMTP_STARTTLS: ${PDM_SMTP_STARTTLS:-true}
   PDM_ALLOW_SIGNUP: ${PDM_ALLOW_SIGNUP:-true}
+  # 試用機（P111）：由 ./install.sh --trial 設定，正式機不要改
+  PDM_TRIAL: ${PDM_TRIAL:-false}
+  PDM_TRIAL_PASSWORD: ${PDM_TRIAL_PASSWORD:-}
   # AD／LDAP 登入（P9）
   PDM_LDAP_ENABLED: ${PDM_LDAP_ENABLED:-false}
   PDM_LDAP_URL: ${PDM_LDAP_URL:-}

@@ -81,7 +81,7 @@ def signup_enabled() -> bool:
 def auth_config():
     """登入頁用：是否啟用 AD 登入、能不能申請帳號。"""
     s = get_settings()
-    return {"ldap_enabled": s.ldap_enabled, "domain_hint": s.ldap_domain_hint, "allow_signup": signup_enabled()}
+    return {"ldap_enabled": s.ldap_enabled, "domain_hint": s.ldap_domain_hint, "allow_signup": signup_enabled(), "trial": s.trial}
 
 
 def _admins(db) -> list[User]:

@@ -4,6 +4,7 @@
 #   ./install.sh --site pdm.company.local --backup-dir /mnt/pdm-backup --yes   不詢問
 #   ./install.sh --data-dir /data/pdm                   圖檔與資料庫放在指定資料夾（不填用 Docker 預設位置）
 #   ./install.sh --env-only                             只產生 .env，不啟動
+#   ./install.sh --trial --site pdm-test.company.local  試用機（P111）：不詢問，裝好後建立試用帳號與資料，之後用 ./trial.sh
 # 會做：檢查 docker → 由 .env.example 產生 .env（隨機密碼與金鑰）→ 建立備份標記檔 → 建置並啟動 → 等待就緒。
 # 已經有 .env 時不會覆蓋，直接用現有設定啟動。
 set -euo pipefail
@@ -15,6 +16,7 @@ BACKUP=""
 DATA=""
 YES=0
 ENV_ONLY=0
+TRIAL=0
 while (( $# )); do
   case "$1" in
     --site) SITE="$2"; shift 2 ;;
@@ -22,6 +24,7 @@ while (( $# )); do
     --data-dir) DATA="$2"; shift 2 ;;
     --yes|-y) YES=1; shift ;;
     --env-only) ENV_ONLY=1; shift ;;
+    --trial) TRIAL=1; YES=1; shift ;;
     *) echo "不認得的參數：$1" >&2; exit 2 ;;
   esac
 done
@@ -33,6 +36,22 @@ ask() {  # 提示 預設值
   if (( YES )); then echo "$2"; return; fi
   read -r -p "$1 [$2]：" ans
   echo "${ans:-$2}"
+}
+finish_trial() {  # 網址：建立試用資料、備份一次、自動檢查，最後顯示帳號
+  if ! getent hosts "$1" >/dev/null 2>&1; then
+    echo "127.0.0.1 $1" >> /etc/hosts && say "公司 DNS 還沒有 $1，已加到這台主機的 /etc/hosts，讓自動檢查連得到"
+  fi
+  if ! docker compose exec -T backend python -m app.tools.trial accounts >/dev/null 2>&1; then
+    say "建立試用帳號與資料"
+    docker compose exec -T backend python -m app.tools.trial seed || die "建立試用資料失敗，請把上面的訊息傳給開發人員；可以用 ./trial.sh reset 重來"
+  fi
+  say "備份一次"
+  docker compose run --rm -T backup backup.sh || echo "注意：備份沒有成功，原因見上方" >&2
+  say "自動檢查"
+  ./verify.sh </dev/null || echo "注意：有項目沒有通過，請把上面的結果傳給開發人員" >&2
+  ./trial.sh accounts
+  echo
+  echo "下一步：登入後看說明中心的「試用指南」。更新用 ./trial.sh update，重來用 ./trial.sh reset"
 }
 rand() { python3 -c "import secrets;print(secrets.token_urlsafe($1))"; }
 setenv() {  # 鍵 值
@@ -49,6 +68,17 @@ PY
     echo "${k}=${v}" >> .env
   fi
 }
+
+if (( TRIAL )); then
+  # 已經裝好的正式機不能變成試用機：試用機的資料可以一個指令清空
+  if [[ -f .env ]] && ! grep -qE '^PDM_TRIAL=true' .env; then
+    die "這台主機已經安裝過，而且不是試用機。試用請用另一台主機或虛擬機"
+  fi
+  SITE="${SITE:-pdm-test.company.local}"
+  BACKUP="${BACKUP:-/srv/pdm-backup-test}"
+  [[ -f .env || -n "$DATA" ]] || DATA=/data/pdm
+  mkdir -p "$BACKUP" || die "無法建立測試用的備份資料夾 $BACKUP，請用 sudo 執行"
+fi
 
 say "檢查 docker"
 command -v docker >/dev/null || die "找不到 docker，請先依安裝步驟說明書安裝 Docker Engine"
@@ -87,6 +117,10 @@ else
     setenv PDM_DB_DIR "$DATA/db"
     say "圖檔放在 $DATA/files，資料庫放在 $DATA/db"
   fi
+  if (( TRIAL )); then
+    setenv PDM_TRIAL true
+    setenv PDM_TRIAL_PASSWORD "Pdm-$(python3 -c "import secrets;print(''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(8)))")"
+  fi
   echo "$admin_pw" > .admin-initial-password
   chmod 600 .admin-initial-password
   say ".env 已建立；初始管理員密碼存在 deploy/.admin-initial-password（第一次登入改密碼後請刪除）"
@@ -117,6 +151,7 @@ for _ in $(seq 1 120); do
     user="$(grep -E '^PDM_ADMIN_USERNAME=' .env | tail -1 | cut -d= -f2-)"
     echo
     say "安裝完成：https://${site}"
+    if (( TRIAL )); then finish_trial "$site"; exit 0; fi
     echo "    管理員帳號：${user:-admin}（初始密碼見 deploy/.admin-initial-password 或 .env 的 PDM_ADMIN_PASSWORD）"
     echo "    下一步：./verify.sh 自動檢查，再依「上線檢查清單.md」逐項確認"
     exit 0

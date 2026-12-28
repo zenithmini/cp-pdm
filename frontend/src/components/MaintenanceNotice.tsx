@@ -28,6 +28,24 @@ export function useMaintenanceNotice(enabled: boolean) {
   return data;
 }
 
+/** 試用機（P111）：每一頁都顯示，避免和正式機搞混。who：目前登入的人與職務，試用時常切換帳號。 */
+export function TrialBanner({ who }: { who?: string }) {
+  return (
+    <Alert
+      type="info"
+      banner
+      showIcon
+      message={
+        <>
+          <b>試用系統</b>：資料會清除，請勿輸入正式資料
+          {who && <span style={{ marginInlineStart: 16 }}>目前帳號：{who}</span>}
+        </>
+      }
+      data-testid="trial-banner"
+    />
+  );
+}
+
 export default function MaintenanceBanner({
   data,
 }: {

@@ -9200,6 +9200,7 @@ export interface GithubRelease {
 export interface MaintenanceNotice {
   version: string;
   notice: { update_id: number; to_version: string; at: string | null; running: boolean; estimate_minutes: number } | null;
+  trial: boolean; // P111 試用機
 }
 export const UPDATE_STEPS: Record<string, string> = {
   verify: "驗證更新包",

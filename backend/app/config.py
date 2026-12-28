@@ -78,6 +78,9 @@ class Settings(BaseSettings):
 
     # 同仁可以在登入頁申請帳號（管理員核准後開通）；啟用 AD 登入時自動關閉
     allow_signup: bool = True
+    # P111 試用機：每頁顯示「試用系統」，並允許 app.tools.trial 產生與清空資料。正式機不要設定
+    trial: bool = False
+    trial_password: str = ""  # 試用帳號共用的密碼（install.sh --trial 隨機產生）
 
     # AD／LDAP 登入（P9）：同仁用公司網域帳號登入；本機帳號（初始管理員等）照常可用
     ldap_enabled: bool = False

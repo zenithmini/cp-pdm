@@ -22,7 +22,7 @@ from app.services import audit
 STAGES = {"deploy": "部署驗證（IT）", "pilot": "試點（2～4 週）", "rollout": "全面上線前"}
 STATUSES = {"pass": "通過", "fail": "不通過", "na": "不適用"}
 KINDS = {"manual": "人工", "auto": "自動檢查"}
-SYSTEMS = {"": "", "ad": "AD", "cad": "CAD Worker", "erp": "ERP", "smtp": "Email", "nas": "NAS 備份"}
+SYSTEMS = {"": "", "ad": "AD", "cad": "CAD Worker", "erp": "ERP", "smtp": "Email", "nas": "NAS 備份", "ai": "AI 供應者", "line": "LINE"}
 MAX_ATTACHMENT = 10 * 1024 * 1024
 ATTACHMENT_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf")
 
@@ -32,7 +32,7 @@ P = "pilot"
 R = "rollout"
 DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     # ---------------------------------------------------------------- 部署驗證：自動檢查（deploy/verify.sh）
-    ("auto.services", D, "部署", "所有容器都在執行", "deploy 資料夾執行 ./verify.sh", "caddy、postgres、redis、backend、worker、frontend、backup 都是 running／healthy", "auto", True, ""),
+    ("auto.services", D, "部署", "所有容器都在執行", "deploy 資料夾執行 ./verify.sh", "caddy、postgres、redis、backend、worker、line、frontend、backup 都是 running／healthy", "auto", True, ""),
     ("auto.https", D, "部署", "HTTPS 憑證有效、HTTP 自動轉 HTTPS", "./verify.sh", "憑證可被主機信任（內部憑證時以根憑證驗證）；http:// 轉到 https://", "auto", True, ""),
     ("auto.ports", D, "部署", "資料庫與 Redis 沒有對外開放", "./verify.sh", "5432、6379、9000 沒有在 0.0.0.0 監聽", "auto", True, ""),
     ("auto.env", D, "部署", ".env 權限與密碼", "./verify.sh", ".env 權限 600；沒有 change-me 範例值", "auto", True, ""),
@@ -87,6 +87,24 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
     ("flow.search", P, "文件", "搜尋與下載權限", "用圖號、名稱、內容搜尋；檢視者下載", "找得到；檢視者只能拿浮水印 PDF", "manual", True, ""),
     ("flow.performance", P, "部署", "速度", "尖峰時段開文件庫、預覽大圖、打包下載", "頁面 3 秒內出現；大圖預覽可接受", "manual", True, ""),
     ("flow.feedback", P, "營運", "試點意見彙整", "同仁用右下角「意見回報」回報；每週檢討會在「意見回報」頁匯出 Excel 逐項追蹤", "嚴重問題 0 件（有嚴重回報未結案時試點不能進入下一階段）；一般問題都有負責人與期限", "manual", True, ""),
+    # ---------------------------------------------------------------- 試點：專案、業務與訂單（P104～P110）
+    ("account.jobs", P, "帳號", "依職務看到不同的選單", "用研發主管、工程師、業務、品保、現場的帳號各登入一次，看左邊選單與首頁", "業務看不到設計與成本；現場只看得到圖面、料件、生產與品質；沒有職務的人只能用「我的帳號」", "manual", True, ""),
+    ("work.overview", P, "專案與工作", "主管總覽看得出重點", "研發主管開「專案與工作 → 主管總覽」，點「需要處理」的一項進去看", "逾期、卡住與送審太久的都列出原因；各專案進度與每人工作量合理", "manual", True, ""),
+    ("work.dispatch", P, "專案與工作", "派工與調整時程", "研發主管在專案的「工作」分頁新增一項工作給組員，再到「時程」拖動一項工作，選「一起順延」", "組員收到通知；後面的工作跟著改日期，看得到前後差異", "manual", True, ""),
+    ("work.report", P, "專案與工作", "回報工作與圖面進度", "工程師開「我的工作」：開始一項、把一項回報卡住並寫原因；再開一項有連結圖面的工作", "主管收到卡住通知；有圖面的工作不用自己改狀態，全部發行後自動完成", "manual", True, ""),
+    ("work.weekly", P, "專案與工作", "週報與加班核准", "研發主管開「週報」看部門週報、寫補充、按「定稿」並匯出；到「加班規劃」核准一筆並列印月表", "週報不用自己填，內容和工作一致；加班核准後同仁收到通知，月表有簽名欄", "manual", True, ""),
+    ("sales.request", P, "業務", "業務開需求單", "業務開「業務 → 需求單」按「開需求單」，填需要什麼、希望完成日與說明，附一張照片", "三項就能送出；看得到目前是誰處理、什麼時候好", "manual", True, ""),
+    ("sales.dispatch", P, "業務", "設計主管派需求單", "研發主管派一張待派工的需求單；預計完成日選比業務希望的晚", "看得到每人手上的工作量；晚於希望日時要寫原因；業務收到通知", "manual", True, ""),
+    ("sales.confirm", P, "業務", "業務確認或退回", "業務開一張「待業務確認」的需求單看附件，按「不符合，退回」寫原因；設計部改好後再按「符合，結案」", "組員的工作標「業務退回」並看到原因；結案後雙方都收到通知", "manual", True, ""),
+    ("sales.order_entry", P, "業務", "登錄藍單", "工程師開「業務 → 訂單與交期」按「登錄藍單」，拍照或選掃描檔，填藍單號、客戶、機型、數量與交期", "左邊看藍單、右邊填資料；自動帶出負責業務；業務收到核對通知", "manual", True, ""),
+    ("sales.order_check", P, "業務", "業務核對與回報改單", "業務核對一張新登錄的訂單，按「內容正確」；另一張按「有誤，要修改」寫出要改的地方", "設計部收到通知；更正後會請業務再核對一次", "manual", True, ""),
+    ("sales.order_progress", P, "業務", "訂單進度與延誤", "研發主管看訂單清單最前面有狀況的訂單，回報一個階段的進度，再修改一張訂單的交期", "延誤原因寫得清楚；改交期要寫原因，業務收到通知；前後差異留在「經過」", "manual", True, ""),
+    ("sales.team", P, "業務", "業務只看得到自己的，主管看全部", "業務與業務主管各開一次「需求單」與「訂單與交期」", "業務只看到自己負責的；業務主管看得到全部業務的", "manual", True, ""),
+    ("shop.machine", P, "現場", "機台與訂單連動", "現場開「生產與現場 → 出貨機台」，新增一台並填訂單編號；再把一台改成已出貨", "訂單自動顯示組裝中與「1／3 台」；全部出貨後訂單自動完成", "manual", True, ""),
+    ("quality.issue", P, "品質管理", "服務工單與品質異常", "品保開「服務工單」填處理結果；到「品質異常與 8D」把一件異常往下一步推進", "負責人與期限清楚；指派的人收到通知", "manual", True, ""),
+    ("ai.chat", P, "AI", "AI 助理問答與看圖", "工程師開「設計開發 → AI 助理」問一個規範或圖面的問題，再選一張圖面框選範圍來問", "回答附出處可以點開核對；不能送到公司外面的資料不會送出", "manual", False, "ai"),
+    ("import.legacy", P, "資料匯入", "舊專案管理系統試匯", "依上線檢查清單，用真實備份在測試機試匯一次並對帳，再清除", "專案、工作與附件數量相符；進行中的都搬進來，已結案的在封存頁查得到", "manual", False, ""),
+    ("line.notify", P, "業務", "LINE 通知與查詢", "業務到「我的帳號」綁定 LINE；設計主管派一張需求單；在 LINE 輸入「待處理」與藍單號", "收得到通知；查得到的範圍和 PDM 相同；訊息沒有金額、成本與圖面", "manual", True, "line"),
     # ---------------------------------------------------------------- 全面上線前
     ("rollout.accounts", R, "帳號", "全部門帳號與權限", "AD 群組加入全部門；設定審核群組與流程；到 設定 → 帳號權限檢查 執行異常檢查並按「寫入上線驗收」；匯出各部門權限表請部門主管簽名", "每位同仁角色正確；審核流程與現行簽核一致；異常檢查沒有錯誤；各部門權限表已簽回", "manual", True, ""),
     ("rollout.workflows", R, "審核發行", "審核流程與群組設定", "「群組／職務」「審核流程」依各類文件設定", "各類文件送審時走到正確的人", "manual", True, ""),
@@ -104,8 +122,11 @@ DEFAULT_ITEMS: list[tuple[str, str, str, str, str, str, str, bool, str]] = [
 
 def systems_configured(db: Session) -> dict[str, bool]:
     from app.services import cad, ldap_auth
+    from app.services.ai import settings as ai_settings
+    from app.services.line import config as line_config
 
     s = get_settings()
+    provider = ai_settings.get(db)["provider"]
     backup = db.get(SystemSetting, "backup_status")
     return {
         "ad": ldap_auth.enabled(),
@@ -113,6 +134,8 @@ def systems_configured(db: Session) -> dict[str, bool]:
         "erp": bool(s.webhook_url or s.item_webhook_url),
         "smtp": bool(s.smtp_host),
         "nas": backup is not None,
+        "ai": provider not in ("off", "manual") and ai_settings.availability(provider)[0],
+        "line": line_config.relay_ready(),
     }
 
 

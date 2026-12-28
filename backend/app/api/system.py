@@ -176,7 +176,8 @@ def update_cancel(db: DB, user: Admin, uid: int):
 
 @router.get("/api/system/notice")
 def maintenance_notice(db: DB, _: CurrentUser):
+    from app.config import get_settings
     from app.services import system_update
     from app.version import VERSION
 
-    return {"version": VERSION, "notice": system_update.notice(db)}
+    return {"version": VERSION, "notice": system_update.notice(db), "trial": get_settings().trial}

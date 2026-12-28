@@ -23,13 +23,14 @@ export default function LoginPage() {
     ldap_enabled: boolean;
     domain_hint: string;
     allow_signup: boolean;
+    trial: boolean;
   } | null>(null);
   const [dialog, setDialog] = useState<"signup" | "forgot" | null>(null);
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
   const [dForm] = Form.useForm();
   useEffect(() => {
-    api<{ ldap_enabled: boolean; domain_hint: string; allow_signup: boolean }>("/api/auth/config")
+    api<{ ldap_enabled: boolean; domain_hint: string; allow_signup: boolean; trial: boolean }>("/api/auth/config")
       .then(setCfg)
       .catch(() => {});
   }, []);
@@ -100,6 +101,15 @@ export default function LoginPage() {
         <Typography.Title level={3} style={{ textAlign: "center", marginTop: 0 }}>
           PDM 工程資料管理系統
         </Typography.Title>
+        {cfg?.trial && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="試用系統：資料會清除，請勿輸入正式資料"
+            data-testid="trial-login"
+          />
+        )}
         {cfg?.ldap_enabled && (
           <Typography.Paragraph type="secondary" style={{ textAlign: "center" }} data-testid="ldap-hint">
             請使用公司 Windows 帳號

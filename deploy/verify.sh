@@ -7,7 +7,7 @@
 #   ./verify.sh --user admin --password ...   管理員密碼改過時（不給會在畫面詢問）
 # 退出碼：0 全部通過；1 有不通過；2 無法檢查。
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 2
 
 [[ -f .env ]] || { echo "找不到 .env，請先依上線檢查清單建立" >&2; exit 2; }
 val() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
@@ -28,7 +28,7 @@ add() {  # code status label note
 }
 
 # ---------------------------------------------------------------- 容器
-expected=(caddy postgres redis backend worker frontend backup)
+expected=(caddy postgres redis backend worker line frontend backup)
 bad=()
 for svc in "${expected[@]}"; do
   line="$(docker compose ps --format '{{.Service}} {{.State}} {{.Health}}' "$svc" 2>/dev/null | head -1)"

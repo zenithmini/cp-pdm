@@ -68,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 檢查腳本
-        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh deploy/update.sh deploy/install.sh deploy/make-update-package.sh deploy/updater/agent.sh deploy/line-relay.sh
+        run: shellcheck -S warning deploy/restore.sh deploy/backup/*.sh deploy/update.sh deploy/install.sh deploy/make-update-package.sh deploy/updater/agent.sh deploy/line-relay.sh deploy/trial.sh deploy/verify.sh
       - name: 檢查 docker compose 設定
         working-directory: deploy
         run: |

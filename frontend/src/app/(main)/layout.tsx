@@ -8,7 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import FeedbackButton from "@/components/FeedbackButton";
 import HelpButton from "@/components/HelpButton";
-import MaintenanceBanner, { useMaintenanceNotice } from "@/components/MaintenanceNotice";
+import MaintenanceBanner, { TrialBanner, useMaintenanceNotice } from "@/components/MaintenanceNotice";
 import NotificationBell from "@/components/NotificationBell";
 import { api, auth, ROLES, type User } from "@/lib/api";
 import { useAiStatus } from "@/lib/ai";
@@ -169,6 +169,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               </Dropdown>
             </Space>
           </Layout.Header>
+          {notice?.trial && <TrialBanner who={`${user.display_name}（${user.jobs.join("、") || ROLES[user.role]}）`} />}
           <MaintenanceBanner data={notice} />
           <Layout.Content style={{ padding: narrow ? "12px 12px 80px" : "24px 24px 80px" }}>
             {mustChange && pathname !== "/account" ? (
