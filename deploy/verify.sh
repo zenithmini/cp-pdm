@@ -48,17 +48,18 @@ if [[ "$CADDYFILE" == "Caddyfile.http" ]]; then
   add auto.https fail "HTTPS 憑證與轉址" "目前是純 HTTP 試用模式（PDM_CADDYFILE=Caddyfile.http），正式上線請改回 Caddyfile"
 else
   https_note=""; https_ok=false
-  if curl -fsS --max-time 15 -o /dev/null "${BASE}/api/health" 2>/tmp/pdm-verify-curl; then
+  # 內部網址一律直接連線，不經過公司對外的 proxy
+  if curl -fsS --noproxy '*' --max-time 15 -o /dev/null "${BASE}/api/health" 2>/tmp/pdm-verify-curl; then
     https_ok=true; https_note="憑證受主機信任"
   elif [[ "$TLS" == "internal" ]]; then
     root="$(mktemp)"
     if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$root" > /dev/null 2>&1 \
-       && curl -fsS --max-time 15 --cacert "$root" -o /dev/null "${BASE}/api/health" 2>/tmp/pdm-verify-curl; then
+       && curl -fsS --noproxy '*' --max-time 15 --cacert "$root" -o /dev/null "${BASE}/api/health" 2>/tmp/pdm-verify-curl; then
       https_ok=true; https_note="內部憑證（以 Caddy 根憑證驗證）；同仁電腦要匯入根憑證 pdm-root.crt"
     fi
     rm -f "$root"
   fi
-  redirect="$(curl -s --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "${HTTP_BASE}/login" 2>/dev/null)"
+  redirect="$(curl -s --noproxy '*' --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "${HTTP_BASE}/login" 2>/dev/null)"
   if $https_ok && [[ "$redirect" =~ ^30[178]\ https:// ]]; then
     add auto.https pass "HTTPS 憑證與轉址" "${https_note}；HTTP 轉到 HTTPS"
   elif $https_ok; then

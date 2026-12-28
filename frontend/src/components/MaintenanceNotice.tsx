@@ -2,6 +2,7 @@
 
 import { Alert } from "antd";
 import dayjs from "dayjs";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type MaintenanceNotice } from "@/lib/api";
 
@@ -39,6 +40,11 @@ export function TrialBanner({ who }: { who?: string }) {
         <>
           <b>試用系統</b>：資料會清除，請勿輸入正式資料
           {who && <span style={{ marginInlineStart: 16 }}>目前帳號：{who}</span>}
+          {who && (
+            <Link href="/help?a=trial-guide" style={{ marginInlineStart: 16 }}>
+              試用指南
+            </Link>
+          )}
         </>
       }
       data-testid="trial-banner"

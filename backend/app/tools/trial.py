@@ -239,7 +239,8 @@ def seed(password: str, today: date | None = None, say=print) -> dict:
     machines = _orders(api, day, docs, inquiry)
     say("建立設計變更、工時、週報、加班、服務與品質資料")
     _others(api, day, docs, tasks, machines)
-    say("指派試用項目")
+    say("載入說明文章與試用項目")
+    _help(api)
     _go_live(api)
     with SessionLocal() as db:
         db.add(SystemSetting(key=KEY, value={"version": VERSION, "seeded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -502,6 +503,14 @@ def _others(api: Api, day: Days, docs: dict[str, dict], tasks: dict[str, int], m
                                                    "severity": "major", "category": "accuracy", "owner_id": api.ids["qa1"], "quantity": 1})
     api("qa1", "POST", f"/api/quality/issues/{x['id']}/actions", {"stage": "containment", "text": "量測軸承座孔與盤面的同軸度，確認偏擺來源",
                                                                   "owner_id": api.ids["shop1"], "due_on": day(3)})
+
+
+def _help(api: Api) -> None:
+    """說明中心：內建文章與試用指南（指南只放在試用機，不是內建文章）。"""
+    from app.tools import trial_guide as g
+
+    api("admin", "POST", "/api/help/defaults")
+    api("admin", "POST", "/api/help", {"slug": g.SLUG, "title": g.TITLE, "body": g.BODY.strip(), "sort": 1, "category": "basics", "audience": ["all"]})
 
 
 def _go_live(api: Api) -> None:

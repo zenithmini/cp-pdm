@@ -6,6 +6,8 @@
 x-backend-env: &backend-env
   # production：啟動時拒絕弱密碼與預設金鑰
   PDM_ENV: ${PDM_ENV:-production}
+  # 沒設定時容器用 UTC，匯出時間與「今天」會差 8 小時
+  TZ: ${TZ:-Asia/Taipei}
   PDM_DATABASE_URL: postgresql+psycopg://pdm:${POSTGRES_PASSWORD}@postgres:5432/pdm
   PDM_SECRET_KEY: ${PDM_SECRET_KEY}
   PDM_ADMIN_USERNAME: ${PDM_ADMIN_USERNAME:-admin}

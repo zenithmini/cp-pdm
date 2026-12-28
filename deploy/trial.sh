@@ -45,7 +45,7 @@ accounts() {
     echo "要用來測試的 Windows 電腦，每台做一次：用系統管理員身分開啟 PowerShell，一行一行貼上"
     echo "（第一行會要求輸入這台主機的密碼，IP 不對時請改成這台主機的 IP）"
     echo
-    echo "scp ${SUDO_USER:-$USER}@${ip:-主機IP}:$PWD/pdm-root.crt \$env:TEMP\\pdm-root.crt"
+    echo "scp ${SUDO_USER:-$(id -un)}@${ip:-主機IP}:$PWD/pdm-root.crt \$env:TEMP\\pdm-root.crt"
     echo "Import-Certificate -FilePath \$env:TEMP\\pdm-root.crt -CertStoreLocation Cert:\\LocalMachine\\Root"
     echo "Add-Content \$env:windir\\System32\\drivers\\etc\\hosts \"\`r\`n${ip:-主機IP} ${site}\""
   fi
@@ -89,8 +89,8 @@ reset() {
   done
   echo "即將清空這台試用機的全部資料與檔案，管理員 $(val PDM_ADMIN_USERNAME) 的密碼不變。"
   if (( ! yes )); then
-    read -r -p "確定請輸入 YES：" answer
-    [[ "$answer" == YES ]] || { echo "已取消"; exit 1; }
+    read -r -p "確定請輸入「清空」（打不出中文時輸入 YES）：" answer
+    [[ "$answer" == 清空 || "$answer" == YES ]] || { echo "已取消"; exit 1; }
   fi
   docker compose stop caddy frontend line backend worker
   docker compose up -d postgres redis

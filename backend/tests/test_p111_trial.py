@@ -1,11 +1,13 @@
 """P111 試用版：只有試用機能產生與清空資料、每個職務都有事可做、每種狀態都有、重來後管理員密碼不變。"""
 
+import re
 from datetime import date
 from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 
+from app import help_defaults
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AuditLog, Document, Project, SystemSetting, User
@@ -110,6 +112,14 @@ def test_seed_gives_every_job_something_to_do(client, admin, on, capsys):
     d = docs["items"][0]
     v = ok(client.get(f"/api/documents/{d['id']}/versions", headers=h["eng1"]))[0]
     assert client.get(f"/api/documents/{d['id']}/versions/{v['id']}/download", headers=h["eng1"]).content[:4] == b"%PDF"
+    # 說明中心：每個人都看得到試用指南，提到的帳號與單號都存在；正式機的內建文章沒有這一篇
+    for x in (admin, *h.values()):
+        assert client.get("/api/help/trial-guide", headers=x).status_code == 200
+    guide = ok(client.get("/api/help/trial-guide", headers=admin))["body"]
+    assert all(p[0] in guide and p[1] in guide for p in trial.PEOPLE)
+    assert set(re.findall(r"TEST-1\d{3}", guide)) <= set(rows) and set(re.findall(r"T[45]\d{3}A[A-Z]\d{4}", guide)) <= {
+        x["doc_number"] for x in docs["items"]}
+    assert "trial-guide" not in {a["slug"] for a in help_defaults.ARTICLES}
     # 已經有試用資料時不會再加一份
     assert trial.main(["seed"]) == 1 and "已經有試用資料" in capsys.readouterr().err
     assert trial.main(["accounts"]) == 0 and "rd-lead" in capsys.readouterr().out
