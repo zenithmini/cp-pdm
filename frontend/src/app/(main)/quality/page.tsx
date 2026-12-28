@@ -20,6 +20,7 @@ import {
   type QiStats,
   type QiVendorRow,
 } from "@/lib/api";
+import { HEADER_H } from "@/lib/brand";
 import { canEdit, useCurrentUser } from "@/lib/session";
 
 const STATUS = [
@@ -138,26 +139,26 @@ function Issues() {
         )}
       </Space>
       <Table<QiBrief>
-        className="pdm-sticky"
         rowKey="id"
         size="small"
+        sticky={{ offsetHeader: HEADER_H }}
         loading={!rows}
         dataSource={rows ?? []}
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
-        scroll={{ x: 1300 }}
+        scroll={{ x: 1080 }}
         columns={[
           ...qiColumns,
-          { title: "來源", width: 150, render: (_, x) => (x.source.type === "manual" ? "手動" : `${x.source.label} ${x.source.number}`) },
+          { title: "來源", width: 120, ellipsis: true, render: (_, x) => (x.source.type === "manual" ? "手動" : `${x.source.label} ${x.source.number}`) },
           {
             title: "對象",
-            width: 180,
+            width: 140,
             ellipsis: true,
             render: (_, x) => x.machine?.serial ?? (x.document ? `${x.document.full_number} ${x.document.title}` : "—"),
           },
-          { title: "責任", width: 120, render: (_, x) => (x.vendor ? x.vendor.name : x.responsibility_label) },
-          { title: "負責人", width: 90, render: (_, x) => x.owner?.name ?? "—" },
-          { title: "期限", dataIndex: "due_on", width: 105 },
-          { title: "損失", width: 90, align: "right", render: (_, x) => money(x.cost) },
+          { title: "責任", width: 90, ellipsis: true, render: (_, x) => (x.vendor ? x.vendor.name : x.responsibility_label) },
+          { title: "負責人", width: 76, render: (_, x) => x.owner?.name ?? "—" },
+          { title: "期限", dataIndex: "due_on", width: 104 },
+          { title: "損失", width: 80, align: "right", render: (_, x) => money(x.cost) },
         ]}
       />
       <NewIssue open={adding} onClose={() => setAdding(false)} />

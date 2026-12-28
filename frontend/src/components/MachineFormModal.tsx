@@ -98,7 +98,7 @@ export default function MachineFormModal({
       const warn = (m as MachineDetail & { ship_warnings?: string[] }).ship_warnings ?? [];
       if (warn.length)
         modal.warning({
-          title: `還有 ${warn.length} 份組裝紀錄沒完成`,
+          title: `已出貨，但還有 ${warn.length} 項沒完成`,
           content: (
             <ul style={{ paddingLeft: 18, margin: 0 }} data-testid="ship-warnings">
               {warn.map((w) => (

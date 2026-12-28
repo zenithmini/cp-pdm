@@ -50,7 +50,7 @@ import {
 
 const dt = (v: string | null) => (v ? dayjs(v).format("YYYY-MM-DD HH:mm") : "—");
 
-/** 服務工單內容（P77）：電腦版工單頁與車間平板共用。tablet 時按鈕放大，精度校正在平板上填寫。 */
+/** 服務工單內容（P77）：電腦版工單頁與現場平板共用。tablet 時按鈕放大，精度校正在平板上填寫。 */
 export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id: number; tablet?: boolean; onLoaded?: (o: ServiceOrder) => void }) {
   const { message, modal } = App.useApp();
   const [o, setO] = useState<ServiceOrder | null>(null);
@@ -188,7 +188,7 @@ export default function ServiceOrderView({ id, tablet = false, onLoaded }: { id:
       const r = await api<AssemblyRecord>(`/api/service/orders/${id}/calibration`, { method: "POST" });
       if (tablet) window.location.href = `/shop?r=${r.id}`;
       else {
-        message.success(`校正紀錄 ${r.number}：請在車間平板逐項填寫`);
+        message.success(`校正紀錄 ${r.number}：請在現場平板逐項填寫`);
         load();
       }
     } catch (e) {
