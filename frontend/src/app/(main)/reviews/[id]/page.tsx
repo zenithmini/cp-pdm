@@ -312,23 +312,32 @@ export default function ReviewPage() {
             size="small"
             pagination={false}
             dataSource={r.items}
+            scroll={{ x: 1080 }}
             columns={[
               {
                 title: "圖號",
+                width: 130,
                 render: (_, i) => <Link href={`/documents/${i.document.id}`}>{i.version.full_number}</Link>,
               },
-              { title: "名稱", render: (_, i) => i.document.title },
-              { title: "類型", width: 110, render: (_, i) => DOC_TYPES[i.document.doc_type] },
-              { title: "送審版本", width: 120, render: (_, i) => `${i.version.revision} 版（${i.version.label}）` },
-              { title: "檔名", render: (_, i) => i.version.filename },
+              {
+                title: "名稱",
+                render: (_, i) => (
+                  <>
+                    {i.document.title}
+                    <div style={{ fontSize: 12, color: "#595959" }}>{DOC_TYPES[i.document.doc_type]}</div>
+                  </>
+                ),
+              },
+              { title: "送審版本", width: 116, render: (_, i) => `${i.version.revision} 版（${i.version.label}）` },
+              { title: "檔名", width: 160, render: (_, i) => <span style={{ wordBreak: "break-all" }}>{i.version.filename}</span> },
               {
                 title: "目前狀態",
-                width: 100,
+                width: 90,
                 render: (_, i) => <Tag color={DOC_STATES[i.document.state].color}>{DOC_STATES[i.document.state].label}</Tag>,
               },
               {
                 title: "標題欄",
-                width: 220,
+                width: 180,
                 render: (_, i) => {
                   const tb = i.titleblock;
                   if (!tb) return <Typography.Text type="secondary">—</Typography.Text>;
@@ -347,9 +356,9 @@ export default function ReviewPage() {
               },
               {
                 title: "",
-                width: 360,
+                width: 240,
                 render: (_, i) => (
-                  <Space size={0}>
+                  <Space size={0} wrap>
                     <Button type="link" size="small" icon={<HighlightOutlined />} onClick={() => setMarking(i)}>
                       {r.can_markup ? "標註意見" : "查看標註"}
                     </Button>
