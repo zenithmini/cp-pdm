@@ -511,6 +511,8 @@ function GoLivePage() {
             pagination={false}
             dataSource={rows}
             data-testid="golive-table"
+            tableLayout="fixed"
+            scroll={{ x: 960 }}
             onRow={(r) => ({ "data-testid": `golive-row-${r.code}`, style: r.active ? undefined : { opacity: 0.5 } }) as never}
             locale={{ emptyText: <Empty description="沒有符合的項目" /> }}
             columns={[
@@ -548,9 +550,9 @@ function GoLivePage() {
               { title: "負責人", width: 100, render: (_, r) => r.assignee?.name ?? <Typography.Text type="secondary">—</Typography.Text> },
               {
                 title: "結果",
-                width: 230,
+                width: 250,
                 render: (_, r) => (
-                  <Space direction="vertical" size={0}>
+                  <>
                     <Space size={4}>
                       <span data-testid={`golive-status-${r.code}`}>
                         <ResultTag r={r.latest} />
@@ -562,11 +564,11 @@ function GoLivePage() {
                       )}
                     </Space>
                     {r.latest?.note && (
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: r.latest.note }}>
+                      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block" }} ellipsis={{ tooltip: r.latest.note }}>
                         {r.latest.attachment && <PaperClipOutlined />} {r.latest.note}
                       </Typography.Text>
                     )}
-                  </Space>
+                  </>
                 ),
               },
               {
