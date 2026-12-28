@@ -3,6 +3,7 @@
 - 數值加單位、公差、有小數的數字、硬度等：數值與單位都要對得上；資料是表格、單位寫在表頭時，數值單獨出現也算
 - 型號、標準編號、配合代號：統一全形、空白與連字號後要完全相同，尾碼不同視為不同
 - 換算或計算得到的數字也會標出來，由人判斷
+- 資料裡的日期不算數值的出處
 """
 
 from __future__ import annotations
@@ -34,6 +35,11 @@ _SPACED_MODEL = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,4} \d{3,}[A-Za-z0-9]*(?:-[A
 _WITH_SUFFIX = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,4}\s?\d{3,}[A-Za-z0-9]* [A-Z]{1,3}\d?(?![A-Za-z0-9])")  # HR 30208 J
 _WIDE = {0xFF01 + i: 0x21 + i for i in range(94)}  # 全形英數轉半形，字數不變，位置才對得回原文
 _CITE = re.compile(r"\[\d+(?:\s*[,，、]\s*\d+)*\]")
+# 日期（含民國年）與後面的時間：發行日 2026-12-28 不能讓「28 N·m」變成有出處
+_MONTH, _DAY = r"(?:0?[1-9]|1[0-2])", r"(?:0?[1-9]|[12]\d|3[01])"
+_DATE = re.compile(
+    rf"(?<![\d.])(?:(?:(?:19|20)\d{{2}})([-/.]){_MONTH}\1{_DAY}|1\d{{2}}([/.]){_MONTH}\2{_DAY})(?![\d.]?\d)(?:[ T]\d{{1,2}}:\d{{2}}(?::\d{{2}})?)?"
+    rf"|(?<!\d)\d{{2,4}}\s?年(?:\s?{_MONTH}\s?月(?:\s?{_DAY}\s?日)?)?|(?<!\d){_MONTH}\s?月\s?{_DAY}\s?日")
 _LIST_NO = re.compile(r"(?m)^\s*(?:#+\s*)?\d+[.)、]\s+")
 
 
@@ -82,7 +88,7 @@ class _Known:
         self.words: set[str] = set()
         for raw in texts:
             t = _nfkc(raw)
-            for _, _, _, v, u, _ in _numbers(t):
+            for _, _, _, v, u, _ in _numbers(_DATE.sub(" ", t)):
                 (self.pairs.add((v, u)) if u else self.bare.add(v))
             for m in _HARD.finditer(t):
                 self.hard |= {(m.group(1), _float(x)) for x in m.groups()[1:] if x}

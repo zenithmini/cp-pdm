@@ -47,3 +47,17 @@ def test_wrong_values_flagged(answer, wrong):
 
 def test_question_counts_as_source():
     assert check("你問的 32 mm 軸徑", SRC) and not check("你問的 32 mm 軸徑", [*SRC, "軸徑 32 mm 可以嗎"])
+
+
+@pytest.mark.parametrize("dated", [
+    "發行日 2026-12-28", "2026/12/28 14:30 發行", "2026.12.28", "民國 115/12/28", "115.12.28 修訂", "2026 年 12 月 28 日", "12月28日會議",
+])
+def test_dates_are_not_evidence(dated):
+    """資料裡的日期不能讓剛好同數字的扭力、尺寸變成有出處；同一段的真正數值仍然算。"""
+    src = [f"{dated}：扭力 25 N·m，比值 1:10，外徑 120 mm"]
+    assert [x["text"] for x in check("扭力 28 N·m、12 mm、25 N·m、120 mm", src)] == ["28 N·m", "12 mm"]
+
+
+def test_ratios_and_sizes_are_still_evidence():
+    src = ["外形 100/12/90、減速比 1:90，表格（mm）｜12.5｜28"]
+    assert check("寬 12 mm、長 100 mm、28 mm、12.5 mm", src) == []
