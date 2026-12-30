@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PDM 試用機（P111）：只能在用 ./install.sh --trial 安裝的測試機執行（.env 有 PDM_TRIAL=true）。
-#   sudo ./trial.sh accounts         網址、試用帳號與 Windows 電腦的設定指令
+#   sudo ./trial.sh accounts         網址、試用帳號與測試電腦（Windows、Mac）的設定指令
 #   sudo ./trial.sh update           先備份，再更新到同一分支的最新版；資料保留
 #   sudo ./trial.sh reset            清空後重新建立試用資料；管理員密碼不變
 #   sudo ./trial.sh reset --empty    清空成沒有試用資料的系統（舊系統試匯用）
@@ -25,7 +25,7 @@ wait_ready() {
 }
 
 accounts() {
-  local site ip list
+  local site ip list from
   site="$(val PDM_SITE_ADDRESS)"
   ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
   echo
@@ -42,12 +42,19 @@ accounts() {
   if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt pdm-root.crt >/dev/null 2>&1; then
     chmod 644 pdm-root.crt
     echo
-    echo "要用來測試的 Windows 電腦，每台做一次：用系統管理員身分開啟 PowerShell，一行一行貼上"
+    from="${SUDO_USER:-$(id -un)}@${ip:-主機IP}:$PWD/pdm-root.crt"
+    echo "要用來測試的電腦，每台做一次，一行一行貼上"
     echo "（第一行會要求輸入這台主機的密碼，IP 不對時請改成這台主機的 IP）"
     echo
-    echo "scp ${SUDO_USER:-$(id -un)}@${ip:-主機IP}:$PWD/pdm-root.crt \$env:TEMP\\pdm-root.crt"
+    echo "Windows：用系統管理員身分開啟 PowerShell"
+    echo "scp $from \$env:TEMP\\pdm-root.crt"
     echo "Import-Certificate -FilePath \$env:TEMP\\pdm-root.crt -CertStoreLocation Cert:\\LocalMachine\\Root"
     echo "Add-Content \$env:windir\\System32\\drivers\\etc\\hosts \"\`r\`n${ip:-主機IP} ${site}\""
+    echo
+    echo "Mac：開啟「終端機」（sudo 會再要求輸入這台 Mac 的登入密碼）"
+    echo "scp $from /tmp/pdm-root.crt"
+    echo "sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/pdm-root.crt"
+    echo "echo '${ip:-主機IP} ${site}' | sudo tee -a /etc/hosts"
   fi
 }
 

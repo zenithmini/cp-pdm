@@ -138,11 +138,16 @@ def test_update_backs_up_first_and_keeps_local_settings(box):
     assert r.returncode == 1 and "改過" in r.stderr and not log
 
 
-def test_accounts_prints_windows_setup(box):
+def test_accounts_prints_client_setup(box):
     install(box, "--site", "pdm-t.example.local")
     r, _ = box("trial.sh", "accounts")
     assert r.returncode == 0, r.stderr
     assert "https://pdm-t.example.local" in r.stdout and "林志豪" in r.stdout
     assert "scp " in r.stdout and "$env:TEMP\\pdm-root.crt" in r.stdout and "Import-Certificate" in r.stdout
     assert "Add-Content $env:windir\\System32\\drivers\\etc\\hosts \"`r`n" in r.stdout and " pdm-t.example.local\"" in r.stdout
+    # Mac：匯入同一張根憑證、加入主機名稱
+    mac = r.stdout.split("Mac：")[1].splitlines()
+    assert mac[1].startswith("scp ") and mac[1].endswith("/deploy/pdm-root.crt /tmp/pdm-root.crt")
+    assert mac[2] == "sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/pdm-root.crt"
+    assert re.fullmatch(r"echo '\S+ pdm-t\.example\.local' \| sudo tee -a /etc/hosts", mac[3])
     assert env_of(box)["PDM_ADMIN_PASSWORD"] not in r.stdout
