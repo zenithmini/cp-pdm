@@ -114,6 +114,7 @@ export default function AuditPage() {
           placeholder="對象"
           allowClear
           style={{ width: 130 }}
+          popupMatchSelectWidth={180}
           value={entityType}
           onChange={reset(setEntityType)}
           options={meta.entity_types.map((t) => ({ value: t, label: ENTITY_TYPES[t] ?? t }))}
@@ -122,6 +123,7 @@ export default function AuditPage() {
           placeholder="動作"
           allowClear
           style={{ width: 140 }}
+          popupMatchSelectWidth={270}
           value={action}
           onChange={reset(setAction)}
           options={meta.actions.map((a) => ({ value: a, label: ACTIONS[a] ?? a }))}
