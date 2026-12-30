@@ -61,6 +61,8 @@ printf '[Unit]\nRequiresMountsFor=/data\n' | sudo tee /etc/systemd/system/docker
 sudo systemctl daemon-reload && sudo systemctl restart docker
 ```
 
+**搬到另一台主機**：用備份還原（見 9.1），不要直接複製 `db` 資料夾。兩台的處理器種類不同時（例如 Mac mini 的 ARM 與一般主機的 x86），直接複製的資料庫可能打不開或排序錯誤。
+
 **安裝後才要改位置**：先手動備份一次，`docker compose down` 停止服務，用 `sudo cp -a` 把原本兩個位置的內容複製到新資料夾，在 `.env` 填上兩個參數，再 `docker compose up -d`。確認圖面與資料都正常後，才刪除舊資料。
 
 ### 1.6 測試安裝（Windows 上的虛擬機）
@@ -74,6 +76,8 @@ sudo systemctl daemon-reload && sudo systemctl restart docker
 | 使用時間 | 試用期間這台電腦要一直開著，不能睡眠 |
 
 已經有其他虛擬機環境（VMware、Proxmox、NAS 的虛擬機功能）也可以，開一台 4 核心、8 GB 記憶體、100 GB 磁碟、橋接網路的虛擬機，從步驟 3 開始。
+
+要裝在 Mac mini 上時，看 1.7。先用其中一台試就好，兩台的資料不會同步。
 
 **步驟 1：啟用 Hyper-V（約 10 分鐘，會重新開機）**
 
@@ -162,11 +166,11 @@ cd /opt/pdm/deploy && sudo ./install.sh --trial --site pdm-test.company.local
 
 GitHub 儲存庫改成**私人**之後，`git clone` 會問帳號密碼：帳號填 GitHub 帳號，密碼貼**唯讀權杖**（GitHub 的 Settings → Developer settings → Fine-grained tokens，只選 `cp-pdm`，Contents 設 Read-only）。不要用自己的登入密碼，也不要把權杖寫進網址。
 
-安裝程式不會詢問，會依序建置、建立試用資料、備份一次、自動檢查。最後的畫面會列出**網址、試用帳號與密碼、Windows 電腦的設定指令**，檢查結果應該是「不通過 0」；CAD Worker、Email、AD 顯示「不適用」是正常的。
+安裝程式不會詢問，會依序建置、建立試用資料、備份一次、自動檢查。最後的畫面會列出**網址、試用帳號與密碼、測試電腦的設定指令**，檢查結果應該是「不通過 0」；CAD Worker、Email、AD 顯示「不適用」是正常的。
 
 **步驟 5：讓測試的電腦連得到**
 
-把最後畫面列出的三行指令，貼到每一台測試電腦的 PowerShell（系統管理員）：匯入根憑證，並讓這台電腦認得 `pdm-test.company.local`。人數多時請 IT 直接在公司 DNS 加上這個名稱，就不用逐台設定第三行。
+最後畫面會分別列出 **Windows** 與 **Mac** 的三行指令，貼到每一台測試電腦：匯入根憑證，並讓這台電腦認得 `pdm-test.company.local`。Windows 用系統管理員身分的 PowerShell，Mac 用「終端機」。人數多時請 IT 直接在公司 DNS 加上這個名稱，就不用逐台設定第三行。
 
 - `--site` 要填**主機名稱，不要填 IP**。瀏覽器用 IP 開 HTTPS 時，內部憑證會連線失敗。
 - 設定後瀏覽器要全部關掉再開，然後開 `https://pdm-test.company.local`。
@@ -185,6 +189,81 @@ GitHub 儲存庫改成**私人**之後，`git clone` 會問帳號密碼：帳號
 這些指令只能在試用機執行；正式機會拒絕。隔天請到「系統狀態」確認每天 02:30 的自動備份有成功。
 
 **測完之後**：正式機要**另外安裝**，不要把試用機改成正式機。確認不再需要後，在 Hyper-V 管理員刪除虛擬機，再刪除 `C:\PDM\PDM-TEST.vhdx`。試用機的備份和 PDM 放在同一台虛擬機，**不能當成正式備份**，正式上線要改到 NAS（見第 3 節）。
+
+### 1.7 測試安裝（Mac mini 上的虛擬機）
+
+在 Mac 上用免費的 **UTM** 開一台 Ubuntu 虛擬機，裝好之後和 1.6 完全相同。Apple 晶片與 Intel 的 Mac mini 都可以，差別只在下載哪一個 Ubuntu。
+
+| 項目 | 需要 |
+| --- | --- |
+| Mac mini | 記憶體 16 GB 以上（虛擬機用 8 GB）、可用磁碟 100 GB 以上 |
+| 網路 | **接網路線**。用 Wi-Fi 時，其他電腦可能連不到虛擬機 |
+| 登入 | 要有人登入 Mac，虛擬機才會執行 |
+
+**步驟 1：設定 Mac（約 5 分鐘）**
+
+1. 按左上角蘋果選單 →「關於這台 Mac」，看晶片是 Apple M 系列還是 Intel，以及記憶體大小。
+2. 到「系統設定 → 能源」，打開**螢幕關閉時避免自動睡眠**，以及**停電後自動啟動**（名稱依 macOS 版本略有不同）。
+
+**步驟 2：下載**
+
+- UTM：`https://github.com/utmapp/UTM/releases/latest/download/UTM.dmg`，下載後打開 DMG，把 UTM 拖到「應用程式」。App Store 的版本要付費，功能相同，差別是會自動更新。
+- Ubuntu Server 24.04 LTS，依晶片選一個：
+
+| 晶片 | 下載頁 | 檔名 |
+| --- | --- | --- |
+| Apple M 系列 | `https://cdimage.ubuntu.com/releases/24.04/release/` | 結尾是 `live-server-arm64.iso`（不要選有 `largemem` 的） |
+| Intel | `https://ubuntu.com/download/server` | 結尾是 `live-server-amd64.iso` |
+
+**步驟 3：建立虛擬機（約 5 分鐘）**
+
+1. 打開 UTM，按「＋」→ **Virtualize**（不要選 Emulate，會非常慢）→ **Linux**。畫面上有 Use Apple Virtualization 時不用勾。
+2. 記憶體填 `8192` MB，CPU 核心填 `4`。
+3. 開機映像檔選剛才下載的 ISO。
+4. 磁碟大小填 `100` GB。共用資料夾略過。
+5. 名稱填 `PDM-TEST`，按 Save。**先不要啟動。**
+6. 在左邊的 `PDM-TEST` 按右鍵 → Edit → Network，把 Network Mode 改成 **Bridged**，Bridged Interface 選有線網路（通常是 `en0`），儲存後再啟動。
+
+這一步沒有改成 Bridged 時，只有這台 Mac 連得到虛擬機，其他電腦都連不到。
+
+**步驟 4：安裝 Ubuntu（約 15 分鐘）**
+
+畫面和選項與 1.6 的步驟 3 相同。選 Reboot Now 之後**停在黑畫面是正常的**：在 UTM 把虛擬機停止，把 CD/DVD 的 ISO 清除（Clear），再啟動一次。
+
+**步驟 5：安裝 PDM（約 20～30 分鐘）**
+
+打開 Mac 的「終端機」，連進虛擬機（換成安裝時記下的 IP，第一次連線輸入 `yes`）：
+
+```
+ssh pdm@虛擬機IP
+```
+
+連進去之後一行一行貼上。只有最後的主機名稱和 1.6 不同，避免和 Windows 的試用機衝突：
+
+```
+sudo apt update && sudo apt install -y git docker.io docker-compose-v2 docker-buildx
+sudo timedatectl set-timezone Asia/Taipei
+sudo git clone -b claude/rd-integration https://github.com/zenithmini/cp-pdm.git /opt/pdm
+cd /opt/pdm/deploy && sudo ./install.sh --trial --site pdm-mac.company.local
+```
+
+接著照 1.6 的步驟 5 設定測試電腦，照步驟 6 試用、更新與重來，指令都一樣。
+
+**步驟 6：Mac 重新開機後自動啟動虛擬機**
+
+1. 打開「捷徑」App，新增捷徑，加入 UTM 的 **Start Virtual Machine** 動作，選 `PDM-TEST`。
+2. 選取這個捷徑，在選單按「檔案 → 加入 Dock」。
+3. 按住 Command 點 Dock 上的新圖示，會在 Finder 顯示它的位置。
+4. 到「系統設定 → 一般 → 登入項目」，把它加進去。
+5. UTM 的「設定」打開 **Prevent system from sleeping**，並把 **Running VMs on quit** 改成 **Request Power Down**，關閉 UTM 時虛擬機才會正常關機。
+
+停電後要完全自動恢復，還要設定 Mac 自動登入；開啟檔案保險箱（FileVault）時不能自動登入，要有人輸入密碼。
+
+**限制**
+
+- Mac mini 適合試用。**正式機建議用 Linux 主機**（見 1.1）：開機就會執行，不用有人登入，也比較好做磁碟鏡像。
+- CAD Worker 需要 SolidWorks 或 AutoCAD，還是要另一台 Windows 電腦。
+- 測完之後，在 UTM 對 `PDM-TEST` 按右鍵刪除即可。
 
 ## 2. 取得程式
 
@@ -371,6 +450,8 @@ cd /opt/pdm/deploy
 | 網頁打不開 | `docker compose ps` 看哪個服務沒起來，`docker compose logs 服務名稱` 看原因 |
 | 後端一直重新啟動 | `docker compose logs backend`；最常見是 `.env` 還有 change-me 或密碼太弱 |
 | 憑證警告 | 內部憑證：同仁電腦還沒匯入根憑證；公司憑證：缺中繼憑證或主機名稱不符 |
+| Mac mini 的試用機，其他電腦連不到 | UTM 的 Network Mode 要是 Bridged、介面選有線網路；虛擬機的 IP 要和公司電腦同一個網段。還是連不到時，到「系統設定 → 隱私權與安全性 → 區域網路」允許 UTM |
+| Mac mini 重新開機後連不到 | 確認已經登入 Mac，而且 UTM 裡的虛擬機在執行；自動啟動見 1.7 步驟 6 |
 | 備份失敗 | NAS 沒掛上（`df -h /mnt/pdm-backup`）、標記檔不見、NAS 空間不足 |
 | 更新執行器未連線 | `docker compose up -d updater`；確認 `PDM_REPO_DIR` 是完整路徑、docker.sock 有掛載 |
 | 更新失敗已還原 | 到「系統更新」展開記錄看失敗的步驟；常見是建置時連不到套件來源，可改用含映像的更新包 |
